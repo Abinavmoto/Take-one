@@ -1,0 +1,17 @@
+#modal.motionPanel{width:min(920px,96vw);max-height:94dvh;overflow:auto}
+.motionBody{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(230px,1fr);gap:24px}
+.motionMonitor{align-self:start}
+.motionMonitor canvas{display:block;margin:auto;max-height:52dvh;max-width:100%;border-radius:6px}
+.motionControls{min-width:0;font-size:12px}
+.motionControls label{display:grid;gap:5px;margin:0 0 12px;color:#cccdd4}
+.motionControls input:not([type=checkbox]),.motionControls select,.motionControls textarea{box-sizing:border-box;width:100%;min-width:0;padding:8px 9px;color:#fbfbfe;background:#141416;border:1px solid #45454b;border-radius:5px;font:inherit}
+.motionControls textarea{resize:vertical;font:12px/1.45 OpenMono,monospace;min-height:76px}
+.motionPair,.motionControls .motionCheck,.motionPalette{display:flex;align-items:center;gap:10px}
+.motionPair{margin-top:6px}
+.motionPair label{min-width:0;flex:1}
+.motionPalette{margin:8px 0 14px;gap:7px}
+.motionPalette button{width:23px;height:23px;min-width:0;border-radius:50%;padding:0;border:1px solid #ffffff2e}
+.motionPalette button:hover{outline:2px solid #fff}
+.motionPalette input[type=color]:not([type=checkbox]){flex:1;padding:1px;height:30px}
+.motionError{color:#ff8a99}
+@media(max-width:670px){.motionBody{grid-template-columns:1fr;gap:10px}.motionMonitor canvas{max-height:28dvh}}

@@ -1,0 +1,4 @@
+Package {
+    name: "cuts", src: ".", entry: "cuts.rank",
+    deps: [], caps: [], ffi: Ffi { symbols: ["short_*"] }
+}

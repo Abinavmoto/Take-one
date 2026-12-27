@@ -1,0 +1,80 @@
+namespace transcript
+
+// NeMo speech frontend. Input is mono PCM normalized to [-1,1] at 16 kHz.
+// Output is 80 normalized log-mel bands (time along the inner dimension).
+// Bound memory per call to 15 seconds, regardless of recording length.
+@export("transcript_mel")
+pub fn mel(pcm:[f32],mut output:[f32])->u32 {
+    let n=(pcm.len()+159)/160
+    if n<1 || n>1500 || output.len()!=n*80 { return 0 }
+    let pi=3.141592653589793f32
+    let hann:[f32;400]=[0.0f32;400]
+    let cosine:[f32;256]=[0.0f32;256]
+    let sine:[f32;256]=[0.0f32;256]
+    let reverse:[u64;512]=[0u64;512]
+    for k in 0..400u64 { hann[k]=0.5-0.5*std.f32.cos(2.0*pi*k.to_f32()/399.0) }
+    for k in 0..256u64 {
+        cosine[k]=std.f32.cos(pi*k.to_f32()/256.0)
+        sine[k]=-std.f32.sin(pi*k.to_f32()/256.0)
+    }
+    for k in 1..512u64 { reverse[k]=(reverse[k/2]>>1)+(k%2)*256 }
+    // Slaney mel scale transitions from linear to logarithmic at 1 kHz.
+    let edge:[f32;82]=[0.0f32;82]
+    for k in 0..82u64 {
+        let m=k.to_f32()*(15.0+std.f32.ln(8.0)*27.0/std.f32.ln(6.4))/81.0
+        edge[k]=if m<=15.0 {m*1000.0/15.0} else {1000.0*std.f32.exp((m-15.0)*std.f32.ln(6.4)/27.0)}
+    }
+    let re:[f32;512]=[0.0f32;512]
+    let im:[f32;512]=[0.0f32;512]
+    for t in 0..n {
+        for k in 0..512u64 { re[k]=0.0; im[k]=0.0 }
+        for k in 0..400u64 {
+            if t*160+k<200 { continue }
+            let j=t*160+k-200
+            if j>=pcm.len() { break }
+            let x=if j==0 {pcm[j]} else {pcm[j]-0.97*pcm[j-1]}
+            re[reverse[k]]=hann[k]*x
+        }
+        // In-place 512-point radix-2 FFT.
+        let step=1u64
+        while step<512 {
+            for k in 0..step {
+                let c=cosine[k*256/step];let s=sine[k*256/step]
+                let j=k
+                while j<512 {
+                    let p=j+step
+                    let a=c*re[p]-s*im[p]
+                    let b=s*re[p]+c*im[p]
+                    re[p]=re[j]-a;im[p]=im[j]-b
+                    re[j]+=a;im[j]+=b
+                    j+=2*step
+                }
+            }
+            step*=2
+        }
+        for k in 0..257u64 { re[k]=re[k]*re[k]+im[k]*im[k] }
+        for m in 0..80u64 {
+            let low=edge[m];let mid=edge[m+1];let high=edge[m+2]
+            let sum=0.0f32
+            let k=(low/31.25).to_u64()+1
+            while k<257 && k.to_f32()*31.25<high {
+                let f=k.to_f32()*31.25
+                sum+=re[k]*std.num.min<f32>((f-low)/(mid-low),(high-f)/(high-mid))
+                k+=1
+            }
+            output[m*n+t]=std.f32.ln(2.0*sum/(high-low)+0.000000059604644775390625)
+        }
+    }
+    for m in 0..80u64 {
+        let mean=0.0f32;let variance=0.0f32
+        for t in 0..n { mean+=output[m*n+t] }
+        mean/=n.to_f32()
+        for t in 0..n {
+            let d=output[m*n+t]-mean
+            variance+=d*d
+        }
+        let denom=std.f32.sqrt(variance/std.num.max<u64>(1,n-1).to_f32())+0.00001
+        for t in 0..n { output[m*n+t]=(output[m*n+t]-mean)/denom }
+    }
+    n.to_u32()
+}

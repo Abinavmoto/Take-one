@@ -1,3 +1,6 @@
+import {renderInset} from './inset.js'
+import {renderMotion} from './motion.js'
+import {focusAt} from './focus.js'
 import {FPS,uid,active,source,clamp,evaluated,duration} from './edit.js'
 import {renderModel,parseOBJ,modelPixels,paintPixels} from './model.js'
 export const media=new Map()
@@ -44,10 +47,10 @@ function kindOf(blob,name){
   if(/\.(png|jpe?g|webp|avif|gif|bmp)$/i.test(name))return 'image'
 }
 async function load(blob,name,hint,id,kind){
-  if(blob.size>536870912)throw Error('Choose a file under 512 MiB.')
   if(!Number.isFinite(hint)||hint<0)throw Error('Invalid capture duration.')
   kind=kind||kindOf(blob,name)
   if(!['image','audio','video','model'].includes(kind))throw Error('Use a browser-readable video, image, audio file, OBJ or SRT.')
+  if(kind!=='video'&&blob.size>536870912)throw Error('Choose a file under 512 MiB.')
   const a={id,kind,blob,name,hint,len:180}
   try{
     if(kind==='model'){
@@ -85,7 +88,8 @@ async function load(blob,name,hint,id,kind){
       }
       // A capture has independent sound tracks. Imported videos can have
       // embedded audio, so try decoding the sound stream there as well.
-      if(kind==='audio'||!hint){
+      if(kind==='video'&&!hint&&(blob.size>536870912||a.len>27000))a.rangeAudio=true
+      else if(kind==='audio'||!hint){
         try{
           a.audio=await audioContext().decodeAudioData(await blob.arrayBuffer())
           if(kind==='audio'){
@@ -97,7 +101,7 @@ async function load(blob,name,hint,id,kind){
         }
       }
     }
-    if(!Number.isFinite(a.len)||a.len>108000)throw Error('Use media shorter than one hour.')
+    if(!Number.isFinite(a.len)||a.len>(kind==='video'?864000:108000))throw Error('Use up to eight hours of video or one hour of audio.')
     return a
   }catch(error){
     release(a)
@@ -191,7 +195,7 @@ async function position(reader,frame,live,tail){
   }else if(v.seeking)await event(v,'seeked')
 }
 const offscreenFrames=new WeakMap()
-export async function prepare(p,f,live=false,output=null){
+export async function prepare(p,f,live=false,output=null,pool=null){
   const jobs=[],used=new Map()
   for(const t of p.tracks)if(!t.hidden)for(const c of t.clips){
     if(!active(c,f))continue
@@ -206,6 +210,19 @@ export async function prepare(p,f,live=false,output=null){
     if(!a?.readers)throw Error('Missing video source for '+c.name+'.')
     if(!used.has(a))used.set(a,new Map())
     const frames=used.get(a)
+    if(pool){
+      if(!frames.has(frame)){
+        const index=frames.size
+        frames.set(frame,pool.get(a,frame,index).then(async image=>{
+          if(image)return image
+          const reader=a.readers[index]??=openVideo(a.url)
+          await position(reader,frame,false,a.tail)
+          return reader.video
+        }))
+      }
+      jobs.push(frames.get(frame).then(image=>clipVideo.set(c,image)))
+      continue
+    }
     let r=frames.get(frame)
     if(!r){
       const index=frames.size
@@ -259,6 +276,7 @@ function title(ctx,w,h,c){
 export function draw(ctx,p,f){
   const {width:w,height:h}=ctx.canvas
   ctx.fillStyle='#090a0d';ctx.fillRect(0,0,w,h)
+  let anchor,tracked=false
   for(let i=p.tracks.length-1;i>=0;i--){
     const t=p.tracks[i]
     if(t.hidden||t.type==='audio')continue
@@ -268,7 +286,11 @@ export function draw(ctx,p,f){
     ctx.save()
     try{
       ctx.globalAlpha=c.opacity*(c.fade?clamp(Math.min(f-c.start,c.start+c.len-1-f)/c.fade,0,1):1)
-      if(c.kind==='text'){title(ctx,w,h,c);continue}
+      if(c.kind==='text'){
+        if(!c.motion)title(ctx,w,h,c)
+        else if(!(c.motion.track&&tracked&&!anchor))renderMotion(ctx,w,h,c,source(c,f),c.motion.track?anchor:null)
+        continue
+      }
       ctx.translate(w*(.5+c.x/100),h*(.5+c.y/100))
       ctx.scale(c.scale,c.scale);ctx.translate(-w/2,-h/2)
       if(c.brightness!==1||c.contrast!==1||c.saturation!==1)ctx.filter='brightness('+c.brightness+') contrast('+c.contrast+') saturate('+c.saturation+')'
@@ -282,13 +304,21 @@ export function draw(ctx,p,f){
       else{
         const img=asset?.image||clipVideo.get(raw)||asset?.video
         if(!img)throw Error('Missing media source for '+c.name+'.')
-        const iw=img.videoWidth||img.width,ih=img.videoHeight||img.height
-        const ratio=(c.fit==='cover'?Math.max:Math.min)(w/iw,h/ih)
+        if(c.inset){renderInset(ctx,w,h,c,img);continue}
+        const iw=img.displayWidth||img.videoWidth||img.width,ih=img.displayHeight||img.videoHeight||img.height
+        const focus=focusAt(c.tracking,source(c,f))
+        const ratio=(c.fit==='cover'?Math.max:Math.min)(w/iw,h/ih)*(c.tracking?.zoom||1)
         // Keep the suggested point in view without exposing the edge of
         // the source. The inspector's pan and zoom remain independent.
-        const [fx,fy]=c.focus||[.5,.5]
+        const [fx,fy]=focus?[focus.x,focus.y]:c.focus||[.5,.5]
         const place=(size,span,at)=>span<=size?(size-span)/2:clamp(size/2-at*span,size-span,0)
-        ctx.drawImage(img,place(w,iw*ratio,fx),place(h,ih*ratio,fy),iw*ratio,ih*ratio)
+        const left=place(w,iw*ratio,fx),top=place(h,ih*ratio,fy)
+        ctx.drawImage(img,left,top,iw*ratio,ih*ratio)
+        if(c.tracking||tracked){
+          tracked=true
+          anchor=focus?{x:.5+c.x/100+((left+fx*iw*ratio)/w-.5)*c.scale,
+                       y:.5+c.y/100+((top+fy*ih*ratio)/h-.5)*c.scale}:null
+        }
       }
     }finally{ctx.restore()}
   }

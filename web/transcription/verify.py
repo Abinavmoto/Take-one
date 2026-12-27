@@ -1,7 +1,7 @@
 """Browser integration test with the real engine, real model and reference speech.
 
 From the repository root, set CHROMIUM if Playwright's default is unavailable.
-Pass a folder containing vosk.js, model.tar.gz and jfk.wav. See README.md.
+Pass a folder containing vosk.js, model.tar.gz and jfk.wav. For ASR_TAMIL=1 see README.md.
 """
 import hashlib
 import os
@@ -13,8 +13,12 @@ from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parents[2]
 fixtures = Path(sys.argv[1]).resolve()
-sample = (fixtures / 'jfk.wav').read_bytes()
-assert hashlib.sha256(sample).hexdigest() == '59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e'
+tamil = os.getenv('ASR_TAMIL') == '1'
+local = tamil or bool(os.getenv('ASR_LOCAL'))
+sample = (fixtures / ('sample.wav' if tamil else 'jfk.wav')).read_bytes()
+digest = ('449d0c9516dc1cf0d5082f0ffdb744b858dd0bb67033e2c02a13ea989987b439' if tamil else
+          '59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e')
+assert hashlib.sha256(sample).hexdigest() == digest
 requests = []
 class Local(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -23,7 +27,10 @@ class Local(SimpleHTTPRequestHandler):
         pass
     def do_GET(self):
         requests.append(self.path)
-        if self.path in ('/vosk.js','/model.tar.gz','/jfk.wav'):
+        if self.path=='/sample.wav':
+            payload=sample
+            mime='audio/wav'
+        elif self.path in ('/vosk.js','/model.tar.gz'):
             payload=(fixtures/self.path[1:]).read_bytes()
             mime='application/octet-stream'
         elif self.path=='/transcribe-engine.js':
@@ -57,7 +64,7 @@ test = """async ()=>{
   const {recognize,modelCached}=await import('./transcribe-engine.js')
   const {media,audioContext}=await import('./media.js')
   const {make,project,subtitles,parseSRT}=await import('./edit.js')
-  const buf=await audioContext().decodeAudioData(await (await fetch('/jfk.wav')).arrayBuffer())
+  const buf=await audioContext().decodeAudioData(await (await fetch('/sample.wav')).arrayBuffer())
   const padded=new AudioBuffer({numberOfChannels:2,length:buf.length+24000,sampleRate:48000})
   padded.copyToChannel(buf.getChannelData(0),1,24000)
   media.set('reference',{audio:padded})
@@ -84,8 +91,13 @@ with sync_playwright() as pw:
     page.goto(f'http://127.0.0.1:{server.server_port}/fixture')
     page.evaluate(test)
     page.wait_for_selector('#startTranscribe:enabled')
-    if os.getenv('ASR_LOCAL'):
-        page.set_input_files('#speechFiles',[str(fixtures/n) for n in ('model.tar.gz','vosk.js')])
+    if tamil:
+        page.select_option('#transcribeLanguage','ta')
+        page.wait_for_selector('#startTranscribe:enabled')
+    if local:
+        names = (('ort.wasm.min.js','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm',
+                  'model.int8.onnx','tokens.txt') if tamil else ('model.tar.gz','vosk.js'))
+        page.set_input_files('#speechFiles',[str(fixtures/n) for n in names])
         assert page.text_content('#startTranscribe')=='Transcribe locally'
     print('Opening speech worker',flush=True)
     page.evaluate("window.started=performance.now();document.querySelector('#startTranscribe').click()")
@@ -95,10 +107,12 @@ with sync_playwright() as pw:
     elapsed=page.evaluate('performance.now()-started')
     lines=page.locator('#transcribeReview textarea').evaluate_all('items=>items.map(x=>x.value)')
     ref='and so my fellow americans ask not what your country can do for you ask what you can do for your country'.split()
+    if tamil:
+        ref='இது வேதியியல் ph என அழைக்கப்படுகிறது நீங்கள் சிவப்பு முட்டைக்கோஸ் சாற்றைப் பயன்படுத்தி ஒரு குறிகாட்டியை உருவாக்கலாம்'.split()
     err=errors(ref,' '.join(lines).lower().split())
     print({'lines':lines,'edits':err,'reference_words':len(ref),'wer':err/len(ref),'cold_ms':round(elapsed)},flush=True)
     assert err/len(ref)<=0.3
-    assert page.evaluate('fixture.modelCached()')
+    assert page.evaluate('fixture.modelCached("ta")' if tamil else 'fixture.modelCached()')
     page.locator('#transcribeReview textarea').first.fill('Corrected line')
     page.click('#applyTranscription')
     cues=page.evaluate("""()=>{
@@ -108,12 +122,23 @@ with sync_playwright() as pw:
     }""")
     print(cues,flush=True)
     assert len(cues)==len(lines) and cues[0][2]=='Corrected line'
-    assert all(45<=start<end<=375 for start,end,_ in cues)
+    assert all(45<=start<end<=(279 if tamil else 375) for start,end,_ in cues)
     assert all(a[1]<=b[0] for a,b in zip(cues,cues[1:]))
     before=len(requests)
     context.set_offline(True)
+    cuts=page.evaluate("""async()=>{
+      const {fillerRanges}=await import('./transcribe-engine.js')
+      const source=[{start:90,end:105,text:'One'}, {start:105,end:114,text:'Um,'},
+                    {start:115,end:120,text:'உம்'}, {start:121,end:128,text:'uh',score:.4}]
+      const original=JSON.stringify(source)
+      const both=await fillerRanges(source,{language:'ta'})
+      const en=await fillerRanges(source)
+      if(JSON.stringify(source)!==original)throw Error('Original words changed')
+      return [both.map(c=>[c.start,c.end]),en.length]
+    }""")
+    assert cuts==[[[106,114],[115,120]],1]
     print('Rerunning offline',flush=True)
-    second=page.evaluate("""async()=>{
+    second=page.evaluate("""async language=>{
       const {recognize,padded,c}=fixture
       const t=performance.now()
       const abort=new AbortController()
@@ -121,13 +146,15 @@ with sync_playwright() as pw:
       try{await recognize([{buffer:padded,clip:c}],{signal:abort.signal});throw Error('abort was ignored')}
       catch(e){if(e.name!=='AbortError')throw e}
       const result=await recognize([{buffer:padded,clip:{...c,len:114,start:0}},
-        {buffer:padded,clip:{...c,id:'last',off:15+216,len:114,start:160}}])
+        {buffer:padded,clip:{...c,id:'last',off:15+((language==='ta')?120:216),len:114,start:160}}],{language})
+      if(!result.words.length||result.words.some(w=>!(w.start<w.end&&
+         ((w.start>=0&&w.end<=114)||(w.start>=160&&w.end<=274)))))throw Error('Word alignment')
       return [result.cues.map(c=>[c.start,c.len,c.text]),performance.now()-t]
-    }""")
+    }""",'ta' if tamil else 'en')
     print('offline',second,flush=True)
     assert len(requests)==before
     assert any(start<114 for start,_,_ in second[0]) and any(start>=160 for start,_,_ in second[0])
-    assert requests.count('/model.tar.gz')==requests.count('/vosk.js')==(0 if os.getenv('ASR_LOCAL') else 1)
+    assert requests.count('/model.tar.gz')==requests.count('/vosk.js')==(0 if local else 1)
     print('PASS timed editable captions, single undo, cache, abort, fully offline two-clip rerun')
     b.close()
     server.shutdown()

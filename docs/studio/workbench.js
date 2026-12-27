@@ -1,3 +1,5 @@
+import {openMotion,motionPanel} from './motion.js'
+import {shortPanel} from './shorts.js'
 import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,uid,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,subtitles,all} from './edit.js'
 import {media,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound} from './media.js'
 import {renderModel} from './model.js'
@@ -223,12 +225,14 @@ function saveAs(blob,ext){
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 function fileMenu(){
-  title('Project',`<div class="menu"><button id="newDraft">Create with AI</button>${p.previous?'<button id="restoreDraft">Restore previous edit</button>':''}<button id="blank">New project</button><button id="demo">Load slider–crank example</button><button id="gear">Load 60 s gear example</button>
+  title('Project',`<div class="menu"><button id="newDraft">Create with AI</button><button id="newShort">Make shorts</button><button id="fileMotion">Motion graphics</button>${p.previous?'<button id="restoreDraft">Restore previous edit</button>':''}<button id="blank">New project</button><button id="demo">Load slider–crank example</button><button id="gear">Load 60 s gear example</button>
     <button id="voiceover">Record voice-over</button><button id="fileCC">Transcribe to captions</button><button id="srt">Download subtitles (.srt)</button>
     <button id="still">Save preview frame (.png)</button><button id="benchmark">Run 1080p benchmark</button></div>
     <p>One project is saved in this browser. Keep your original files. Clearing site data removes this edit.</p>${foot}`)
   $('back').onclick=close
   $('newDraft').onclick=()=>openDirector(api)
+  $('newShort').onclick=()=>shortPanel(api)
+  $('fileMotion').onclick=()=>motionPanel(api)
   if(p.previous)$('restoreDraft').onclick=()=>{
     commit(()=>{p=p.previous;f=0;id=null});close()
   }
@@ -256,6 +260,8 @@ $('closeIns').onclick=()=>$('inspector').hidden=true
 $('toggleIns').onclick=()=>{if(narrow.matches)$('library').hidden=true;$('inspector').hidden=!$('inspector').hidden}
 $('toggleBin').onclick=()=>{if(narrow.matches)$('inspector').hidden=true;$('library').hidden=!$('library').hidden}
 $('file').onclick=fileMenu
+$('shorts').onclick=()=>shortPanel(api)
+$('graphics').onclick=()=>motionPanel(api)
 $('createAI').onclick=()=>openDirector(api)
 $('name').onchange=()=>commit(()=>p.name=$('name').value.trim()||'Untitled edit')
 $('undo').onclick=()=>history(undo,redo)
@@ -324,9 +330,9 @@ document.onkeydown=e=>{
 async function init(){
   document.body.inert=true
   const query=new URLSearchParams(location.search)
-  const [ready]=await Promise.allSettled([enableDesign(),initializeGPU()])
+  const [ready]=await Promise.allSettled([enableDesign(),initializeGPU(),openMotion()])
   if(ready.status==='rejected')notify(ready.reason.message)
-  if(query.get('create')==='1'||query.get('record')==='1'||(query.get('design')==='1'&&ready.status==='fulfilled')){
+  if(query.get('shorts')==='1'||query.get('create')==='1'||query.get('record')==='1'||(query.get('design')==='1'&&ready.status==='fulfilled')){
     p=project(false);id=undefined
   }else if(query.get('lesson')==='gear'&&ready.status==='fulfilled'){
     p=designLesson();id=all(p).find(c=>c.kind==='model').id
@@ -352,7 +358,8 @@ async function init(){
   $('thumb').replaceChildren(thumb)
   wireTimeline(api);refresh()
   document.body.inert=false;document.body.dataset.ready='true'
-  if(query.get('create')==='1')openDirector(api)
+  if(query.get('shorts')==='1')shortPanel(api)
+  else if(query.get('create')==='1')openDirector(api)
   else if(query.get('record')==='1')recordPanel(api)
   else if(query.get('benchmark')==='1'&&ready.status==='fulfilled')exportPanel(api,true)
   else if(query.get('design')==='1')designPanel(api)

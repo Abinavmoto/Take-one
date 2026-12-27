@@ -1,0 +1,47 @@
+#modal:has(.cutDesk){width:min(900px,96vw);max-height:94dvh;padding:22px 24px 0}
+#modal:has(.cutDesk) h2{letter-spacing:-.03em;font-size:21px}
+#shortForm{margin:0;padding:0;border:0;display:grid;grid-template-columns:1.12fr 1fr;gap:26px;min-width:0}
+#shortForm section{min-width:0;display:flex;flex-direction:column;gap:12px}
+#shortForm section>label:not(.cutCheck,.pickButton){flex:none}
+#shortForm section+section{border-left:1px solid #fff1;padding-left:24px}
+.cutRow,.pickAsset,.cutTabs,.cutDesk footer{display:flex;gap:10px;align-items:end}
+#shortForm label:not(.cutCheck,.pickButton){min-width:0;flex:1;font-size:12px;display:grid;gap:6px;color:#cacbd2}
+#shortForm :is(input:not([type=checkbox],[type=file]),select){color:#f6f6f8;background:#121215;border:1px solid #38383e;border-radius:5px;min-width:0;width:100%;padding:7px 9px;height:34px;font-size:13px}
+#shortForm select[multiple]{height:74px}
+#shortForm .pickButton{position:relative;display:grid;place-items:center;border:1px solid #424249;border-radius:6px;background:#29292e;height:34px;min-width:34px;font-size:18px;overflow:hidden}
+#shortForm .pickButton:focus-within{outline:2px solid var(--red)}
+#shortForm .srtPick{padding:0 14px;font-size:13px}
+#shortForm .pickButton input{cursor:pointer;position:absolute;inset:0;opacity:0;width:100%;height:100%}
+.cutTabs{padding:3px;border-radius:7px;background:#101012;gap:0}
+.cutTabs button{flex:1;font-size:13px}
+#cutPreview{display:block;width:100%;max-height:32dvh;background:#080809;object-fit:contain;aspect-ratio:16/9;border-radius:7px}
+.cutDesk .marks{margin-top:-10px;align-items:center}
+.marks button{font-size:12px;color:#acacb7}
+.marks output{margin-left:auto;font:12px OpenMono,monospace;color:#fafafa}
+#shortForm .cutCheck{display:flex;gap:8px;align-items:center;font-size:13px}
+#shortForm .cutCheck input{margin:0;accent-color:var(--red)}
+#shortForm details{border-top:1px solid #ffffff15}
+#shortForm summary{padding:11px 0;cursor:pointer;font-weight:500;font-size:13px}
+#shortForm details>*+*{margin-bottom:10px}
+#shortForm p{font-size:12px;color:#b0b0bb;line-height:1.45;margin:0}
+#shortForm .picks{max-height:142px;display:grid;gap:5px;overflow:auto}
+#shortForm .picks button{display:grid;justify-content:stretch;gap:3px;text-align:left;white-space:normal;padding:9px;border:1px solid #ffffff15}
+#shortForm .picks button[aria-pressed=true]{background:#431a26;border-color:#aa3c55}
+#shortForm .picks strong{font:11px OpenMono,monospace}
+#shortForm .picks span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;color:#eee;font-size:12px}
+#cutResults:empty{display:none}
+.cutDesk footer{position:sticky;bottom:0;background:#1b1b20;z-index:2;align-items:center;border-top:1px solid #ffffff14;padding:15px 0;margin-top:15px}
+#cutStatus{flex:1;font-size:12px;line-height:1.45;color:#cbcbcf;overflow-wrap:anywhere}
+#modal .cutDesk progress{width:100%}
+#shorts.cutsEntry{margin:0 0 8px;border:1px solid #63313c;background:#2a1d21}
+#shorts.cutsEntry b{color:#ff6377}
+@media(max-width:710px){
+ #modal:has(.cutDesk){padding:16px 14px 0}
+ #shortForm{grid-template-columns:minmax(0,1fr);gap:14px}
+ #shortForm section+section{padding:0;border:0}
+ .cutTabs button,.cutRow button{font-size:12px}
+ .cutDesk footer{margin-top:12px;padding:10px 0;gap:6px;flex-wrap:wrap}
+ #cutStatus{flex:0 0 100%}
+ .cutDesk #shortBuild{margin-left:auto}
+ .cutRow{gap:6px}
+}

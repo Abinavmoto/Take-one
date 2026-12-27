@@ -1,0 +1,109 @@
+namespace tracking
+
+priv fn delta(a:i32,b:i32)->i32 { if a>b { a-b } else { b-a } }
+
+// 16-bin luminance histogram distance plus spatial and colour changes.
+// Return the most detailed tile, giving preference to motion if present.
+@export("tracking_describe")
+pub fn describe(rgba:[u8], prev:[u8],mut cur:[u8],mut out:[f64],wu:u32,hu:u32)->u32 {
+    let w=wu.to_u64();let h=hu.to_u64();let n=w*h
+    if w<48 || h<48 || w>256 || h>256 || rgba.len()<4*n || prev.len()<2*n || cur.len()<2*n || out.len()<3 {return 2}
+    let hist=[0i32;16]
+    let sum=0i32;let changed=0i32
+    for i in 0..n {
+        let r=rgba[4*i].to_i32();let g=rgba[4*i+1].to_i32();let b=rgba[4*i+2].to_i32()
+        let v=(54*r+183*g+19*b)/256
+        let c=(r-b+255)/2
+        cur[i]=v.to_u8();cur[n+i]=c.to_u8()
+        let a=prev[i].to_i32()
+        hist[(v/16).to_u64()]+=1;hist[(a/16).to_u64()]-=1
+        let diff=delta(v,a)+delta(c,prev[n+i].to_i32())/2
+        sum+=diff
+        if diff>26 {changed+=1}
+    }
+    let tv=0i32
+    for i in 0..16 {tv+=delta(hist[i],0)}
+    let size=n.to_i32()
+    let cut=(sum>size*54 && changed*5>size*3) || (sum>size*32 && tv>size)
+    let best=0i32
+    out[0]=w.to_f64()*0.5;out[1]=h.to_f64()*0.5
+    for j in 0..6 {
+        for k in 0..8 {
+            let x0=k*w/8;let y0=j*h/6
+            let score=0i32
+            for y in y0+1..y0+h/6 {
+                for x in x0+1..x0+w/8 {
+                    let i=y*w+x
+                    let v=cur[i].to_i32()
+                    score+=delta(v,cur[i-1].to_i32())+delta(v,cur[i-w].to_i32())
+                    if !cut {score+=delta(v,prev[i].to_i32())}
+                }
+            }
+            score*=32-delta(k.to_i32()*2,7)-delta(j.to_i32()*2,5)
+            if score>best {
+                out[0]=(x0+w/16).to_f64();out[1]=(y0+h/12).to_f64()
+                best=score
+            }
+        }
+    }
+    out[2]=best.to_f64()/n.to_f64()
+    if cut {return 1}
+    0
+}
+
+priv fn clip(v:i32,limit:i32)->u64 {
+    if v<0 {return 0}
+    if v>=limit {return (limit-1).to_u64()}
+    v.to_u64()
+}
+
+// Sparse template search around the projected center. Inputs are the
+// reference center, projected center and window size in analysis pixels.
+@export("tracking_match")
+pub fn patch(cur:[u8],source:[u8],mut box:[f64],wu:u32,hu:u32)->u32 {
+    let w=wu.to_i32();let h=hu.to_i32()
+    if w<48 || h<48 || w>256 || h>256 || box.len()<6 || cur.len()<(w*h).to_u64() || source.len()<(w*h).to_u64() {return 1}
+    let tx=box[0].to_i32();let ty=box[1].to_i32()
+    let px=box[2].to_i32();let py=box[3].to_i32()
+    let bw=box[4].to_i32();let bh=box[5].to_i32()
+    let values=[0i32;121];let total=0i32
+    for j in 0..11 {
+        let row=clip(ty+(j.to_i32()-5)*bh/9,h)*wu.to_u64()
+        for i in 0..11 {
+            let v=source[row+clip(tx+(i.to_i32()-5)*bw/9,w)].to_i32()
+            values[11*j+i]=v;total+=v
+        }
+    }
+    let detail=0i32
+    for i in 0..121 {detail+=delta(values[i],total/121)}
+    let best=1000000i32
+    let raw=0i32
+    for dy in 0..29 {
+        let y=py+dy.to_i32()-14
+        if y>=0 && y<h {
+            for dx in 0..37 {
+                let x=px+dx.to_i32()-18
+                if x>=0 && x<w {
+                    let cost=0i32
+                    for j in 0..11 {
+                        let row=clip(y+(j.to_i32()-5)*bh/9,h)*wu.to_u64()
+                        for i in 0..11 {
+                            cost+=delta(cur[row+clip(x+(i.to_i32()-5)*bw/9,w)].to_i32(),values[11*j+i])
+                        }
+                        if cost>best {break}
+                    }
+                    let rank=cost+20*(delta(x,px)+delta(y,py))
+                    if rank<best {
+                        best=rank;raw=cost
+                        box[0]=x.to_f64();box[1]=y.to_f64()
+                    }
+                }
+            }
+        }
+    }
+    let certainty=std.num.min<f64>(1.0,detail.to_f64()/1210.0)
+    let confidence=1.0-raw.to_f64()/(1452.0+detail.to_f64()*0.95)
+    box[2]=std.num.max<f64>(0.0,confidence)*certainty
+    if best==1000000 {box[2]=0.0}
+    0
+}

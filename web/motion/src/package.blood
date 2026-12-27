@@ -1,0 +1,4 @@
+Package {
+    name: "motion", src: ".", entry: "motion.evaluate",
+    deps: [], caps: [], ffi: Ffi { symbols: ["motion_*"] }
+}

@@ -11,7 +11,7 @@ export function transcribePanel(api) {
   const under=candidates.filter(c=>c.start<=f&&f<end(c))
   let choice=candidates.find(c=>c.id===selected?.id)||under.find(c=>c.kind==='audio')||
     under[0]||candidates.find(c=>c.kind==='audio')||candidates[0]
-  let request,player,closed=false
+  let request,player,closed=false,language='en'
   const stop=()=>{if(player){player.stop();player.disconnect();player=null}}
   function cleanup(){
     if(closed)return
@@ -30,11 +30,12 @@ export function transcribePanel(api) {
     title('Transcribe',`
       <label class="row">Audio source<select id="transcribeSource" aria-label="Audio source"></select></label>
       <label class="check"><input id="transcribeTrack" type="checkbox"> Include all edited clips on this track</label>
-      <p>English · Vosk Small. Recognition runs on this device. It may mishear technical terms or speech over machine noise. Review each line before adding captions.</p>
+      <label class="row">Language<select id="transcribeLanguage"><option value="en">English · Vosk Small</option><option value="ta">தமிழ் · Tamil · IndicConformer</option></select></label>
+      <p>Speech recognition runs on this device. Review each line for technical terms and background noise.</p>
       <p id="asrAssets" class="tip"></p>
       <details id="localPack" hidden><summary>Use local speech files</summary>
-      <p class="tip">Select both vosk.js and model.tar.gz from the verified Take One English pack.</p>
-      <input type="file" multiple id="speechFiles" aria-label="Local English speech pack"></details>
+      <p class="tip" id="localAssets"></p>
+      <input type="file" multiple id="speechFiles" aria-label="Local speech pack"></details>
       <p role="status" id="transcribeStatus"></p>
       <footer><button id="cancelTranscribe">Cancel</button><button class="primary" id="startTranscribe" disabled>Transcribe</button></footer>`)
     get('cancelTranscribe').onclick=close
@@ -50,16 +51,29 @@ export function transcribePanel(api) {
     source.onchange()
     get('transcribeStatus').textContent=message
     const start=get('startTranscribe')
-    modelCached().then(ready=>{
-      if(!start.isConnected)return
-      get('asrAssets').textContent=ready?
-        'English speech pack is stored locally. No audio upload.':
-        'First use downloads a 47 MB English speech pack from jsDelivr and GitHub Pages. Cached when storage is available. No audio is uploaded.'
+    const lang=get('transcribeLanguage'),files=get('speechFiles')
+    lang.value=language
+    lang.onchange=async()=>{
+      const value=lang.value
+      language=value
+      start.disabled=true
+      files.value=''
+      const ready=await modelCached(value)
+      if(!start.isConnected||lang.value!==value)return
+      const ta=value==='ta',name=ta?'Tamil':'English'
+      get('asrAssets').textContent=(ready?
+        name+' speech pack is stored locally.':
+        'First use downloads '+(ta?'149 MB from jsDelivr and Hugging Face':'47 MB from jsDelivr and GitHub Pages')+
+        '. Cached when storage is available.')+' No audio is uploaded.'+(ta?' Tamil word timings are approximate.':'')
+      get('localAssets').textContent=ta?
+        'Choose model.int8.onnx, tokens.txt, ort.wasm.min.js, ort-wasm-simd-threaded.mjs and ort-wasm-simd-threaded.wasm.':
+        'Select both vosk.js and model.tar.gz from the verified Take One English pack.'
       get('localPack').hidden=ready
-      get('speechFiles').onchange=()=>{start.textContent=get('speechFiles').files.length?'Transcribe locally':'Download & transcribe'}
+      files.onchange=()=>{start.textContent=files.files.length?'Transcribe locally':'Download & transcribe'}
       start.textContent=ready?'Transcribe':'Download & transcribe'
       start.disabled=false
-    })
+    }
+    lang.onchange()
     start.onclick=()=>begin(track.checked?inTrack():[choice],[...get('speechFiles').files])
   }
   async function begin(clips,files){
@@ -68,14 +82,14 @@ export function transcribePanel(api) {
     get('cancelTranscribe').onclick=close
     try{
       const {cues,cached}=await recognize(clips.map(c=>({clip:c,buffer:media.get(c.src).audio})),{
-        files,signal:request.signal,width:p.tall?29:42,
+        files,language,signal:request.signal,width:p.tall?29:42,
         progress:(message,fraction)=>{if(!closed){
           get('asrPhase').textContent=message
           get('transcribeProgress').value=fraction
         }}
       })
       if(closed)return
-      if(!cues.length)return setup('No English words detected. Check the recording and try a clearer clip.')
+      if(!cues.length)return setup('No words detected. Check the recording and try a clearer clip.')
       review(cues,cached)
     }catch(e){
       if(!closed)setup(e.message||'Recognition stopped. Try a shorter or clearer clip.')

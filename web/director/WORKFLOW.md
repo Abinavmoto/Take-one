@@ -20,7 +20,7 @@ Start with **My footage**. Import video, audio, images or an OBJ. **Record** and
 - To combine real footage and animated inserts, choose the mechanism under **Visuals**. Replace individual shots on the storyboard. A gear, spring or slider–crank is generated from parameters. For other machines provide a video, still or OBJ.
 - For specific wording, open **Use your own script** and enter one short line per shot. Use up to 24 lines, at most 128 characters each. Lines initially receive equal time. A script supplies titles, not generated speech.
 - Select **Trim pauses** to keep detected speech with breathing room. If no speech is found the original audio stays intact. A video linked to its own narration follows the audio cuts. New captures also retain the relationship between a mic, camera and shared screen. Unrelated B-roll is ranked separately.
-- **Transcribe English** uses the optional [47 MB Vosk speech pack](../transcription/). First use downloads the pack when you build the storyboard. You can install it from disk in Studio’s Transcribe dialog first. Review the transcript below the shots, correct words or clear a line. Untick scene captions if you want just the transcript. Review technical terms and cut boundaries carefully.
+- **Transcribe** offers [English (47 MB) and Tamil (149 MB) speech packs](../transcription/). First use downloads the pack when you build the storyboard. You can install it from disk in Studio’s Transcribe dialog first. Review the transcript below the shots, correct words or clear a line. Untick scene captions if you want just the transcript. Review technical terms and cut boundaries carefully.
 
 ![Storyboard with timings, captions and motion settings](../../docs/assets/storyboard.webp)
 

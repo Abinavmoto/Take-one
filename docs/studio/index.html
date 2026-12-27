@@ -7,6 +7,8 @@
 <link rel="stylesheet" href="workbench.css">
 <link rel="stylesheet" href="design.css">
 <link rel="stylesheet" href="director.css">
+<link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="shorts.css">
 <script type="module" src="workbench.js"></script>
 </head>
 <body>
@@ -28,11 +30,13 @@
  <aside class="library" id="library">
    <div class="panel-title">Media <button class="push" id="import" data-icon="plus" title="Import media"></button></div>
    <div class="library-body">
+    <button class="gen cutsEntry" id="shorts"><b>✂</b><span>Make shorts<small>Talk, screen or camera</small></span><span class="push">›</span></button>
     <button class="drop" id="drop" data-icon="upload">Import files</button>
     <input type="file" hidden id="files" multiple accept="video/*,image/*,audio/*,.obj,.srt">
     <h4>Project media <span class="push" id="count"></span></h4>
     <div id="assets"></div>
     <h4>Create</h4>
+    <button class="gen" id="graphics"><b>↗</b><span>Motion graphics<small>Type, diagrams and data</small></span><span class="push">+</span></button>
     <button class="gen" id="design"><b class="shape"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 9L16 2L29 9V23L16 30L3 23Z M3 9L16 16L29 9M16 16V30 M10 6L23 13"/></svg></b><span>Design 3D<small>Parts and assemblies</small></span><span class="push">+</span></button>
     <button class="gen" id="model"><span id="thumb"></span><span>Slider–crank<small>Parametric 3D</small></span><span class="push">+</span></button>
     <button class="gen" id="text"><b>Aa</b><span>Text layer<small>Title or caption</small></span><span class="push">+</span></button>

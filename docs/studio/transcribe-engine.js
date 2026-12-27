@@ -1,4 +1,5 @@
 import {FPS} from './edit.js'
+import {tamilAssets,createTamilEngine,tamilWindow} from './tamil.js'
 
 // English speech pack. Only pinned reader code runs in a dedicated Worker.
 // Media is passed to it locally via transferable ArrayBuffers.
@@ -8,19 +9,23 @@ const assets=[
   {name:'English model',archive:true,url:'https://fiddle-app.github.io/voice-models/vosk-model-small-en-us-0.15.tar.gz',
     bytes:41206679,hash:'3bbf14cdab784964e2a6bf7347627b09ee747ab757c15a004ece788814309ad3'}
 ]
-const bloodURL=new URL('./blood-transcribe.wasm',import.meta.url).href
+const bloodURL=new URL('./blood-transcribe.wasm?v=3',import.meta.url).href
 const cacheName='take-one-speech-en-us-015-v1'
-const packBytes=assets.reduce((n,a)=>n+a.bytes,0)
+function pack(language){
+  if(language==='en')return assets
+  if(language==='ta')return tamilAssets
+  throw Error('Choose English or Tamil for transcription.')
+}
 
 async function cacheStore(){
   try{return await caches.open(cacheName)}catch{return null}
 }
-export async function modelCached(){
+export async function modelCached(language='en'){
   try{
     const cache=await cacheStore()
     if(!cache)return false
     const keys=await cache.keys()
-    return [...assets.map(a=>a.url),bloodURL].every(url=>keys.some(k=>k.url===new URL(url,location.href).href))
+    return [...pack(language).map(a=>a.url),bloodURL].every(url=>keys.some(k=>k.url===new URL(url,location.href).href))
   }catch{return false}
 }
 async function valid(data,asset){
@@ -39,9 +44,9 @@ async function saveAsset(asset,cache,data,file){
 async function getAsset(asset,cache,signal,onProgress,files){
   if(files.length){
     const entry=files.find(f=>f.size===asset.bytes)
-    if(files.length!==2||!entry)throw Error('Select both files from the English pack.')
+    if(!entry)throw Error('Missing '+asset.name+' in the local speech pack.')
     const data=await entry.arrayBuffer()
-    if(!await valid(data,asset))throw Error('Your '+asset.name+' did not pass verification. Use the exact English pack.')
+    if(!await valid(data,asset))throw Error('Your '+asset.name+' did not pass verification. Use the exact speech pack.')
     signal.throwIfAborted()
     return saveAsset(asset,cache,data,entry)
   }
@@ -132,21 +137,40 @@ async function processor(signal,cache){
     if(!file.ok)throw Error('Could not load Blood audio processing.')
     if(cache)try{await cache.put(bloodURL,file.clone())}catch{}
   }
-  const {instance}=await WebAssembly.instantiate(await file.arrayBuffer(),{})
+  const {instance,module:compiled}=await WebAssembly.instantiate(await file.arrayBuffer(),{})
   const e=instance.exports
   e.__wasm_call_ctors?.()
-  const input=e.blood_alloc((block*3+30)*4,16),output=e.blood_alloc(block*4,16)
+  const input=e.blood_alloc((block*3+30)*4,16),output=e.blood_alloc(block*8,16)
   if(!input||!output)throw Error('No space for caption processing.')
   return {
-    samples(src,start,n){
+    compiled,
+    samples(src,start,n,scale=true){
       const pcm=new Float32Array(e.memory.buffer,input,n*3+30)
       const i=start*3-15
       pcm.fill(0)
       pcm.set(src.subarray(Math.max(0,i),i+pcm.length),Math.max(0,-i))
       if(e.transcript_convert(input,pcm.length,output,n)!==n)throw Error('Cannot resample this audio.')
       const data=new Float32Array(e.memory.buffer,output,n).slice()
-      for(let j=0;j<n;j++)data[j]*=32768
+      if(scale)for(let j=0;j<n;j++)data[j]*=32768
       return data
+    },
+    fillers(words,language){
+      const n=words.length
+      if(!n)return []
+      if(n>block)throw Error('Too many words. Use a shorter window.')
+      const triples=new Uint32Array(e.memory.buffer,input,n*3)
+      const cuts=new Uint32Array(e.memory.buffer,output,n*2)
+      cuts.fill(0)
+      words.forEach(({start,end,text,score=1},i)=>{
+        if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<=start||end>0xffffffff)
+          throw Error('Invalid word timing.')
+        const token=text.normalize('NFC').toLowerCase().replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu,'')
+        const match=/^(?:u+h+|u+m+|e+rm+|h+m+)$/.test(token)||
+          (language==='ta'&&/^(?:அம்|ம்ம்|ஹ்ம்|உம்|எம்)$/.test(token))
+        triples.set([start,end,Number(match&&score>=.5)],i*3)
+      })
+      if(!e.transcript_fillers(input,n*3,output,n*2))return []
+      return words.flatMap((w,i)=>cuts[2*i+1]?[{...w,start:cuts[2*i],end:cuts[2*i+1]}]:[])
     },
     groups(words,width){
       const n=words.length
@@ -186,34 +210,49 @@ function timed(groups,c){
   }).filter(c=>c.len>0)
 }
 
-export async function recognize(sources,{files=[],width=42,signal=new AbortController().signal,progress=()=>{}}={}){
+export async function fillerRanges(words,{language='en',signal=new AbortController().signal}={}){
+  signal.throwIfAborted()
+  const prep=await processor(signal,await cacheStore())
+  signal.throwIfAborted()
+  return prep.fillers(words,language)
+}
+
+export async function recognize(sources,{files=[],language='en',width=42,signal=new AbortController().signal,progress=()=>{}}={}){
   signal.throwIfAborted()
   if(!sources.length)throw Error('Choose a recording with speech.')
+  const bundle=pack(language),ta=language==='ta',label=ta?'Tamil':'English'
+  if(files.length&&files.length!==bundle.length)throw Error('Select all '+bundle.length+' files from the '+label+' pack.')
+  const packBytes=bundle.reduce((n,a)=>n+a.bytes,0)
   const total=sources.reduce((a,s)=>a+s.clip.len/FPS,0)
   if(sources.some(s=>s.buffer?.sampleRate!==48000))throw Error('Use a 48 kHz project. Reimport or reload the clip.')
   const cache=await cacheStore()
   const prep=await processor(signal,cache),parts=[]
   let loaded=0,lastPct=-1
-  for(const asset of assets){
+  for(const asset of bundle){
     parts.push(await getAsset(asset,cache,signal,bytes=>{
       const pct=Math.floor(100*(loaded+bytes)/packBytes)
       if(pct===lastPct)return
       lastPct=pct
-      progress('Downloading English speech pack · '+pct+'%',.35*pct/100)
+      progress('Downloading '+label+' speech pack · '+pct+'%',.35*pct/100)
     },files))
     loaded+=asset.bytes
   }
   signal.throwIfAborted()
-  progress('Starting English speech recognition…',.36)
-  const worker=createEngine(parts[0].data)
-  const modelUrl=URL.createObjectURL(parts[1].data)
-  parts.forEach(p=>{p.data=null})
-  const cues=[]
+  progress('Starting '+label+' speech recognition…',.36)
+  const worker=ta?createTamilEngine(parts[0].data):createEngine(parts[0].data)
+  const modelUrl=ta?null:URL.createObjectURL(parts[1].data)
+  const cues=[],timeline=[],fillers=[]
   try{
-    worker.postMessage({action:'set',key:'logLevel',value:-1})
-    const loaded=await ask(worker,signal,{action:'load',modelUrl})
-    URL.revokeObjectURL(modelUrl)
-    if(loaded?.event!=='load'||loaded.result!==true)throw Error('Cannot open the English speech model.')
+    if(ta){
+      await ask(worker,signal,{action:'load',data:new Uint8Array(parts[4].data),
+        compiled:prep.compiled,mjs:parts[1].data,wasm:parts[2].data,vocab:parts[3].data})
+    }else{
+      worker.postMessage({action:'set',key:'logLevel',value:-1})
+      const loaded=await ask(worker,signal,{action:'load',modelUrl})
+      URL.revokeObjectURL(modelUrl)
+      if(loaded?.event!=='load'||loaded.result!==true)throw Error('Cannot open the English speech model.')
+    }
+    parts.forEach(p=>{p.data=null})
     let elapsed=0
     for(const {clip,buffer} of sources){
       const recognizerId=clip.id,sampleRate=16000
@@ -221,34 +260,56 @@ export async function recognize(sources,{files=[],width=42,signal=new AbortContr
       const src=strongerChannel(buffer,from,to)
       const size=Math.floor(src.length/3)
       if(!size)continue
-      await ask(worker,signal,{action:'create',recognizerId,sampleRate})
-      worker.postMessage({action:'set',recognizerId,key:'words',value:true})
       const words=[]
-      function receive(message){
-        if(message.event!=='result')return
-        for(const w of message.result?.result||[]){
-          if(!Number.isFinite(w.start)||!Number.isFinite(w.end)||!w.word?.trim())continue
-          const from=Math.max(0,Math.round(w.start*FPS),words.at(-1)?.to||0)
-          const to=Math.min(clip.len,Math.max(from+1,Math.round(w.end*FPS)))
-          if(from>=to)continue
-          words.push({text:w.word.trim(),from,to,score:w.conf})
+      if(ta){
+        // Limit the attention matrix and worker allocation on long recordings.
+        for(let i=0;i<size;){
+          const count=tamilWindow(src,i,size-i),data=new Float32Array(count)
+          for(let j=0;j<count;j+=block)data.set(prep.samples(src,i+j,Math.min(block,count-j),false),j)
+          const pct=Math.floor(100*(elapsed+i/sampleRate)/total)
+          progress('Recognizing Tamil · '+pct+'%',.4+.6*pct/100)
+          if(!data.some(x=>Math.abs(x)>.0001)){i+=count;continue}
+          const result=await ask(worker,signal,{action:'recognize',data})
+          const frame=t=>Math.round((i+t*count/result.rows)*FPS/sampleRate)
+          for(const w of result.words){
+            const from=Math.max(frame(w.from),words.at(-1)?.to||0)
+            const to=Math.min(clip.len,Math.max(from+1,frame(w.to)))
+            if(from<to)words.push({text:w.text,score:w.score,from,to})
+          }
+          i+=count
         }
+      }else{
+        await ask(worker,signal,{action:'create',recognizerId,sampleRate})
+        worker.postMessage({action:'set',recognizerId,key:'words',value:true})
+        function receive(message){
+          if(message.event!=='result')return
+          for(const w of message.result?.result||[]){
+            if(!Number.isFinite(w.start)||!Number.isFinite(w.end)||!w.word?.trim())continue
+            const from=Math.max(0,Math.round(w.start*FPS),words.at(-1)?.to||0)
+            const to=Math.min(clip.len,Math.max(from+1,Math.round(w.end*FPS)))
+            if(from>=to)continue
+            words.push({text:w.word.trim(),from,to,score:w.conf})
+          }
+        }
+        for(let i=0;i<size;i+=block){
+          const data=prep.samples(src,i,Math.min(block,size-i))
+          const pct=Math.floor(100*(elapsed+i/sampleRate)/total)
+          progress('Recognizing speech · '+pct+'%',.4+.6*pct/100)
+          receive(await ask(worker,signal,{action:'audioChunk',recognizerId,sampleRate,data}))
+        }
+        receive(await ask(worker,signal,{action:'retrieveFinalResult',recognizerId}))
+        await ask(worker,signal,{action:'remove',recognizerId})
       }
-      for(let i=0;i<size;i+=block){
-        const data=prep.samples(src,i,Math.min(block,size-i))
-        const pct=Math.floor(100*(elapsed+i/sampleRate)/total)
-        progress('Recognizing speech · '+pct+'%',.4+.6*pct/100)
-        receive(await ask(worker,signal,{action:'audioChunk',recognizerId,sampleRate,data}))
-      }
-      receive(await ask(worker,signal,{action:'retrieveFinalResult',recognizerId}))
-      await ask(worker,signal,{action:'remove',recognizerId})
+      const aligned=words.map(w=>({start:clip.start+w.from,end:clip.start+w.to,text:w.text,score:w.score}))
+      timeline.push(...aligned)
+      fillers.push(...prep.fillers(aligned,language))
       cues.push(...timed(prep.groups(words,width),clip))
       elapsed+=clip.len/FPS
     }
     progress('Building captions…',1)
-    return {cues,cached:parts.every(p=>p.cached)&&await modelCached()}
+    return {cues,words:timeline,fillers,cached:parts.every(p=>p.cached)&&await modelCached(language)}
   }finally{
     worker.terminate()
-    URL.revokeObjectURL(modelUrl)
+    if(modelUrl)URL.revokeObjectURL(modelUrl)
   }
 }

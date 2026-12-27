@@ -2,7 +2,30 @@
 
 Tested 27 December 2026 on shared Linux x86-64 with Chromium 158.0.8127.0, GPU acceleration disabled. The editor ran from localhost. All movie encoding, assembly and speech processing ran locally. FFprobe and FFmpeg were independent test tools for inspecting streams, decoding frames and comparing samples. They are absent from the studio runtime.
 
-## A complete minute at 1080p
+## Real machine footage at 1080p
+
+The test uses **02:00–03:00** of [The Barrett Adding Machine](https://commons.wikimedia.org/wiki/File:The_Barrett_Adding_Machine.webm) by Jaap Scherphuis, listed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Changes include a one-minute excerpt, a tracked 1.08× crop, an animated title, a keypad callout, an end credit and a new encoding. The original has 1920 × 1080 VP9 video and Opus audio. No source media is bundled with this repository.
+
+| Version | Import | Tracking | Usable samples | Render | Render fps | MP4 | Sample RGB PSNR | Audio offset |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Initial track | 18.30 s | 77.62 s | 182 / 301 | 274.65 s | 6.55 | 163.51 MB | 40.13–46.46 dB | -8.50 ms |
+| With reacquisition | 8.26 s | 85.31 s | 289 / 301 | 402.31 s | 4.47 | 166.66 MB | 40.02–46.50 dB | -8.50 ms |
+
+Both Blood compressed exports decoded fully. Each has **1,800 H.264 frames at 30 fps and 2,880,000 stereo sample frames at 48 kHz in ALAC**. The browser's sequential WebM decoder provided all 1,800 input frames. Render wall time includes the mix, drawing, frame capture for comparison, encoding and finalizing the local MP4. Import and tracking are separate. The checks exclude download time. The shared CPU was running other tests, so these single runs cannot isolate the cost of the change or predict performance on a Mac. No acceleration, transcription or extra audio tracks were included in this timing.
+
+**Tracking** uses the [single-target Covryn port](tracking/). The seed covers the keypad. Its center is at 53.6% of the frame width and 25.3% of the frame height. Analysis uses 192 × 108 samples at six-frame intervals plus the last frame. At the preview threshold of 0.2, usable observations rose from 182 to 289 after adding a recovery search against the first patch. Twelve samples still lacked a confident match. The second run's median distance from the seed was 3.36 source pixels and its maximum was 79.53. This is coverage and displacement on a largely stationary keypad with hands moving over it. There is no labeled ground truth for accuracy or identity. No shot boundary was detected in this excerpt.
+
+**Validation** uses a second decoder on the entire MP4. RGB PSNR compares decoded output with the local compositor before encoding. The first run sampled frames 0, 600, 900 and 1799. The second added frames 180 and 1440. Cross-correlation compares three 300 ms audio windows near the beginning, middle and end with the original decoded soundtrack. The measured offset stayed constant in each run. Negative values mean the exported audio led the reference. This check cannot establish the source camera's own lip sync.
+
+To repeat the production test, save the [original WebM](https://upload.wikimedia.org/wikipedia/commons/b/bd/The_Barrett_Adding_Machine.webm) as `adding.webm`. Its SHA-256 digest is `05c03f2363b6dda393e264ac0fe1cb4910cf2f0b94d835f5cfabc2b81ed82a83`. Run from the repository root with the dependencies below.
+
+```sh
+CHROMIUM=/path/to/chromium OPENBLAS_NUM_THREADS=1 python3 web/tests/machine.py /tmp/take-one balanced 60 /path/to/adding.webm
+```
+
+**Editing checks** used [Make shorts](cuts/) to remove a reviewed filler and restore the previous edit, then combined two instances of a video fixture with a separate microphone WAV, an offset of +0.1 s for the camera and −0.1 s for the mic, B-roll, tracking, signature and title. The saved edit reloaded and rendered all 90 frames at 640 × 360. The English speech-to-short path produced the expected 22 reference words. See [speech fixtures](transcription/) for separate English and Tamil results. The long-source path skipped full audio decoding for a padded 538,788,872-byte fixture and read a 1.5-second, 72,000-frame WAV. This exercises the file-size threshold only. Multi-hour recordings and real independent webcam hardware remain field checks.
+
+## A synthetic minute at 1080p
 
 [Try this benchmark in your browser](https://abinavmoto.github.io/Take-one/docs/studio/?benchmark=1) or choose **File → Run 1080p benchmark**. Use the one-second check to verify the setup, then select 60 seconds. The benchmark keeps the current edit intact. It uses a separate audio source and produces a local MP4 and a downloadable JSON timing report. The browser reports timing, renderer, encoding mode and bytes. The Python harness performs the independent decode and sample checks below.
 
@@ -56,7 +79,7 @@ PSNR compares the first independently decoded RGB frame with its original canvas
 
 ## Operating limits
 
-Use a Chromium desktop browser for testing. Oversized H.264 streams and ALAC in MP4 can exceed player capabilities. Try Compact for distribution. On this build the browser lacked AAC encoding, so Compact used ALAC for the sound test. AAC and hardware acceleration remain unverified. The file picker streams directly to the chosen destination. Without that API, output is capped at 512 MiB in memory. Source file size is limited to 512 MiB, OBJ to 8 MB, and timeline positions to an hour. Decoded audio, the offline mix, artwork and video frames still consume memory. Use short takes. This is an alpha, with no measured performance on Apple Silicon.
+Use a Chromium desktop browser for testing. Oversized H.264 streams and ALAC in MP4 can exceed player capabilities. Try Compact for distribution. On this build the browser lacked AAC encoding, so Compact used ALAC for the sound test. AAC and hardware acceleration remain unverified. The file picker streams directly to the chosen destination. Without that API, output is capped at 512 MiB in memory. Video files over 512 MiB or 15 minutes use the [range audio workflow](cuts/). Other source files are limited to 512 MiB, OBJ to 8 MB, and timelines to an hour. Decoded audio, the offline mix, artwork and video frames still consume memory. Use short takes. This is an alpha, with no measured performance on Apple Silicon.
 
 ## Reproduce from the repository root
 

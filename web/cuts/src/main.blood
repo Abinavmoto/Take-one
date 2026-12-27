@@ -1,0 +1,72 @@
+namespace cuts
+
+// Each cue contains start, exclusive end, word count, matching terms and a
+// sentence-stop flag. Only score consecutive speech in its original order.
+// Output for each start is the best exclusive cue index and its integer score.
+@export("short_rank")
+pub fn rank(cues:[u32],mut picks:[u32],goal:u32)->u32 {
+    if cues.len()==0 || cues.len()%5!=0 || cues.len()>80000 || goal<15 || goal>108000 { return 0 }
+    let count=cues.len()/5
+    if picks.len()!=count*2 { return 0 }
+    let limit=goal+goal/5
+    for i in 0..count {
+        let a=cues[i*5]
+        let b=cues[i*5+1]
+        if b<=a || b>864000 || (i>0 && a<cues[i*5-4]) { return 0 }
+    }
+    for i in 0..count {
+        let a=cues[i*5]
+        let open=if i==0 || a-cues[i*5-4]>=9 || cues[i*5-1]>0 { 160u32 } else { 0u32 }
+        let words=0u32
+        let spoken=0u32
+        let matches=0u32
+        picks[i*2]=i.to_u32()+1
+        picks[i*2+1]=0
+        for j in i..std.num.min<u64>(i+512,count) {
+            let b=cues[j*5+1]
+            let elapsed=b-a
+            if j>i && elapsed>limit { break }
+            words+=std.num.min<u32>(120,cues[j*5+2])
+            spoken+=b-cues[j*5]
+            matches+=std.num.min<u32>(4,cues[j*5+3])
+            let ending=if j+1==count || cues[j*5+4]>0 || cues[j*5+5]-b>=10 { 200u32 } else { 0u32 }
+            let diff=if elapsed>goal { elapsed-goal } else { goal-elapsed }
+            let time=600-std.num.min<u32>(600,600*diff/goal)
+            let density=std.num.min<u32>(160,words*1800/elapsed)
+            let emphasis=std.num.min<u32>(280,matches*75)
+            let score=open+ending+time+spoken*100/elapsed+density+emphasis
+            if score>picks[i*2+1] {
+                picks[i*2]=(j+1).to_u32()
+                picks[i*2+1]=score
+            }
+        }
+    }
+    count.to_u32()
+}
+
+// Merge approved filler cuts and detected silences. The same half-open
+// intervals drive the picture, camera, mic, and subtitle time maps.
+@export("short_keep")
+pub fn keep(removals:[u32],mut ranges:[u32],first:u32,last:u32)->u32 {
+    if last<=first || last>864000 || removals.len()%2!=0 || ranges.len()<removals.len()+2 { return 0 }
+    let cursor=first
+    let n=0u64
+    for i in 0..removals.len()/2 {
+        let a=removals[i*2]
+        let b=removals[i*2+1]
+        if b<a || (i>0 && a<removals[i*2-2]) { return 0 }
+        if b<=cursor || a>=last { continue }
+        if a>cursor {
+            ranges[n]=cursor
+            ranges[n+1]=a
+            n+=2
+        }
+        cursor=b
+    }
+    if cursor<last {
+        ranges[n]=cursor
+        ranges[n+1]=last
+        n+=2
+    }
+    (n/2).to_u32()
+}

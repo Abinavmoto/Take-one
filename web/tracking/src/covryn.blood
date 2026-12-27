@@ -1,0 +1,59 @@
+namespace tracking
+
+// Single-target specialization of Covryn, ce747db4, src/tracking.rs:
+// video_config, birth_filter, process_model, box_iou and OverlapPass.
+// MIT, copyrights and grant in ../COVRYN-LICENSE.txt. The two independent
+// center axes have identical 2x2 covariance, as do both size variances.
+// State: [x, vx, y, vy, w, h, p00, p01, p11, pSize, hits, sinceSeen].
+// Detection: [cx, cy, w, h, confidence]. Return 1 birth, 2 update, 3 coast,
+// 0 expired or absent, 4 invalid. The caller supplies monotonic time deltas.
+priv fn overlap(x:f64,w:f64,z:f64,b:f64)->f64 {
+    let hi=std.num.min<f64>(x+0.5*w,z+0.5*b)
+    let lo=std.num.max<f64>(x-0.5*w,z-0.5*b)
+    std.num.max<f64>(hi-lo,0.0)
+}
+
+@export("tracking_covryn")
+pub fn covryn(mut s:[f64], z:[f64], dt:f64, scale:f64, fps:f64)->u32 {
+    if s.len()!=12 || z.len()!=5 || dt<0.0 || scale<=0.0 || fps<=0.0 || z[2]<=0.0 || z[3]<=0.0 || z[4]<0.0 || z[4]>1.0 { return 4 }
+    let r=4.0*scale
+    let active=1.5/fps
+    let gap=s[11]+dt
+    if s[10]==0.0 || gap>std.num.max<f64>(1.5,active) {
+        s[10]=0.0
+        if z[4]<0.6 { return 0 }
+        s[0]=z[0];s[1]=0.0;s[2]=z[1];s[3]=0.0
+        s[4]=z[2];s[5]=z[3]
+        s[6]=r;s[7]=0.0;s[8]=40000.0*scale;s[9]=r
+        s[10]=1.0;s[11]=0.0
+        return 1
+    }
+    // FPF' + Q. Continuous white acceleration covariance for the centers,
+    // independent random walks for box width and height.
+    let q=900.0*scale
+    let p00=s[6]+2.0*dt*s[7]+dt*dt*s[8]+q*dt*dt*dt/3.0
+    let p01=s[7]+dt*s[8]+q*dt*dt*0.5
+    let p11=s[8]+q*dt
+    let size=s[9]+100.0*scale*dt
+    s[0]+=s[1]*dt;s[2]+=s[3]*dt
+    let dx=z[0]-s[0];let dy=z[1]-s[2]
+    let dw=z[2]-s[4];let dh=z[3]-s[5]
+    let dist=(dx*dx+dy*dy)/(p00+r)+(dw*dw+dh*dh)/(size+r)
+    let inter=overlap(s[0],s[4],z[0],z[2])*overlap(s[2],s[5],z[1],z[3])
+    let iou=inter/(s[4]*s[5]+z[2]*z[3]-inter)
+    let strong=z[4]>=0.5 && iou*z[4]>0.2
+    let weak=z[4]>=0.1 && z[4]<0.5 && s[10]>=2.0 && gap<=active && iou>0.5
+    if dist>400.0 || (!strong && !weak) {
+        s[6]=p00;s[7]=p01;s[8]=p11;s[9]=size
+        s[11]=gap
+        if s[10]<2.0 && gap>active { s[10]=0.0;return 0 }
+        return 3
+    }
+    let gain=p00/(p00+r);let velocity=p01/(p00+r);let growth=size/(size+r)
+    s[0]+=gain*dx;s[1]+=velocity*dx
+    s[2]+=gain*dy;s[3]+=velocity*dy
+    s[4]+=growth*dw;s[5]+=growth*dh
+    s[6]=r*gain;s[7]=r*velocity;s[8]=p11-velocity*p01;s[9]=r*growth
+    s[10]+=1.0;s[11]=0.0
+    2
+}

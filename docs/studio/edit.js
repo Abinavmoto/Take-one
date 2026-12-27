@@ -104,7 +104,7 @@ export function subtitles(p){
   // order and split the output wherever a visible cue begins or ends.
   const events=[]
   for(const t of p.tracks)if(t.type==='text'&&!t.hidden){
-    for(const c of t.clips)if(c.name.trim()){
+    for(const c of t.clips)if(c.name.trim()&&(!c.motion||c.motion.kind==='title'&&!c.motion.decorative)){
       events.push([c.start,t,c],[end(c),t,null])
     }
   }
@@ -122,7 +122,7 @@ export function subtitles(p){
   }
   return result.join('\n')
 }
-export function parseSRT(text){
+export function parseSRT(text,limit=108000){
   const frames=s=>{const [h,m,n,ms]=s.split(/[:,.]/).map(Number);if(m>59||n>59)throw Error('Invalid subtitle time.');return Math.round((h*3600+m*60+n+ms/1000)*FPS)}
   const cues=text.trim().replaceAll('\r','').split(/\n\s*\n/).map(block=>{
     const match=block.match(/^(?:\d+\n)?(\d\d:\d\d:\d\d[.,]\d{3})\s*-->\s*(\d\d:\d\d:\d\d[.,]\d{3})[^\n]*\n([\s\S]+)$/)
@@ -130,6 +130,6 @@ export function parseSRT(text){
     const start=frames(match[1]),len=frames(match[2])-start
     return make('text',match[3].trim(),start,len,{size:52,y:35,highlight:'',color:'#ff594d'})
   })
-  if(cues.some((c,i)=>c.len<1||end(c)>108000||(i&&end(cues[i-1])>c.start)))throw Error('Use non-overlapping cues in time order within an hour.')
+  if(cues.some((c,i)=>c.len<1||end(c)>limit||(i&&end(cues[i-1])>c.start)))throw Error('Use non-overlapping cues in time order within the allowed duration.')
   return cues
 }

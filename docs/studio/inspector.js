@@ -1,3 +1,5 @@
+import {trackPanel} from './track-panel.js'
+import {motionPanel} from './motion.js'
 import {evaluated,animatable,source,end,keyframe,active,clamp,FPS,frameText,fit} from './edit.js'
 import {media} from './media.js'
 const root=document.getElementById('properties')
@@ -13,7 +15,9 @@ export function inspect(api){
   let html=`<div class="group"><h4>${c.kind==='model'?'3D scene':c.kind}<span class="push mono">${frameText(c.start)}</span></h4>
     ${c.kind==='text'?`<textarea data-prop="name" aria-label="Caption" maxlength="600">${esc(c.name)}</textarea>`:`<h3>${esc(c.name)}</h3>`}
     <label class="row">Length (s)<input id="length" type="number" min=".03" step=".01" value="${+(c.len/FPS).toFixed(2)}"></label></div>`
-  if(c.kind==='text')html+=`<div class="group"><label>Highlight words<input type="text" data-prop="highlight" value="${esc(c.highlight)}"></label>${tint}${field('Type size','size',20,150)}</div>`
+  if(c.kind==='video')html+='<div class="group"><button id="trackAction">'+(c.tracking?'Review tracking':'Track subject')+'</button><p class="tip">Covryn · Follow a detail or split at scene changes.</p><label class="row">Layout<select id="insetMode"><option value="">Full frame</option><option value="left">Camera left</option><option value="right">Camera right</option></select></label></div>'
+  if(c.motion)html+='<div class="group"><button id="editMotion">Edit motion graphic</button></div>'
+  if(c.kind==='text'&&(!c.motion||c.motion.kind==='title'))html+=`<div class="group"><label>Highlight words<input type="text" data-prop="highlight" value="${esc(c.highlight)}"></label>${tint}${field('Type size','size',20,150)}</div>`
   if(c.kind==='model')html+=`<div class="group"><h4>${c.design?'Assembly':a?'Mesh':'Mechanism'}</h4>${c.design?'<button id="designAction">Edit 3D design</button>':''}
     ${field('Orbit °','orbit',-180,180)}${field('Tilt °','tilt',-70,70)}${field('Zoom','zoom',.5,2,.01)}
     ${a?'':field('Explode','explode',0,1,.01)}
@@ -45,6 +49,13 @@ export function inspect(api){
   root.dataset.id=c.id
   root.innerHTML=html
   root.scrollTop=scroll
+  if(c.kind==='video'){
+    root.querySelector('#trackAction').onclick=()=>trackPanel(api)
+    const layout=root.querySelector('#insetMode')
+    layout.value=c.inset||''
+    layout.onchange=()=>commit(()=>c.inset=layout.value)
+  }
+  if(c.motion)root.querySelector('#editMotion').onclick=()=>motionPanel(api,true)
   if(c.design)root.querySelector('#designAction').onclick=()=>api.editDesign()
   root.querySelector('#length').onchange=e=>{
     const len=Math.round(e.target.valueAsNumber*FPS)

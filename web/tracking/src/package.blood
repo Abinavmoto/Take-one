@@ -1,0 +1,4 @@
+Package {
+    name: "tracking", src: ".", entry: "tracking.covryn",
+    deps: [], caps: [], ffi: Ffi { symbols: ["tracking_*"] }
+}

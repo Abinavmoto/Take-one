@@ -1,3 +1,4 @@
+import {videoPool} from './fast-video.js'
 import {benchmarkScene} from './lesson.js'
 import {gpuStatus} from './gpu.js'
 import {FPS,duration} from './edit.js'
@@ -13,7 +14,7 @@ export async function render(p,{short=1080,mode='blood',file=null,audioSources,s
   const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:mode!=='compact'})
   const worker=new Worker(new URL('./export-worker.js',import.meta.url),{type:'module'})
   let error,drawMs=0,seekMs=0,done=false
-  const queue=[]
+  const queue=[],pool=videoPool()
   function failed(e){
     error=e
     for(const entry of queue.splice(0))entry.reject(e)
@@ -41,7 +42,7 @@ export async function render(p,{short=1080,mode='blood',file=null,audioSources,s
     for(let i=0;i<frames;i++){
       signal?.throwIfAborted()
       const t=performance.now()
-      await prepare(p,i,false,mode!=='compact'?ctx:null)
+      await prepare(p,i,false,mode!=='compact'?ctx:null,pool)
       const a=performance.now()
       seekMs+=a-t
       draw(ctx,p,i)
@@ -57,9 +58,10 @@ export async function render(p,{short=1080,mode='blood',file=null,audioSources,s
     ack(await prev); signal?.throwIfAborted()
     const result=await post({type:'finish',pcm},pcm?[pcm]:[])
     done=true
-    return {...result,drawMs,seekMs,width,height,elapsed:performance.now()-start}
+    return {...result,sequentialFrames:pool.decoded,drawMs,seekMs,width,height,elapsed:performance.now()-start}
   }finally{
     if(!done&&!error)try{await post({type:'cancel'})}catch{}
+    pool.close()
     worker.terminate()
   }
 }

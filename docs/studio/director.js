@@ -22,7 +22,7 @@ export function openDirector(api){
   const newest=[...media.values()].reverse()
   const cfg=resumed||{brief:api.p.director?.brief||(newest.some(a=>a.kind!=='audio')?examples[3]:examples[0])[1],
     seconds:api.p.director?Math.min(180,Math.max(3,Math.round(Math.max(0,...api.p.tracks.flatMap(t=>t.clips.map(end)))/FPS))):newest.some(a=>a.kind!=='audio')?30:60,
-    format:api.p.delivery||'both',subject:'auto',labels:true,script:'',trim:false,transcribe:false,
+    format:api.p.delivery||'both',subject:'auto',labels:true,script:'',trim:false,transcribe:false,language:'en',
     audio:newest.find(a=>a.kind==='audio')?.id||newest.find(a=>a.audio)?.id||'',
     ids:new Set(newest.map(a=>a.id)),llm:false}
   if(!resumed&&intent(cfg.brief).trim)cfg.trim=true
@@ -77,7 +77,8 @@ export function openDirector(api){
         <div id="dAssets"></div>
         <div id="dSound" hidden><label class="row">Audio track<select id="dAudio"></select></label>
          <div id="dOptions"><label><input type="checkbox" id="trim"> Trim pauses</label>
-         <label><input type="checkbox" id="asr"> Transcribe English</label></div>
+         <label><input type="checkbox" id="asr"> Transcribe</label></div>
+         <label class="row" id="dLanguageRow">Speech language<select id="dLanguage"><option value="en">English</option><option value="ta">தமிழ் · Tamil</option></select></label>
          <small id="packNote"></small></div>
         <details id="dScriptBox" ${cfg.script?'open':''}><summary>Use your own script</summary>
          <textarea id="dScript" aria-label="Script" maxlength="3100" placeholder="One short caption per scene. Up to 24 lines.">${esc(cfg.script)}</textarea></details>
@@ -158,13 +159,19 @@ export function openDirector(api){
       if(!items.some(a=>a.id===cfg.audio))cfg.audio=''
       $('dSound').hidden=!items.length
       $('dAudio').innerHTML=options({'':'Silent',...Object.fromEntries(items.map(a=>[a.id,a.name]))},cfg.audio)
-      $('dOptions').hidden=$('packNote').hidden=!cfg.audio
+      $('dOptions').hidden=$('dLanguageRow').hidden=$('packNote').hidden=!cfg.audio
       picture()
     }
     $('dAudio').onchange=e=>{cfg.audio=e.target.value;syncAudio()}
-    const note=$('packNote')
-    note.textContent='Transcription downloads a 47 MB speech pack on first use.'
-    modelCached().then(cached=>{if(cached)note.textContent='English pack available offline.'})
+    const note=$('packNote'),language=$('dLanguage')
+    language.value=cfg.language||'en'
+    language.onchange=async()=>{
+      const value=cfg.language=language.value
+      const name=value==='ta'?'Tamil':'English',size=value==='ta'?149:47
+      note.textContent='Transcription downloads a '+size+' MB '+name+' pack on first use. Audio stays on this device.'
+      if(await modelCached(value)&&language.isConnected&&language.value===value)note.textContent=name+' pack available offline.'
+    }
+    language.onchange()
     function sourceList(){
       const list=$('dAssets')
       list.innerHTML=media.size?[...media.values()].map(a=>`<label><input type="checkbox" data-source="${esc(a.id)}" ${cfg.ids.has(a.id)?'checked':''}><span>${esc(a.name)}</span><small>${a.kind} ${a.video||a.audio?sec(a.len)+'s':''}</small></label>`).join(''):'<small>Optional for 3D. Import footage, voice, images or an OBJ.</small>'
@@ -224,7 +231,7 @@ export function openDirector(api){
       scenes=draft(plan,assets,analysis)
       if(cfg.transcribe&&voice){
         const clips=audioPlan(voice,result,cfg.trim,cfg.seconds*FPS)
-        const words=await recognize(clips.map(clip=>({clip,buffer:voice.audio})),{signal,width:cfg.format==='wide'?42:28,progress})
+        const words=await recognize(clips.map(clip=>({clip,buffer:voice.audio})),{language:cfg.language,signal,width:cfg.format==='wide'?42:28,progress})
         cues=words.cues
         if(!cues.length)notes.push('No words recognized. Check the recording.')
       }
