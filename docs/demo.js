@@ -1,77 +1,140 @@
 'use strict';
-const views = {
-  wide: ['frame=101', 'Scrub the timeline and follow the connecting rod.',
-    'Take One browser editor with a slider-crank animation, four timeline tracks and the caption inspector'],
-  tall: ['frame=204&vertical=1&guides=1', 'Check the piston and subtitles inside the vertical guides.',
-    'A vertical piston animation with two framing guides and the 9:16 canvas selected'],
-  text: ['frame=30&library=0', 'Edit a line, highlight a word and save the subtitles.',
-    'The crank scene in a wide workspace with editable caption text, size and highlight controls']
-};
-const buttons = document.querySelectorAll('[data-view]');
-const preview = document.querySelector('#preview');
-const image = preview.querySelector('img');
-for (const button of buttons) {
-  button.addEventListener('click', () => {
-    const id = button.dataset.view;
-    const [params,detail,alt] = views[id];
-    buttons.forEach(b => b.setAttribute('aria-pressed', b === button));
-    document.querySelector('#detail').textContent = detail;
-    image.alt = alt;
-    document.querySelector('.expand').href = image.src = 'assets/'+id+'.webp';
-    document.querySelector('#launch').href = preview.href = 'studio/index.html?'+params;
-    preview.setAttribute('aria-label','Try the '+button.textContent+' view in the browser');
-  });
+const $ = selector => document.querySelector(selector);
+const all = selector => document.querySelectorAll(selector);
+function choose(group, active) {
+  for (const item of group) item.setAttribute('aria-pressed', item === active);
 }
 
-for (const button of document.querySelectorAll('[data-copy]')) {
-  const label = button.querySelector('span');
+// The two setup methods share one copy control.
+const methods = all('[data-method]');
+function selectMethod(active) {
+  choose(methods, active);
+  for (const item of methods) document.getElementById(item.dataset.method).hidden = item !== active;
+  const copy = $('#start [data-copy]');
+  copy.dataset.copy = active.dataset.method;
+  copy.textContent = 'copy';
+}
+for (const method of methods) method.onclick = () => selectMethod(method);
+$('#show-terminal').onclick = () => selectMethod($('[data-method="terminal"]'));
+for (const button of all('[data-copy]')) {
   let timer;
-  button.addEventListener('click', async () => {
-    const command = document.getElementById(button.dataset.copy);
+  button.onclick = async () => {
+    const source = document.getElementById(button.dataset.copy);
     clearTimeout(timer);
     try {
-      await navigator.clipboard.writeText(command.textContent);
-      label.textContent = 'copied';
+      await navigator.clipboard.writeText(source.textContent);
+      button.textContent = 'copied';
     } catch {
-      const selection = window.getSelection();
-      selection.selectAllChildren(command);
-      label.textContent = 'select & copy';
+      window.getSelection().selectAllChildren(source);
+      button.textContent = 'selected';
     }
-    timer = setTimeout(() => label.textContent = 'copy', 2300);
-  });
+    timer = setTimeout(() => button.textContent = 'copy', 2200);
+  };
 }
 
-// Print an audio waveform as halftone dots. Redraw only when the layout changes.
-const canvas = document.querySelector('#signal');
-function printWave() {
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  const ratio = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(w*ratio);
-  canvas.height = Math.round(h*ratio);
-  const ctx = canvas.getContext('2d');
-  ctx.scale(ratio,ratio);
-  let seed = 74;
-  const rand = () => (seed = seed*16807%2147483647)/2147483647;
-  const g = Math.max(2, Math.min(4,w/180));
-  const y0 = h*.49;
-  const peaks = [[.19,.05,.09],[.34,.11,.12],[.51,.35,.09],[.59,.69,.06],
-    [.66,.27,.07],[.76,1,.045],[.85,.65,.06],[.96,.18,.08]];
-  ctx.fillStyle = '#dc1f3a';
-  for (let x=0; x<w; x+=g) {
-    const t = x/w;
-    const energy = peaks.reduce((e,[c,a,s])=> e+a*Math.exp(-((t-c)**2)/(s*s)),0);
-    const height = 1+(.45+.55*rand())*energy*h*.48;
-    for(let y=-Math.floor(h*.48/g);y<=Math.floor(h*.48/g);y++) {
-      const amp = 1-Math.abs(y*g)/height;
-      const ink = rand();
-      if (amp < 0 && ink > Math.exp(amp*1.8)*.23) continue;
-      const fade = Math.min(1,t*2.1);
-      ctx.globalAlpha = fade*(amp>0?.56+.44*ink:.28+.42*rand());
-      const r = g*(amp>0?.17+.23*ink+.08*amp:.16*rand());
-      ctx.beginPath();
-      ctx.arc(x,y0+g*y,r,0,2*Math.PI);
-      ctx.fill();
-    }
+const views = {
+  wide: {
+    params: 'frame=101', alt: 'Slider-crank scene, four timeline tracks and the caption inspector',
+    line: ['Follow the ', 'connecting rod', ' as it drives the piston. Drag the playhead to study a single frame.']
+  },
+  tall: {
+    params: 'frame=204&vertical=1&guides=1', alt: 'Piston and captions in a portrait frame with two safe-area guides',
+    line: ['Switch to ', '9:16', ' for a vertical cut. Check that the piston and subtitles fit inside the guides.']
+  },
+  text: {
+    params: 'frame=30&library=0', alt: 'Crank scene with a highlighted verb and editable caption inspector',
+    line: ['Change the ', 'highlight', ' in the inspector. Pick a color, adjust the text size and download the edited SRT.']
   }
+};
+const screenshots = all('[data-view]');
+for (const button of screenshots) {
+  button.onclick = () => {
+    const id = button.dataset.view;
+    const {params, alt, line} = views[id];
+    choose(screenshots, button);
+    const keyword = document.createElement('mark');
+    keyword.textContent = line[1];
+    $('#view-detail').replaceChildren(line[0], keyword, line[2]);
+    $('#preview img').alt = alt;
+    $('.expand').href = $('#preview img').src = 'docs/assets/'+id+'.webp';
+    $('#launch').href = $('#preview').href = 'docs/studio/index.html?'+params;
+    $('#preview').setAttribute('aria-label','Open '+button.textContent+' in the browser studio');
+  };
 }
-new ResizeObserver(printWave).observe(canvas);
+
+// Render only on demand. The playhead uses the same 30 fps clock as the studio.
+const scene = $('#motion-view'), seek = $('#seek'), play = $('#play');
+const state = {
+  cc:true, labels:true, zoom:true, size:35, color:'#ff4258',
+  words:[['The crank','rotates.'],['The rod','transfers force.'],['The piston','slides.'],['One turn,','two strokes.']]
+};
+const names = ['Crank','Connecting rod','Piston','Stroke'];
+const pad = n => String(n).padStart(2, '0');
+let start, animation;
+function draw(frame) {
+  seek.value = frame;
+  $('#time').value = '00:'+pad(Math.floor(frame/30))+'.'+pad(frame%30);
+  seek.setAttribute('aria-valuetext', Math.floor(frame/30)+' seconds, frame '+frame%30);
+  drawScene(scene, frame, false, state, names);
+}
+function stop() {
+  cancelAnimationFrame(animation);
+  animation = null;
+  play.textContent = '▶ play';
+  play.setAttribute('aria-label','Play animation');
+}
+function step(now) {
+  const frame = Math.max(0, Math.floor((now-start)*.03));
+  if (frame>=360) {
+    draw(359);
+    stop();
+    return;
+  }
+  if (frame!==seek.valueAsNumber) draw(frame);
+  animation = requestAnimationFrame(step);
+}
+play.onclick = () => {
+  if (animation != null) return stop();
+  const frame = seek.valueAsNumber === 359 ? 0 : seek.valueAsNumber;
+  start = performance.now() - frame / .03;
+  play.textContent = 'Ⅱ pause';
+  play.setAttribute('aria-label','Pause animation');
+  animation = requestAnimationFrame(step);
+};
+seek.oninput = () => { stop(); draw(seek.valueAsNumber); };
+for (const button of all('[data-layer]')) {
+  button.onclick = () => {
+    const key = button.dataset.layer;
+    state[key] = !state[key];
+    button.setAttribute('aria-pressed',state[key]);
+    if (key==='zoom' && animation == null && (seek.valueAsNumber<154 || seek.valueAsNumber>236)) {
+      draw(204);
+    } else draw(seek.valueAsNumber);
+  };
+}
+draw(seek.valueAsNumber);
+document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+if (window.IntersectionObserver) new IntersectionObserver(([view]) => {
+  if (!view.isIntersecting && animation != null) stop();
+}).observe(scene);
+
+// A brief, optional clapper click. Sound is off until the visitor enables it.
+const sound = $('#sound');
+let audio;
+sound.onclick = () => {
+  const enabled = sound.getAttribute('aria-pressed') !== 'true';
+  sound.setAttribute('aria-pressed',enabled);
+  sound.title = (enabled ? 'Disable' : 'Enable')+' interface sounds';
+};
+document.addEventListener('click', event => {
+  if (!event.target.closest('button') || sound.getAttribute('aria-pressed') !== 'true') return;
+  if (!window.AudioContext) return;
+  audio ??= new AudioContext();
+  if (audio.state === 'suspended') audio.resume();
+  const src = audio.createBufferSource();
+  src.buffer = audio.createBuffer(1, Math.ceil(audio.sampleRate*.023), audio.sampleRate);
+  const data = src.buffer.getChannelData(0);
+  for (let i=0; i<data.length; i++) data[i] = .075*(Math.random()*2-1)*Math.exp(-i*320/audio.sampleRate);
+  src.connect(audio.destination);
+  src.start();
+});

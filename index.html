@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Take One — A local video editor built with Blood</title>
+  <meta name="theme-color" content="#0a0a0a">
+  <meta name="description" content="Record, edit and animate engineering videos on your Mac. Try Take One’s timeline, captions and vertical framing in a browser.">
+  <link rel="canonical" href="https://abinavmoto.github.io/Take-one/">
+  <meta property="og:title" content="Take One — Video editing in Blood">
+  <meta property="og:description" content="Record a take, edit the timeline and animate a working principle. Try a 12-second engineering project in your browser.">
+  <meta property="og:image" content="https://abinavmoto.github.io/Take-one/docs/assets/wide.webp">
+  <meta property="og:image:alt" content="A crank, connecting rod and piston in the Take One browser studio">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="docs/assets/mark.svg">
+  <link rel="preload" href="docs/fonts/openmono-kinky-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="docs/site.css?v=2">
+  <script defer src="docs/ink.js"></script>
+  <script defer src="docs/studio/scene.js"></script>
+  <script defer src="docs/demo.js?v=2"></script>
+</head>
+<body id="top">
+  <svg width="0" height="0" class="defs" aria-hidden="true">
+    <defs>
+      <filter id="ink" x="-4%" y="-10%" width="108%" height="120%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency=".115" numOctaves="3" seed="9" result="noise"/>
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.6" xChannelSelector="R" yChannelSelector="B"/>
+      </filter>
+      <symbol id="speaker" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9H3Z"/></symbol>
+    </defs>
+  </svg>
+  <main>
+    <header class="mast">
+      <canvas id="ink-field" aria-hidden="true"></canvas>
+      <nav aria-label="Page controls">
+        <a href="https://github.com/Abinavmoto/Take-one/commits/main/">changelog</a>
+        <button id="sound" type="button" aria-pressed="false" aria-label="Interface sounds" title="Enable interface sounds">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#speaker"/><path class="off" d="m16 10 5 5m0-5-5 5"/><path class="on" d="M16 8q3 4 0 8m3-11q6 7 0 14"/></svg>
+        </button>
+      </nav>
+      <div class="wrap">
+        <h1><img src="docs/assets/wordmark.svg" alt="Take One" width="915" height="182"></h1>
+        <p class="lead">a <a class="stamp" href="#studio">local video editor</a> built with <a class="stamp" href="https://blood-lang.org/">Blood</a>. <br>
+          record your <a class="stamp" href="#workflow">screen</a>, camera and mic. edit on a <a class="stamp" href="#studio">timeline</a>. <br>
+          add <a class="stamp" href="#motion">motion graphics</a>, voice-overs and <a class="stamp" href="#motion">captions</a>.</p>
+        <p class="notice"><strong>source preview.</strong> the desktop app needs Apple Silicon and macOS 15 or later.</p>
+        <div id="start">
+          <div class="tabs" role="group" aria-label="Setup method">
+            <button data-method="agent" aria-pressed="true" aria-controls="agent">agent</button>
+            <button data-method="terminal" aria-pressed="false" aria-controls="terminal">terminal</button>
+          </div>
+          <div class="console">
+            <pre id="agent">Review <span>https://github.com/Abinavmoto/Take-one</span> and set it up on my Mac.</pre>
+            <pre id="terminal" hidden>git clone https://github.com/Abinavmoto/Take-one.git
+cd Take-one
+bash Setup.command
+bash Verify.command
+open studio/target/TakeOne.app</pre>
+            <button data-copy="agent" aria-live="polite">copy</button>
+          </div>
+        </div>
+        <div class="links">
+          <a href="docs/studio/index.html" class="open-studio">try studio ↗</a>
+          <a href="https://github.com/Abinavmoto/Take-one">GitHub ↗</a>
+          <a href="#setup">setup ↓</a>
+          <a href="#codex">Codex ↓</a>
+        </div>
+      </div>
+    </header>
+    <div class="wrap sections">
+      <section id="studio" aria-labelledby="studio-title">
+        <div class="rail">
+          <h2 id="studio-title">browser studio</h2>
+          <p id="view-detail" aria-live="polite">Follow the <mark>connecting rod</mark> as it drives the piston. Drag the playhead to study a single frame.</p>
+          <a class="action" id="launch" href="docs/studio/index.html?frame=101">open studio ↗</a>
+        </div>
+        <div class="stage">
+          <div class="row">
+            <div class="tabs" role="group" aria-label="Studio screenshots">
+              <button aria-pressed="true" data-view="wide">wide <span>16:9</span></button>
+              <button aria-pressed="false" data-view="tall">vertical <span>9:16</span></button>
+              <button aria-pressed="false" data-view="text">captions</button>
+            </div>
+            <a class="expand" href="docs/assets/wide.webp" aria-label="Full size screenshot" title="Open 2880 × 1800 image"><span>full size </span>↗</a>
+          </div>
+          <a id="preview" href="docs/studio/index.html?frame=101" aria-label="Try the wide timeline in the browser">
+            <img src="docs/assets/wide.webp" alt="Take One browser studio showing a slider-crank animation, timeline and inspector" width="2880" height="1800" fetchpriority="high">
+          </a>
+          <noscript><a href="docs/assets/tall.webp">Vertical screenshot</a> · <a href="docs/assets/text.webp">Caption screenshot</a></noscript>
+        </div>
+      </section>
+      <section id="motion" aria-labelledby="motion-title">
+        <div class="rail">
+          <h2 id="motion-title">motion graphics</h2>
+          <p>One revolution of the crank gives the piston <mark>two strokes</mark>. Scrub through the cycle or switch off a layer to see how the shot is built.</p>
+          <a class="action" href="https://github.com/Abinavmoto/Take-one/tree/main/portable">Blood renderer ↗</a>
+        </div>
+        <div class="stage">
+          <div class="tabs" role="group" aria-label="Visible animation layers">
+            <button aria-pressed="true" data-layer="labels">labels</button>
+            <button aria-pressed="true" data-layer="cc">captions</button>
+            <button aria-pressed="true" data-layer="zoom">zoom</button>
+          </div>
+          <canvas id="motion-view" width="1440" height="810" role="img" aria-label="Cutaway of a rotating crank driving a piston through a connecting rod"></canvas>
+          <div class="transport">
+            <button id="play" type="button" aria-label="Play animation">▶ play</button>
+            <input id="seek" type="range" min="0" max="359" value="30" aria-label="Animation frame">
+            <output for="seek" id="time">00:01.00</output>
+          </div>
+          <noscript>Enable JavaScript to run the motion study.</noscript>
+        </div>
+      </section>
+      <section id="workflow">
+        <div class="rail">
+          <h2>on your Mac</h2>
+          <p>From the first take to a finished <mark>MP4</mark>. The footage and timeline stay on your Mac.</p>
+          <a class="action" href="https://github.com/Abinavmoto/Take-one#making-your-own-video">editing guide ↗</a>
+        </div>
+        <dl>
+          <dt>Bloodcast</dt><dd>Record your screen, camera and microphone. Keep the mic track separate so you can redo the narration without filming again.</dd>
+          <dt>Bloodline</dt><dd>Trim the footage and place a voice-over. Import a script for estimated word highlights or an SRT for precise cue timing.</dd>
+          <dt>Bloodshot</dt><dd>Draw callouts, animate a diagram and control the camera from Blood. The Mac editor uses Apple media frameworks for MP4 export.</dd>
+        </dl>
+      </section>
+      <section id="setup">
+        <div class="rail">
+          <h2>build for Mac</h2>
+          <p>Apple Silicon<br>macOS 15 or later<br>Xcode Command Line Tools 16.3+</p>
+          <a class="action" href="https://github.com/Abinavmoto/Take-one#start-on-a-mac">setup notes ↗</a>
+        </div>
+        <div class="instructions">
+          <p>Review the setup scripts before running them. The first build downloads pinned dependencies and signs the app locally. Keep the checkout in place.</p>
+          <a id="show-terminal" class="action" href="#start">show terminal commands ↑</a>
+          <p>Open a sample with <kbd>⌘T</kbd>. Press <kbd>Space</kbd> to play, <kbd>S</kbd> to split, <kbd>G</kbd> to show guides and <kbd>⌘E</kbd> to export.</p>
+          <p>The standalone Blood renderer writes short animations to MOV. Both rendering paths run without Cairo or FFmpeg.</p>
+        </div>
+      </section>
+      <section id="codex">
+        <div class="rail">
+          <h2>connect Codex</h2>
+          <p>Inspect a <mark>local timeline</mark> through the optional MCP server.</p>
+          <a class="action" href="https://github.com/Abinavmoto/Take-one/tree/main/mcp">MCP tools ↗</a>
+        </div>
+        <div class="instructions">
+          <p>After setup, install the Codex CLI and run this from the Take-one folder. It registers a read-only copy of the demo project.</p>
+          <div class="console">
+            <pre id="register">bash mcp/connect.sh --demo</pre>
+            <button data-copy="register" aria-live="polite">copy</button>
+          </div>
+          <p>In a fresh Codex session, ask <q>Show me the first three captions and their start and end times.</q></p>
+          <p>Codex may send tool results to its configured model. Only enable trusted editing and export for projects you’ve reviewed. Project scripts can run local code.</p>
+        </div>
+      </section>
+      <footer class="links">
+        <a href="#top"><img src="docs/assets/mark.svg" width="23" height="23" alt="">Take One ↑</a>
+        <a href="https://blood-lang.org/">Blood ↗</a>
+        <a href="https://github.com/Abinavmoto/Take-one">GitHub ↗</a>
+      </footer>
+    </div>
+  </main>
+</body>
+</html>

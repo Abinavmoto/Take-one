@@ -2,7 +2,7 @@
 
 A local video editor for Apple Silicon, built with [Blood](https://blood-lang.org/). Record your screen and mic with **Bloodcast**, edit footage and captions in **Bloodline**, and animate diagrams with **Bloodshot**.
 
-[Build for Mac](#start-on-a-mac) · [Browser preview](#browser-preview) · [Codex MCP](mcp/README.md) · [Portable renderer](portable/README.md) · [Recording setup](CAST-SETUP.md)
+[Website](https://abinavmoto.github.io/Take-one/) · [Try the studio](https://abinavmoto.github.io/Take-one/docs/studio/) · [Build for Mac](#start-on-a-mac) · [Codex MCP](mcp/README.md) · [Portable renderer](portable/README.md) · [Recording setup](CAST-SETUP.md)
 
 [![Browser studio at 16:9 with the connecting rod highlighted above the timeline](docs/assets/wide.webp)](docs/assets/wide.webp)
 
@@ -78,13 +78,13 @@ The server uses local standard input and output. The Codex client can share tool
 
 ## Browser preview
 
-Open `docs/index.html` in a browser, or run `open docs/studio/index.html` on your Mac. The website works offline from a checkout. The slider-crank demo runs in the browser on a generated 12-second scene.
+Open [the browser studio](https://abinavmoto.github.io/Take-one/docs/studio/) or run `open docs/studio/index.html` on your Mac. The website works offline from a checkout. The slider-crank demo runs in the browser on a generated 12-second scene.
 
 - Press **Space** to play, drag the playhead or use **←** and **→** to step one frame.
 - Select **9:16** and press **G** to check the vertical framing.
 - Edit a caption and its highlighted phrase. Save a PNG of the current frame or download the four edited cues as SRT.
 
-Edits last until you reload. Recording, private projects, voice tracks and MP4 export live in the Mac app. For GitHub Pages, the static site is in `/docs` on `main`.
+Edits last until you reload. Recording, private projects, voice tracks and MP4 export live in the Mac app. GitHub Pages publishes from the root of `main`. The landing page is `index.html`, with its assets and studio in `docs/`.
 
 ## Making your own video
 

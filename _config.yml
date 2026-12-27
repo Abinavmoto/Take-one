@@ -1,0 +1,14 @@
+# GitHub Pages publishes from the root of main. Only build the website.
+exclude:
+  - README.md
+  - CAST-SETUP.md
+  - Setup.command
+  - Verify.command
+  - setup-cast.sh
+  - examples
+  - mcp
+  - portable
+  - scripts
+  - studio/
+  - tests
+include: ["docs/studio"]
