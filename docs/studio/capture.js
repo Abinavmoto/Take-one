@@ -1,0 +1,168 @@
+// Invoke in the button's click handler. Never open a device before user consent.
+// Keep one MediaRecorder per source so a voice-over can be replaced without
+// discarding camera footage or hearing the microphone twice.
+const VIDEO = ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/mp4;codecs=avc1.420028', 'video/mp4', 'video/webm']
+const AUDIO = ['audio/webm;codecs=opus', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm']
+const MAX_BYTES = 512 * 1024 * 1024
+const cancelled = () => new DOMException('Capture cancelled.', 'AbortError')
+
+function explain(error, device) {
+  const details = {
+    NotAllowedError: 'Permission was denied or the picker was cancelled. Review site permissions and try again.',
+    NotFoundError: 'No matching device is available. Connect it or deselect this input.',
+    NotReadableError: 'The device is busy or blocked by system privacy settings.',
+    InvalidStateError: 'Start capture from a button in the active browser tab.',
+    OverconstrainedError: 'This device cannot capture at the requested settings.',
+    SecurityError: 'Browser security settings prevented capture.'
+  }
+  if (error?.name === 'AbortError') return error
+  return new DOMException(device + ' — ' + (details[error?.name] || error?.message || 'Capture failed.'), error?.name || 'OperationError')
+}
+
+function recorderFor(stream, isVideo) {
+  const enc = isVideo ? { videoBitsPerSecond: 12_000_000 } : { audioBitsPerSecond: 160_000 }
+  for (const mimeType of [...(isVideo ? VIDEO : AUDIO), null]) {
+    if (mimeType && !MediaRecorder.isTypeSupported?.(mimeType)) continue
+    try {
+      return new MediaRecorder(stream, mimeType ? { ...enc, mimeType } : enc)
+    } catch (error) {
+      if (error.name !== 'NotSupportedError' || !mimeType) throw error
+    }
+  }
+}
+
+export async function startCapture({
+  screen = false, camera = false, mic = false, systemAudio = false,
+  signal, onended = () => {}
+} = {}) {
+  if (signal?.aborted) throw cancelled()
+  if (!screen && !camera && !mic) throw new Error('Select a screen, camera or microphone.')
+  if (!globalThis.isSecureContext) throw new Error('Use HTTPS or localhost to record.')
+  if (!globalThis.MediaRecorder) throw new Error('This browser does not support media recording.')
+  const media = navigator.mediaDevices
+  if (screen && !media?.getDisplayMedia) throw new Error('Screen recording is unavailable here. Try a desktop browser.')
+  if ((camera || mic) && !media?.getUserMedia) throw new Error('Camera and microphone capture are unavailable here.')
+
+  const streams = {}, warnings = [], inputs = [], parts = []
+  let ending, startedAt, total = 0, active = false, aborted = false, wake
+  const interrupted = new Promise(resolve => { wake = resolve })
+  const closeTracks = stream => stream.getTracks().forEach(track => track.stop())
+  function release() {
+    for (const input of inputs) closeTracks(input)
+    signal?.removeEventListener('abort', abort)
+  }
+  // Abort can't dismiss a browser-owned permission dialog. If consent arrives
+  // after cancellation, stop the newly obtained hardware before returning.
+  async function acquire(label, request) {
+    const result = request.then(stream => {
+      if (aborted) { closeTracks(stream); return null }
+      inputs.push(stream)
+      return stream
+    }).catch(error => { throw explain(error, label) })
+    const stream = await Promise.race([result, interrupted])
+    if (!stream || aborted) throw cancelled()
+    return stream
+  }
+  function stop() {
+    if (ending) return ending
+    active = false
+    const end = performance.now()
+    for (const item of parts) {
+      const rec = item.rec
+      if (rec.state !== 'inactive') rec.stop()
+    }
+    release()
+    ending = Promise.all(parts.map(p => p.complete)).then(() => {
+      if (aborted) return []
+      const clips = []
+      for (const { kind, rec, data, start, error } of parts) {
+        if (error || !data.length) {
+          warnings.push(error?.message || 'No data recorded for ' + kind + '.')
+          continue
+        }
+        const type = data[0].type || rec.mimeType
+        const blob = new Blob(data, { type })
+        data.length = 0
+        clips.push({ kind, blob, offset: (start - startedAt) / 1000, duration: (end - start) / 1000 })
+      }
+      if (!clips.length) throw new Error(warnings.join(' ') || 'Recording was empty. Try a longer take.')
+      return clips
+    })
+    // The UI may call stop() after the system Stop Sharing control. Do not
+    // surface a rejection before the caller has retrieved the same promise.
+    ending.catch(() => {})
+    return ending
+  }
+  function abort() {
+    aborted = true
+    wake(null)
+    for (const p of parts) p.data.length = 0
+    return stop()
+  }
+  function finish(error = null) {
+    if (aborted || ending) return
+    if (!active) { abort(); return }
+    stop()
+    queueMicrotask(() => onended(error))
+  }
+  function source(kind, track) {
+    if (!track || track.readyState !== 'live') throw new Error('No active ' + kind + ' source.')
+    const stream = new MediaStream([track])
+    streams[kind] = stream
+    track.addEventListener('ended', () => finish(), { once: true })
+  }
+  signal?.addEventListener('abort', abort, { once: true })
+  try {
+    if (screen) {
+      const display = await acquire('Screen', media.getDisplayMedia({
+        video: { frameRate: { ideal: 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: Boolean(systemAudio)
+      }))
+      source('screen', display.getVideoTracks()[0])
+      if (systemAudio) {
+        if (display.getAudioTracks().length) source('system', display.getAudioTracks()[0])
+        else warnings.push('Screen audio is unavailable for this selection. Only selected devices will be recorded.')
+      }
+    }
+    if (camera || mic) {
+      const device = await acquire([camera && 'Camera', mic && 'Microphone'].filter(Boolean).join(' and '),
+        media.getUserMedia({
+          video: camera ? { width: { ideal: screen ? 960 : 1920 }, height: { ideal: screen ? 540 : 1080 }, frameRate: { ideal: 30 } } : false,
+          audio: mic ? { echoCancellation: true, noiseSuppression: true, sampleRate: { ideal: 48000 } } : false
+        }))
+      if (camera) source('camera', device.getVideoTracks()[0])
+      if (mic) source('voice', device.getAudioTracks()[0])
+    }
+    if (aborted) throw cancelled()
+    for (const [kind, stream] of Object.entries(streams)) {
+      const rec = recorderFor(stream, stream.getVideoTracks().length > 0)
+      const part = { kind, rec, data: [] }
+      part.complete = new Promise(resolve => {
+        rec.onstop = () => { resolve(); if (active) finish() }
+        part.cancelStart = resolve
+      })
+      rec.ondataavailable = ({ data }) => {
+        if (aborted || !data?.size) return
+        part.data.push(data)
+        total += data.size
+        if (total >= MAX_BYTES) finish(new Error('512 MiB take limit reached. Start a new take to continue.'))
+      }
+      rec.onerror = event => {
+        part.error = explain(event.error, kind)
+        finish(part.error)
+      }
+      parts.push(part)
+    }
+    startedAt = performance.now()
+    for (const p of parts) {
+      p.start = performance.now()
+      p.rec.start(1000)
+    }
+    active = true
+    return { stop, abort, streams, warnings, startedAt }
+  } catch (error) {
+    for (const p of parts) if (p.rec.state === 'inactive') p.cancelStart()
+    abort()
+    throw error
+  }
+}

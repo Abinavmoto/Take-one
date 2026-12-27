@@ -1,0 +1,290 @@
+import {FPS,uid,active,source,clamp,evaluated,duration} from './edit.js'
+import {renderModel,parseOBJ} from './model.js'
+export const media=new Map()
+let audioCtx,playing=[]
+export function audioContext(){return audioCtx??=new AudioContext({sampleRate:48000})}
+export function event(elem,name,timeout=12000){
+  return new Promise((resolve,reject)=>{
+    const done=err=>{clearTimeout(timer);elem.removeEventListener(name,ok);elem.removeEventListener('error',bad);err?reject(err):resolve()}
+    const ok=()=>done(),bad=()=>done(Error('This media cannot be decoded by this browser.'))
+    const timer=setTimeout(()=>done(Error('Timed out while reading media. Try another codec.')),timeout)
+    elem.addEventListener(name,ok);elem.addEventListener('error',bad)
+  })
+}
+// Pool decoders by source. Share one object URL for independent seeks
+// when one file appears on multiple tracks at different offsets.
+const clipVideo=new WeakMap()
+function openVideo(url){
+  const video=document.createElement('video')
+  video.preload='auto';video.muted=true;video.playsInline=true
+  const ready=event(video,'loadeddata')
+  video.src=url
+  return {video,ready}
+}
+function release(a){
+  for(const {video} of a.readers||[]){
+    video.pause()
+    video.removeAttribute('src')
+    video.load()
+  }
+  if(a.url)URL.revokeObjectURL(a.url)
+  a.image?.close?.()
+}
+export function clearMedia(){
+  stopSound()
+  for(const a of media.values())release(a)
+  media.clear()
+}
+function kindOf(blob,name){
+  if(/\.obj$/i.test(name))return 'model'
+  const type=blob.type.split('/')[0]
+  if(['image','audio','video'].includes(type))return type
+  if(/\.(mov|mp4|webm|m4v|ogv|mkv)$/i.test(name))return 'video'
+  if(/\.(mp3|wav|m4a|aac|flac|ogg|oga|opus)$/i.test(name))return 'audio'
+  if(/\.(png|jpe?g|webp|avif|gif|bmp)$/i.test(name))return 'image'
+}
+async function load(blob,name,hint,id,kind){
+  if(blob.size>536870912)throw Error('Choose a file under 512 MiB.')
+  if(!Number.isFinite(hint)||hint<0)throw Error('Invalid capture duration.')
+  kind=kind||kindOf(blob,name)
+  if(!['image','audio','video','model'].includes(kind))throw Error('Use a browser-readable video, image, audio file, OBJ or SRT.')
+  const a={id,kind,blob,name,hint,len:180}
+  try{
+    if(kind==='model'){
+      if(blob.size>8e6)throw Error('OBJ must be smaller than 8 MB.')
+      a.mesh=parseOBJ(await blob.text())
+    }else if(kind==='image'){
+      a.image=await createImageBitmap(blob)
+    }else{
+      if(kind==='video'){
+        a.url=URL.createObjectURL(blob)
+        const reader=openVideo(a.url)
+        const v=reader.video
+        a.video=v;a.readers=[reader]
+        await reader.ready
+        if(!v.videoWidth||!v.videoHeight)throw Error('Missing video stream.')
+        // Unfinalized WebM streams can report Infinity until the first seek
+        // past EOF. Seek once at import so renders can hold the last frame.
+        if(!Number.isFinite(v.duration)){
+          const found=event(v,'seeked')
+          v.currentTime=hint?hint+1:1e7
+          await found
+          if(!Number.isFinite(v.duration)&&v.buffered.length)a.tail=v.buffered.end(v.buffered.length-1)
+          if(v.currentTime>0){
+            const reset=event(v,'seeked')
+            v.currentTime=0
+            await reset
+          }
+        }
+        // The next decoder for this source may still have unknown duration
+        // when it seeks for the first time, including into a held tail.
+        if(Number.isFinite(v.duration))a.tail=v.duration
+        const seconds=hint||a.tail||v.duration
+        if(!Number.isFinite(seconds)||seconds<=0)throw Error('Missing video duration.')
+        a.len=Math.max(1,Math.round(seconds*FPS))
+      }
+      // A capture has independent sound tracks. Imported videos can have
+      // embedded audio, so try decoding the sound stream there as well.
+      if(kind==='audio'||!hint){
+        try{
+          a.audio=await audioContext().decodeAudioData(await blob.arrayBuffer())
+          if(kind==='audio'){
+            const seconds=hint&&Math.abs(a.audio.duration-hint)<=1/FPS?hint:a.audio.duration
+            a.len=Math.max(1,Math.round(seconds*FPS))
+          }
+        }catch{
+          if(kind==='audio')throw Error('This recording could not be decoded. Try a WAV file.')
+        }
+      }
+    }
+    if(!Number.isFinite(a.len)||a.len>108000)throw Error('Use media shorter than one hour.')
+    return a
+  }catch(error){
+    release(a)
+    throw error
+  }
+}
+export async function ingest(blob,name=blob.name,hint=0,id=uid(),kind){
+  const a=await load(blob,name,hint,id,kind)
+  if(media.has(id))release(media.get(id))
+  media.set(id,a)
+  return a
+}
+export function sounds(p){
+  return p.tracks.flatMap(t=>t.muted?[]:t.clips.filter(c=>c.volume>0&&media.get(c.src)?.audio))
+}
+function schedule(p,ctx,from){
+  const nodes=[],clock=ctx.currentTime
+  for(const c of sounds(p)){
+    const first=Math.max(from,c.start),off=source(c,first)/FPS,len=(c.start+c.len-first)/FPS
+    const src=ctx.createBufferSource();src.buffer=media.get(c.src).audio
+    if(len<=0||off>=src.buffer.duration)continue
+    const gain=ctx.createGain();gain.gain.value=c.volume
+    src.connect(gain).connect(ctx.destination)
+    src.start(clock+(first-from)/FPS,off,len);nodes.push(src)
+  }
+  return nodes
+}
+export function startSound(p,f){
+  stopSound()
+  if(!sounds(p).length)return
+  const ctx=audioContext();ctx.resume();playing=schedule(p,ctx,f)
+}
+export function stopSound(){
+  for(const s of playing){s.stop();s.disconnect()}
+  playing=[]
+  for(const a of media.values())for(const r of a.readers||[])r.video.pause()
+}
+export async function mix(p){
+  if(!sounds(p).length)return null
+  const n=duration(p)*1600
+  const ctx=new OfflineAudioContext(2,n,48000)
+  schedule(p,ctx,0)
+  const buf=await ctx.startRendering()
+  const pcm=new Int16Array(n*2)
+  for(let ch=0;ch<2;ch++){
+    const data=buf.getChannelData(ch)
+    for(let i=0;i<n;i++)pcm[i*2+ch]=clamp(Math.round(data[i]*32768),-32768,32767)
+  }
+  return pcm.buffer
+}
+const sources=c=>media.get(c.src)
+async function position(reader,frame,live,tail){
+  const v=reader.video
+  if(v.readyState<2&&!v.seeking)await reader.ready
+  const end=tail??(Number.isFinite(v.duration)?v.duration:undefined)
+  // Keep original timestamps. For a sparse screen recording the final frame
+  // may precede the wall clock stop by seconds. Hold it until the clip ends.
+  const time=frame/FPS+.00005
+  const target=end===undefined?time:clamp(time,0,Math.max(0,end-.001))
+  if(live&&(end===undefined||time<end)){
+    if(Math.abs(v.currentTime-target)>.08)v.currentTime=target
+    if(v.paused)v.play().catch(()=>{})
+    return
+  }
+  v.pause()
+  if(Math.abs(v.currentTime-target)>.0005){
+    const done=event(v,'seeked')
+    v.currentTime=target
+    await done
+  }else if(v.seeking)await event(v,'seeked')
+}
+export async function prepare(p,f,live=false){
+  const jobs=[],used=new Map()
+  for(const t of p.tracks)if(!t.hidden)for(const c of t.clips){
+    if(!active(c,f)||c.kind!=='video')continue
+    const a=sources(c),frame=source(c,f)
+    if(!a?.readers)throw Error('Missing video source for '+c.name+'.')
+    if(!used.has(a))used.set(a,new Map())
+    const frames=used.get(a)
+    let r=frames.get(frame)
+    if(!r){
+      const index=frames.size
+      r=a.readers[index]??=openVideo(a.url)
+      frames.set(frame,r)
+      jobs.push(position(r,frame,live,a.tail))
+    }
+    clipVideo.set(c,r.video)
+  }
+  for(const a of media.values())if(a.readers){
+    const n=used.get(a)?.size||0
+    for(let i=n;i<a.readers.length;i++)a.readers[i].video.pause()
+  }
+  if(jobs.length)await Promise.all(jobs)
+}
+function title(ctx,w,h,c){
+  const sz=c.size*Math.min(w,h)/1080*(h>w?1.16:1)
+  ctx.font='700 '+sz+'px Arial,sans-serif'
+  ctx.textBaseline='middle'
+  const limit=w*.86
+  const lines=[]
+  for(const line of c.name.split('\n')){
+    let running=''
+    for(const word of line.split(/\s+/)){
+      if(running&&ctx.measureText(running+' '+word).width>limit){lines.push(running);running=''}
+      running+=(running?' ':'')+word
+    }
+    lines.push(running)
+  }
+  const total=lines.length*sz*1.26
+  const y=clamp(h*(.5+c.y/100),total/2+sz*.35,h-total/2-sz*.35)
+  const key=c.highlight?.toLowerCase()
+  for(let i=0;i<lines.length;i++){
+    const txt=lines[i],width=ctx.measureText(txt).width
+    const cy=y+(i-(lines.length-1)/2)*sz*1.26
+    ctx.save();ctx.translate(clamp(w*(.5+c.x/100),Math.min(width,limit)/2+sz*.38,w-Math.min(width,limit)/2-sz*.38),cy)
+    ctx.scale(Math.min(1,limit/Math.max(width,1)),1)
+    ctx.fillStyle='rgba(7,8,11,.88)'
+    ctx.beginPath();ctx.roundRect(-width/2-sz*.35,-sz*.62,width+sz*.7,sz*1.24,sz*.13);ctx.fill()
+    let at=0
+    while(at<txt.length){
+      const k=key?txt.toLowerCase().indexOf(key,at):-1
+      ctx.fillStyle='white';ctx.fillText(txt.slice(at,k<0?txt.length:k),-width/2+ctx.measureText(txt.slice(0,at)).width,sz*.04)
+      if(k<0)break
+      ctx.fillStyle=c.color;ctx.fillText(txt.slice(k,k+key.length),-width/2+ctx.measureText(txt.slice(0,k)).width,sz*.04)
+      at=k+key.length
+    }
+    ctx.restore()
+  }
+}
+export function draw(ctx,p,f){
+  const {width:w,height:h}=ctx.canvas
+  ctx.fillStyle='#090a0d';ctx.fillRect(0,0,w,h)
+  for(let i=p.tracks.length-1;i>=0;i--){
+    const t=p.tracks[i]
+    if(t.hidden||t.type==='audio')continue
+    const raw=t.clips.find(c=>active(c,f))
+    if(!raw)continue
+    const c=evaluated(raw,f),asset=sources(c)
+    ctx.save()
+    try{
+      ctx.globalAlpha=c.opacity*(c.fade?clamp(Math.min(f-c.start,c.start+c.len-1-f)/c.fade,0,1):1)
+      if(c.kind==='text'){title(ctx,w,h,c);continue}
+      ctx.translate(w*(.5+c.x/100),h*(.5+c.y/100))
+      ctx.scale(c.scale,c.scale);ctx.translate(-w/2,-h/2)
+      if(c.brightness!==1||c.contrast!==1||c.saturation!==1)ctx.filter='brightness('+c.brightness+') contrast('+c.contrast+') saturate('+c.saturation+')'
+      if(c.kind==='model')renderModel(ctx,w,h,source(c,f)/FPS,asset?.mesh?{...c,mesh:asset.mesh}:c,true)
+      else{
+        const img=asset?.image||clipVideo.get(raw)||asset?.video
+        if(!img)throw Error('Missing media source for '+c.name+'.')
+        const iw=img.videoWidth||img.width,ih=img.videoHeight||img.height
+        const ratio=(c.fit==='cover'?Math.max:Math.min)(w/iw,h/ih)
+        ctx.drawImage(img,(w-iw*ratio)/2,(h-ih*ratio)/2,iw*ratio,ih*ratio)
+      }
+    }finally{ctx.restore()}
+  }
+}
+function store(mode,op){
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open('takeone-v1',1)
+    req.onupgradeneeded=()=>req.result.createObjectStore('local')
+    req.onerror=()=>reject(req.error)
+    req.onsuccess=()=>{
+      const db=req.result,tx=db.transaction('local',mode)
+      const r=op(tx.objectStore('local'))
+      tx.oncomplete=()=>{db.close();resolve(r.result)}
+      tx.onabort=()=>{db.close();reject(tx.error)}
+    }
+  })
+}
+export function save(p){
+  const files=[...media.values()].map(({id,name,hint,blob,kind})=>({id,name,hint,blob,kind}))
+  const data={p:structuredClone(p),files}
+  return store('readwrite',s=>s.put(data,'edit'))
+}
+export async function restore(){
+  const cached=await store('readonly',s=>s.get('edit'))
+  if(!cached||cached.p?.version!==1)return null
+  // Decode before switching projects so a damaged file cannot partially
+  // replace the active edit, or leave live decoders and object URLs behind.
+  const loaded=[]
+  try{
+    for(const a of cached.files)loaded.push(await load(a.blob,a.name,a.hint||0,a.id,a.kind))
+  }catch(error){
+    for(const a of loaded)release(a)
+    throw error
+  }
+  clearMedia()
+  for(const a of loaded)media.set(a.id,a)
+  return cached.p
+}

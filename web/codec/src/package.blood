@@ -1,0 +1,7 @@
+Package {
+    name: "takeavc"
+    src: "."
+    entry: "takeavc.avc_encode"
+    caps: []
+    ffi: Ffi { symbols: ["avc_*"] }
+}

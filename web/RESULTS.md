@@ -1,0 +1,54 @@
+# Browser production checks
+
+Tested 27 December 2026 on shared Linux x86-64 with Chromium 158.0.8127.0, GPU acceleration disabled. The editor ran from localhost. All movie encoding, assembly and speech processing ran locally. FFprobe and FFmpeg were independent test tools for inspecting streams, decoding frames and comparing samples. They are absent from the studio runtime.
+
+## Two seconds from the same edit
+
+First 60 frames of the supplied 12-second project, with 3D motion and a highlighted caption. Native delivery resolution, 30 fps, no sound. Times include worker setup, drawing, transfer, encoding and MP4 assembly up to the completed Blob. They exclude the subsequent browser download. The worker can encode one frame while the compositor draws another, so stage durations overlap.
+
+| Format | Encoder | Run 1 | Repeat | File MB | RGB PSNR, first frame |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1920 × 1080 | Blood | 16.12 s | 10.24 s | 79.11 | 39.79 dB |
+| 1920 × 1080 | Compact | 14.11 s | 19.67 s | 4.47 | 36.52 dB |
+| 1080 × 1920 | Blood | 177.09 s | 60.14 s | 65.59 | 40.15 dB |
+| 1080 × 1920 | Compact | 8.26 s | 10.26 s | 4.47 | 36.96 dB |
+
+File size and PSNR use run 1. Each run exported the four cases sequentially. Shared CPU load changed throughout. The 177.09-second outlier spent 162.23 seconds on drawing and readback alone. The same portrait Blood test took 6.84 seconds in an earlier session and produced a byte-identical file. These runs show that output size differs substantially and that a single speed ratio would be misleading.
+
+PSNR compares the first independently decoded RGB frame with its original canvas snapshot. It measures fidelity to the drawn frame. It says nothing about the physical accuracy of the mechanism or the artistic quality of the image. Each movie also passed a full decode and checks for frame count, codec, geometry, rate and duration. The Blood path retains the encoded 4:2:0 samples, with expected loss of chroma detail during RGB conversion.
+
+## Longer samples and other tests
+
+- A 90-frame Blood master took 14.23 seconds and produced 119.74 MB. A separate 30-frame animation with a test signal produced H.264 with 48 kHz ALAC in 6.21 seconds.
+
+- Both **12-second Compact** examples contain all 360 frames. Wide was 26.88 MB and took 258.26 s. Vertical was 26.88 MB and took 68.59 s. The shared test host was also running other work. Load varied sharply between runs. The large difference cannot be attributed to aspect ratio. The software scene renderer consumed 248.56 s and 64.53 s respectively. These measurements preceded a pixel-equivalent optimization of the CPU copy step.
+- **Screen + inset + caption + stereo**. A separate 30-frame 1920 × 1080 fixture took 10.39 s and wrote 2.07 MB directly to a browser file. Two generated canvas recordings supplied the screen and inset, with a mid-clip split. All decoded frames contained the expected layer colors and overlay. Two audio tracks switched channels exactly at sample 24,000 of 48,000. The decoded ALAC track matched the reference value on every sample. The fixture tests composition and synchronization of known sources. It does not measure physical device latency.
+- **Capture**. Simulated display sharing produced 1920 × 1080 video. A separate controlled test captured four streams including shared audio, verified permission error handling and released devices. A combined run ended early under load. A 10 fps simulated-device retry recorded the display, camera and mic and restored all three after reload. Video wall time reached 9.6 s while the decoded mic was about 6.0 s. The UI warns about audio discrepancies over 350 ms. That warning cannot recover dropped samples. Sustained synchronized 1080p30 recording needs validation with real devices on macOS.
+- **Speech assistance**. A 60 s stereo fixture took 159 ms to analyze after loading the model. The test repeated ten held-out spoken digits twice with controlled low-level noise. The model found all 20 separated speech intervals. In a separate app test, accepting five cuts reduced a 12 s example to 80 frames. Undo and redo restored the expected clip boundaries. Expect errors on machinery, music and quiet or overlapping speech. Audition each cut. See [method and licensing](audio/README.md).
+- **Interfaces and geometry**. Tested desktop and narrow layouts, saved edits, split, undo/redo, title keys, imported SRT and OBJ, exporting and cancelling. Model tests exercised the CPU renderer and an emulated WebGL 2 context. The model uses actual 3D geometry. OBJ imports do not include materials, rigs or textures.
+- **Codec**. Independent decoding matched all expected YUV samples of 32 AVC test frames across four sizes. A synthetic 30-frame 1080p encode took 245 ms for a static image, 301 ms for a moving rectangle and 845 ms for full-field changes in Node. These numbers exclude rendering, packing and file I/O. The rapidly changing fixture generated 94.49 MB in a second. See [codec notes](codec/README.md).
+
+## Operating limits
+
+Use a Chromium desktop browser for testing. Oversized H.264 streams and ALAC in MP4 can exceed player capabilities. Try Compact for distribution. On this build the browser lacked AAC encoding, so Compact used ALAC for the sound test. AAC and hardware acceleration remain unverified. The file picker streams directly to the chosen destination. Without that API, output is capped at 512 MiB in memory. Source file size is limited to 512 MiB, OBJ to 8 MB, and timeline positions to an hour. Decoded audio, the offline mix, artwork and video frames still consume memory. Use short takes. This is an alpha, with no measured performance on Apple Silicon.
+
+## Reproduce from the repository root
+
+Use Node 22.7 or newer and Python 3 with Playwright, Pillow and NumPy. Provide a Chromium executable and the independent command-line decoders. Use an empty temporary output directory. The tests host their own local servers.
+
+```sh
+node --test web/tests/edit.mjs
+node web/codec/bench.mjs
+DUMP=1 node web/codec/check.mjs
+python3 web/codec/decode_check.py
+export CHROMIUM=/path/to/chromium
+out="$(mktemp -d)"
+python3 web/tests/workbench.py "$out"
+python3 web/tests/composite.py "$out"
+python3 web/tests/production.py "$out" wide/60/blood wide/60/compact vertical/60/blood vertical/60/compact
+python3 web/tests/production.py "$out" wide/360/compact vertical/360/compact tone/30/compact
+python3 tests/web/model_media.py
+MODEL_GL_TEST=1 python3 tests/web/model_test.py
+```
+
+Rebuild the three Wasm modules with Blood 0.0.23 and a wasm32 toolchain using `web/codec/build.sh`, `web/mux/build.sh` and `web/audio/build.sh`. The [audio instructions](audio/README.md) cover separate model and device tests.

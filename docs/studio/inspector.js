@@ -1,0 +1,90 @@
+import {evaluated,animatable,source,end,keyframe,active,clamp,FPS,frameText,fit} from './edit.js'
+import {media} from './media.js'
+const root=document.getElementById('properties')
+export function inspect(api){
+  const {selected:c,esc,commit,notify}=api
+  if(!c){
+    root.innerHTML='<div class="group"><h3>No clip selected</h3><p class="tip">Choose a clip in the timeline to edit its timing, motion and appearance.</p></div>'
+    return
+  }
+  const q=evaluated(c,api.f),a=media.get(c.src)
+  const field=(name,k,min,max,step=1)=>`<label class="row"><span>${name}</span><input data-prop="${k}" type="range" min="${min}" max="${max}" step="${step}" value="${q[k]}"><output></output></label>`
+  const tint='<label class="row">Accent<input data-prop="color" type="color" value="'+c.color+'"></label>'
+  let html=`<div class="group"><h4>${c.kind==='model'?'3D scene':c.kind}<span class="push mono">${frameText(c.start)}</span></h4>
+    ${c.kind==='text'?`<textarea data-prop="name" aria-label="Caption" maxlength="600">${esc(c.name)}</textarea>`:`<h3>${esc(c.name)}</h3>`}
+    <label class="row">Length (s)<input id="length" type="number" min=".03" step=".01" value="${+(c.len/FPS).toFixed(2)}"></label></div>`
+  if(c.kind==='text')html+=`<div class="group"><label>Highlight words<input type="text" data-prop="highlight" value="${esc(c.highlight)}"></label>${tint}${field('Type size','size',20,150)}</div>`
+  if(c.kind==='model')html+=`<div class="group"><h4>${a?'Mesh':'Mechanism'}</h4>
+    ${field('Orbit °','orbit',-180,180)}${field('Tilt °','tilt',-70,70)}${field('Zoom','zoom',.5,2,.01)}
+    ${a?'':field('Explode','explode',0,1,.01)}
+    ${field('Turns / s','speed',-2,2,.01)}${field('Phase °','rotation',0,360)}
+    ${tint}
+    ${a?'':`<details><summary>Dimensions</summary>${field('Crank mm','radius',20,50)}${field('Rod mm','rod',100,170)}</details>`}</div>`
+  if(c.kind!=='audio'){
+    html+=`<div class="group"><h4>Animation <span class="push" id="keyCount"></span></h4>
+    <button id="key"></button>
+    <div class="row"><button id="before" title="Previous keyframe">‹ Prev</button><button id="clearKeys">Clear</button><button id="after" title="Next keyframe">Next ›</button></div>
+    <p class="tip">After the first keyframe, moving a slider for position, size, opacity or camera adds a key at the playhead.</p></div>
+    <div class="group"><h4>Transform</h4>
+    ${['video','image'].includes(c.kind)?`<label class="row">Framing<select data-prop="fit"><option value="contain">Fit</option><option value="cover" ${c.fit==='cover'?'selected':''}>Fill</option></select></label>`:''}
+    ${c.kind==='text'?'':field('Scale','scale',.05,4,.01)}
+    ${field('X %','x',-100,100,.1)}${field('Y %','y',-100,100,.1)}
+    ${field('Opacity','opacity',0,1,.01)}${field('Fade (fr)','fade',0,Math.min(90,Math.floor(c.len/2)))}</div>`
+    if(c.kind!=='text')html+=`<div class="group"><h4>Color</h4>${field('Brightness','brightness',0,2,.01)}${field('Contrast','contrast',0,2,.01)}${field('Saturation','saturation',0,2,.01)}</div>`
+  }
+  if(a?.audio)html+=`<div class="group"><h4>Audio</h4>${field('Volume','volume',0,2,.01)}</div>`
+  const scroll=c.id===root.dataset.id?root.scrollTop:0
+  root.dataset.id=c.id
+  root.innerHTML=html
+  root.scrollTop=scroll
+  root.querySelector('#length').onchange=e=>{
+    const len=Math.round(e.target.valueAsNumber*FPS)
+    if(!Number.isFinite(len)||!fit(api.lane,{...c,len})){
+      notify('Length exceeds source or overlaps another clip.');e.target.value=+(c.len/FPS).toFixed(2);return
+    }
+    commit(()=>c.len=len)
+  }
+  for(const el of root.querySelectorAll('[data-prop]')){
+    let first=true
+    el.oninput=()=>{
+      const k=el.dataset.prop,v=el.type==='range'?el.valueAsNumber:el.value
+      if(first){api.pause();api.snapshot();first=false}
+      if(animatable.includes(k)&&c.keys.length)keyframe(c,api.f,{[k]:v})
+      else c[k]=v
+      api.redraw()
+    }
+    el.onchange=()=>{first=true;api.timeline()}
+  }
+  if(c.kind!=='audio'){
+    const frame=k=>k.at-c.off+c.start
+    const visible=()=>c.keys.filter(k=>active(c,frame(k)))
+    root.querySelector('#before').onclick=()=>api.seek(frame(visible().filter(k=>frame(k)<api.f).at(-1)))
+    root.querySelector('#after').onclick=()=>api.seek(frame(visible().find(k=>frame(k)>api.f)))
+    root.querySelector('#key').onclick=()=>commit(()=>{
+      const i=c.keys.findIndex(k=>frame(k)===api.f)
+      if(i===-1)keyframe(c,api.f)
+      else c.keys.splice(i,1)
+    })
+    root.querySelector('#clearKeys').onclick=()=>commit(()=>Object.assign(c,evaluated(c,api.f),{keys:[]}))
+  }
+  sync(api)
+}
+export function sync(api){
+  const c=api.selected
+  if(!c||root.dataset.id!==c.id)return
+  const at=source(c,clamp(api.f,c.start,end(c)-1)),q=evaluated(c,api.f)
+  for(const input of root.querySelectorAll('[type=range]')){
+    if(input!==document.activeElement||!input.matches(':active'))input.value=q[input.dataset.prop]
+    input.nextSibling.textContent=input.value
+  }
+  if(c.kind!=='audio'){
+    const keys=c.keys.filter(k=>k.at>=c.off&&k.at<c.off+c.len)
+    const key=root.querySelector('#key')
+    key.textContent=keys.some(k=>k.at===at)?'◆  Remove keyframe':'◇  Add keyframe'
+    key.disabled=!active(c,api.f)
+    root.querySelector('#before').disabled=!keys.some(k=>k.at<source(c,api.f))
+    root.querySelector('#after').disabled=!keys.some(k=>k.at>source(c,api.f))
+    root.querySelector('#clearKeys').disabled=!c.keys.length
+    root.querySelector('#keyCount').textContent=keys.length+' keys'
+  }
+}

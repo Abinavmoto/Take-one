@@ -1,0 +1,275 @@
+// H.264, constrained baseline syntax. 8-bit 4:2:0, one reference frame.
+// Each picture is one slice. All integers in the ISO samples are big endian.
+namespace takeavc
+
+priv struct Bits {
+    at: u64 = 0
+    pending: u32 = 0
+    bits: u32 = 0
+    zeros: u32 = 0
+}
+
+// Insert emulation prevention only in RBSP. PCM samples are studio range,
+// so the sample data itself never needs escaping.
+priv fn octet(mut b:Bits,mut dst:[u8],v:u32) {
+    if b.zeros==2 && v<=3 {
+        dst[b.at]=3
+        b.at+=1
+        b.zeros=0
+    }
+    dst[b.at]=v.to_u8()
+    b.at+=1
+    b.zeros=if v==0 {b.zeros+1} else {0}
+}
+priv fn put(mut b:Bits, mut dst:[u8], value:u32,n:u32) {
+    let left=n
+    while left>0 {
+        let count=std.num.min<u32>(left,8-b.bits)
+        left-=count
+        b.pending=(b.pending<<count)|((value>>left)&((1u32<<count)-1))
+        b.bits+=count
+        if b.bits==8 {
+            let tmp=b.pending
+            octet(mut b,mut dst,tmp)
+            b.pending=0
+            b.bits=0
+        }
+    }
+}
+priv fn ue(mut b:Bits,mut dst:[u8],value:u32) {
+    let n=1u32
+    let x=value+1
+    while x>1 { x=x>>1; n+=1 }
+    put(mut b,mut dst,value+1,n*2-1)
+}
+priv fn pad(mut b:Bits,mut dst:[u8]) {
+    let n=b.bits
+    if n>0 { put(mut b,mut dst,0,8-n) }
+}
+priv fn stop(mut b:Bits,mut dst:[u8]) {
+    put(mut b,mut dst,1,1)
+    pad(mut b,mut dst)
+}
+priv fn valid(w:u32,h:u32) -> bool {
+    w>=2 && h>=2 && w<=1920 && h<=1920 && (w&1)==0 && (h&1)==0 && w*h<=2073600 && ((w+15)/16)*((h+15)/16)<=8192
+}
+
+@export("avc_config")
+pub fn avc_config(mut dst:[u8], w:u32,h:u32,fps:u32,level:u32) -> u32 {
+    if dst.len()<128 || !valid(w,h) || fps==0 || fps>30 || level>62 { return 0 }
+    // AVCDecoderConfigurationRecord. Four-byte lengths and exactly one SPS/PPS.
+    dst[0]=1;dst[1]=66;dst[2]=192;dst[3]=level.to_u8()
+    dst[4]=255;dst[5]=225;dst[6]=0;dst[8]=0x67
+    let b=Bits {at:9}
+    put(mut b,mut dst,66,8)
+    put(mut b,mut dst,192,8)
+    put(mut b,mut dst,level,8)
+    ue(mut b,mut dst,0) // seq_parameter_set_id
+    ue(mut b,mut dst,4) // log2_max_frame_num_minus4
+    ue(mut b,mut dst,2) // POC in decode order
+    ue(mut b,mut dst,1) // max_num_ref_frames
+    put(mut b,mut dst,0,1)
+    let cols=(w+15)/16
+    let rows=(h+15)/16
+    ue(mut b,mut dst,cols-1)
+    ue(mut b,mut dst,rows-1)
+    put(mut b,mut dst,3,2) // progressive and direct_8x8_inference_flag
+    if cols*16!=w || rows*16!=h {
+        put(mut b,mut dst,1,1)
+        ue(mut b,mut dst,0);ue(mut b,mut dst,(cols*16-w)/2)
+        ue(mut b,mut dst,0);ue(mut b,mut dst,(rows*16-h)/2)
+    } else { put(mut b,mut dst,0,1) }
+    put(mut b,mut dst,1,1) // VUI
+    put(mut b,mut dst,1,1); put(mut b,mut dst,1,8) // square pixels
+    put(mut b,mut dst,0,1) // no overscan
+    put(mut b,mut dst,1,1); put(mut b,mut dst,5,3)
+    put(mut b,mut dst,0,1); put(mut b,mut dst,1,1) // limited range with colour description
+    put(mut b,mut dst,0x010101,24) // BT.709 primaries/transfer/matrix
+    put(mut b,mut dst,1,1); ue(mut b,mut dst,1); ue(mut b,mut dst,1) // centred chroma
+    put(mut b,mut dst,1,1)
+    put(mut b,mut dst,1,32)
+    put(mut b,mut dst,fps*2,32)
+    put(mut b,mut dst,1,1)
+    put(mut b,mut dst,0,4) // no HRD, pic_struct, or bitstream restrictions
+    stop(mut b,mut dst)
+    dst[7]=(b.at-8).to_u8()
+    let p=b.at
+    dst[p]=1; dst[p+1]=0; dst[p+3]=0x68
+    b.at+=4; b.zeros=0
+    ue(mut b,mut dst,0);ue(mut b,mut dst,0) // PPS and SPS id
+    put(mut b,mut dst,0,2) // CAVLC, no bottom field
+    ue(mut b,mut dst,0);ue(mut b,mut dst,0);ue(mut b,mut dst,0)
+    put(mut b,mut dst,0,3) // no weighted prediction
+    ue(mut b,mut dst,0);ue(mut b,mut dst,0);ue(mut b,mut dst,0) // zero QP deltas
+    put(mut b,mut dst,4,3) // deblocking filter control present
+    stop(mut b,mut dst)
+    dst[p+2]=(b.at-p-3).to_u8()
+    b.at.to_u32()
+}
+
+priv fn header(mut b:Bits, mut dst:[u8],frame:u32, id:u32) {
+    let key=frame==0
+    dst[4]=if key {0x65} else {0x41}
+    b.at=5
+    ue(mut b,mut dst,0)
+    ue(mut b,mut dst,if key {2} else {0})
+    ue(mut b,mut dst,0)
+    put(mut b,mut dst,frame,8)
+    if key {
+        ue(mut b,mut dst,id&1)
+        put(mut b,mut dst,0,2)
+    } else {
+        // no active-count override, reordering or adaptive memory control
+        put(mut b,mut dst,0,3)
+    }
+    ue(mut b,mut dst,0) // slice_qp_delta
+    ue(mut b,mut dst,1) // disable filter, preserves skip comparisons
+}
+
+// Compare complete RGBA pairs. No hashes or tolerance, so even a one-pixel
+// edge change is preserved. pad samples at the right and bottom are deterministic.
+@inline
+@overflow(wrap)
+priv fn same_row(a:[u8],p:u64,b:[u8],q:u64,n:u64) -> bool {
+    let i=0u64
+    while i<n {
+        if std.bytes.load_u64_le(a,p+i)!=std.bytes.load_u64_le(b,q+i) { return false }
+        i+=8
+    }
+    true
+}
+priv fn identical(a:[u8],prev:[u8],at:u64,stride:u64,wide:u64,rows:u64) -> bool {
+    let p=at
+    for _ in 0..rows {
+        if !same_row(a,p,prev,p,wide) { return false }
+        p+=stride
+    }
+    true
+}
+
+// Code a zero-residual I16 macroblock when the sample prediction is exact.
+// Requiring the two neighbouring lines to agree covers 4:2:0 chroma too.
+priv fn vertical(a:[u8],at:u64,stride:u64,wide:u64,rows:u64) -> bool {
+    let anchor=at-stride
+    let p=at
+    for _ in 0..rows {
+        if !same_row(a,p,a,anchor,wide) { return false }
+        p+=stride
+    }
+    same_row(a,anchor-stride,a,anchor,wide)
+}
+priv fn horizontal(a:[u8],at:u64,stride:u64,wide:u64,rows:u64) -> bool {
+    let p=at
+    for _ in 0..rows {
+        let pair=std.bytes.load_u64_le(a,p-8)
+        if (pair>>32)!=(pair&0xffffffffu64) { return false }
+        let x=0u64
+        while x<wide {
+            if std.bytes.load_u64_le(a,p+x)!=pair { return false }
+            x+=8
+        }
+        p+=stride
+    }
+    true
+}
+// Two pixels fit in each 64-bit word. 32-bit lanes are wide enough to
+// hold every partial product and sum, so both lumas use the same operations.
+@inline
+@overflow(wrap)
+priv fn luma2(rgb:u64)->u64 {
+    let mask=0xff000000ffu64
+    (((rgb&mask)*2991+((rgb>>8)&mask)*10064+((rgb>>16)&mask)*1016+0x4200000042000u64)>>14)&mask
+}
+@overflow(wrap)
+priv fn pcm(mut dst:[u8],out:u64,a:[u8],at:u64,stride:u64,wide:u64,rows:u64) {
+    if out+384>dst.len() { return }
+    for y in 0..8u64 {
+        let p=at+std.num.min<u64>(y*2,rows-2)*stride
+        for x in 0..8u64 {
+            let s=p+std.num.min<u64>(x*8,wide-8)
+            let top=std.bytes.load_u64_le(a,s)
+            let bottom=std.bytes.load_u64_le(a,s+stride)
+            let y1=luma2(top)
+            let y2=luma2(bottom)
+            let l=out+y*32+x*2
+            dst[l]=(y1&255).to_u8()
+            dst[l+1]=(y1>>32).to_u8()
+            dst[l+16]=(y2&255).to_u8()
+            dst[l+17]=(y2>>32).to_u8()
+
+            // Combine the four samples per chroma value with 16-bit lanes.
+            let rbmask=0xff00ff00ff00ffu64
+            let gmask=0xff000000ffu64
+            let rb=(top&rbmask)+(bottom&rbmask)
+            let gpair=((top>>8)&gmask)+((bottom>>8)&gmask)
+            let rbtotal=rb+(rb>>32)
+            let r=(rbtotal&1023).to_u32()
+            let g=((gpair+(gpair>>32))&1023).to_u32()
+            let b=((rbtotal>>16)&1023).to_u32()
+            let chroma=out+256+y*8+x
+            dst[chroma]=((8421376+b*7196-r*1649-g*5547)>>16).to_u8()
+            dst[chroma+64]=((8421376+r*7196-g*6536-b*660)>>16).to_u8()
+        }
+    }
+}
+
+@export("avc_encode")
+pub fn avc_encode(a:[u8],prev:[u8],mut dst:[u8],width:u32,height:u32,frame:u32,id:u32)->u32 {
+    if frame==0xffffffff { return avc_config(mut dst,width,height,0,0) }
+    if !valid(width,height) || frame>255 { return 0 }
+    let w=width.to_u64()
+    let h=height.to_u64()
+    let stride=w*4
+    let cols=(w+15)/16
+    let rows=(h+15)/16
+    if a.len()!=stride*h || prev.len()!=a.len() || dst.len()<cols*rows*400+128 { return 0 }
+    let b=Bits {}
+    header(mut b,mut dst,frame,id)
+    let key=frame==0
+    let skip=0u32
+    let north=[0u8;120]
+    for row in 0..rows {
+        let lines=std.num.min<u64>(16,h-row*16)
+        let left=0u8
+        for col in 0..cols {
+            let span=std.num.min<u64>(64,stride-col*64)
+            let pos=row*16*stride+col*64
+            if !key {
+                if identical(a,prev,pos,stride,span,lines) {
+                    skip+=1; left=0; north[col]=0
+                    continue
+                }
+                ue(mut b,mut dst,skip)
+                skip=0
+            }
+            // P slices number their I macroblock types after five P types.
+            let delta=if key {0u32} else {5u32}
+            let above=north[col]
+            let up=row>0 && vertical(a,pos,stride,span,lines)
+            if up || (col>0 && horizontal(a,pos,stride,span,lines)) {
+                ue(mut b,mut dst,delta+(if up {1} else {2}))
+                ue(mut b,mut dst,if up {2} else {1})
+                ue(mut b,mut dst,0)
+                // total_coeff=0: nC is either 0, 8 or 16. A PCM neighbour
+                // counts as 16, a fully predicted or skipped neighbour as 0.
+                if left+above==0 { put(mut b,mut dst,1,1) }
+                else { put(mut b,mut dst,3,6) }
+                left=0; north[col]=0
+            } else {
+                ue(mut b,mut dst,delta+25)
+                pad(mut b,mut dst)
+                pcm(mut dst,b.at,a,pos,stride,span,lines)
+                b.at+=384; b.zeros=0
+                left=1; north[col]=1
+            }
+        }
+    }
+    if skip>0 { ue(mut b,mut dst,skip) }
+    stop(mut b,mut dst)
+    let n=(b.at-4).to_u32()
+    dst[0]=(n>>24).to_u8()
+    dst[1]=((n>>16)&255).to_u8()
+    dst[2]=((n>>8)&255).to_u8()
+    dst[3]=(n&255).to_u8()
+    b.at.to_u32()
+}

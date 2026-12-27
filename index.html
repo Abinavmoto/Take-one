@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Take One — A local video editor built with Blood</title>
   <meta name="theme-color" content="#0a0a0a">
-  <meta name="description" content="Record, edit and animate engineering videos on your Mac. Try Take One’s timeline, captions and vertical framing in a browser.">
+  <meta name="description" content="Record screen, camera and narration. Edit on a multitrack timeline and animate 3D mechanisms. Export a 1080p MP4 locally with Blood WebAssembly.">
   <link rel="canonical" href="https://abinavmoto.github.io/Take-one/">
   <meta property="og:title" content="Take One — Video editing in Blood">
   <meta property="og:description" content="Record a take, edit the timeline and animate a working principle. Try a 12-second engineering project in your browser.">
@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="docs/site.css?v=2">
   <script defer src="docs/ink.js"></script>
   <script defer src="docs/studio/scene.js"></script>
-  <script defer src="docs/demo.js?v=2"></script>
+  <script defer src="docs/demo.js?v=3"></script>
 </head>
 <body id="top">
   <svg width="0" height="0" class="defs" aria-hidden="true">
@@ -60,7 +60,7 @@ open studio/target/TakeOne.app</pre>
           </div>
         </div>
         <div class="links">
-          <a href="docs/studio/index.html" class="open-studio">try studio ↗</a>
+          <a href="docs/studio/index.html" class="open-studio">open studio ↗</a>
           <a href="https://github.com/Abinavmoto/Take-one">GitHub ↗</a>
           <a href="#setup">setup ↓</a>
           <a href="#codex">Codex ↓</a>
@@ -71,7 +71,7 @@ open studio/target/TakeOne.app</pre>
       <section id="studio" aria-labelledby="studio-title">
         <div class="rail">
           <h2 id="studio-title">browser studio</h2>
-          <p id="view-detail" aria-live="polite">Follow the <mark>connecting rod</mark> as it drives the piston. Drag the playhead to study a single frame.</p>
+          <p id="view-detail" aria-live="polite">Record a take, trim pauses and animate a <mark>3D mechanism</mark>. Export a 1080p MP4 locally with Blood WebAssembly.</p>
           <a class="action" id="launch" href="docs/studio/index.html?frame=101">open studio ↗</a>
         </div>
         <div class="stage">
@@ -118,21 +118,21 @@ open studio/target/TakeOne.app</pre>
         </div>
         <div class="instructions">
           <p>Make a <mark>60-second</mark> clip from a photo or the slider-crank demo. Import WAV narration, highlight caption words and export wide and vertical MOVs together at 24 fps.</p>
-          <p>Choose <strong>Use demo captions</strong>, select <strong>Both</strong> and save a new movie. The two sizes are 640 × 360 and 360 × 640. Recording, timeline editing and MP4 belong to the separate source build below.</p>
+          <p>Choose <strong>Use demo captions</strong>, select <strong>Both</strong> and save a new movie. The two sizes are 640 × 360 and 360 × 640. For recording, timeline editing and MP4, <a href="docs/studio/">open the browser studio</a>.</p>
           <p>The installer is unsigned and has no Apple notarization. macOS may block the download.</p>
           <a class="action" href="https://github.com/Abinavmoto/Take-one/releases/tag/v0.1.0-alpha.1">release notes and checksum ↗</a>
         </div>
       </section>
       <section id="workflow">
         <div class="rail">
-          <h2>studio source</h2>
-          <p>From the first take to a finished <mark>MP4</mark>. The footage and timeline stay on your Mac.</p>
-          <a class="action" href="https://github.com/Abinavmoto/Take-one#making-your-own-video">editing guide ↗</a>
+          <h2>studio workflow</h2>
+          <p>From the first take to a finished <mark>MP4</mark>. Footage and edits stay on your device.</p>
+          <a class="action" href="https://github.com/Abinavmoto/Take-one#browser-studio">editing guide ↗</a>
         </div>
         <dl>
           <dt>Bloodcast</dt><dd>Record your screen, camera and microphone. Keep the mic track separate so you can redo the narration without filming again.</dd>
-          <dt>Bloodline</dt><dd>Trim the footage and place a voice-over. Import a script for estimated word highlights or an SRT for precise cue timing.</dd>
-          <dt>Bloodshot</dt><dd>Draw callouts, animate a diagram and control the camera from Blood. The Mac editor uses Apple media frameworks for MP4 export.</dd>
+          <dt>Bloodline</dt><dd>Review pauses detected in a voice-over, trim all tracks together and import SRT captions. Choose a phrase to highlight in each cue.</dd>
+          <dt>Bloodshot</dt><dd>Animate a 3D crank, import an OBJ mesh and keyframe the camera. Export 16:9 or 9:16 video with Blood WebAssembly.</dd>
         </dl>
       </section>
       <section id="setup">

@@ -1,0 +1,123 @@
+// ISO BMFF. Single contiguous chunk per track. Every timebase divides 48 kHz.
+// Encoded video travels directly to the destination, never through this heap.
+namespace isom
+priv fn begin(mut b:Vec<u8>,name:str)->u64 {
+    let i=b.len(); b.push_u32_be(0); b.push_str(name); i
+}
+priv fn end(mut b:Vec<u8>,i:u64) { let n=(b.len()-i).to_u32(); b.put_u32_be(i,n) }
+priv fn zeros(mut b:Vec<u8>,n:u64) { for _ in 0..n { b.push(0) } }
+priv fn unit(mut b:Vec<u8>) {
+    for a in [65536u32,0,0,0,65536,0,0,0,1073741824] { b.push_u32_be(a) }
+}
+priv fn handler(mut b:Vec<u8>,audio:bool) {
+    let h=begin(mut b,"hdlr")
+    zeros(mut b,8); b.push_str(if audio {"soun"} else {"vide"}); zeros(mut b,12)
+    b.push_str(if audio {"Take One Audio"} else {"Take One Video"}); b.push(0)
+    end(mut b,h)
+}
+priv fn entry(mut b:Vec<u8>,w:u32,h:u32,config:[u8],audio:u32) {
+    let stsd=begin(mut b,"stsd")
+    b.push_u32_be(0); b.push_u32_be(1)
+    let row=begin(mut b,if audio==0 {"avc1"} else if audio==1 {"alac"} else {"mp4a"})
+    zeros(mut b,6); b.push_u16_be(1)
+    if audio==0 {
+        zeros(mut b,16); b.push_u16_be(w.to_u16()); b.push_u16_be(h.to_u16())
+        b.push_u32_be(72u32<<16); b.push_u32_be(72u32<<16); b.push_u32_be(0); b.push_u16_be(1)
+        b.push(8); b.push_str("Take One"); zeros(mut b,23)
+        b.push_u16_be(24); b.push_u16_be(65535)
+        let avc=begin(mut b,"avcC"); b.push_bytes(config); end(mut b,avc)
+        let col=begin(mut b,"colr"); b.push_str("nclx")
+        for _ in 0..3u32 { b.push_u16_be(1) }
+        b.push(0); end(mut b,col)
+    } else {
+        zeros(mut b,8); b.push_u16_be(2); b.push_u16_be(16); b.push_u32_be(0); b.push_u32_be(48000u32<<16)
+        if audio==1 {
+            let al=begin(mut b,"alac")
+            b.push_u32_be(0); b.push_u32_be(4096)
+            for x in [0u8,16,40,10,14,2] { b.push(x) }
+            b.push_u16_be(255); b.push_u32_be(16392); b.push_u32_be(1536000); b.push_u32_be(48000)
+            end(mut b,al)
+        } else {
+            let es=begin(mut b,"esds"); b.push_u32_be(0)
+            // MPEG-4 AudioSpecificConfig for AAC-LC, 48 kHz stereo.
+            for byte in [3u8,25,0,2,0,4,17,64,21,0,32,0] { b.push(byte) }
+            b.push_u32_be(256000); b.push_u32_be(192000)
+            for byte in [5u8,2,17,144,6,1,2] { b.push(byte) }
+            end(mut b,es)
+        }
+    }
+    end(mut b,row); end(mut b,stsd)
+}
+priv fn word(a:[u8],i:u64)->u32 { std.bytes.load_u32_le(a,i*4) }
+priv fn track(mut b:Vec<u8>,w:u32,h:u32,delta:u32,count:u32,ticks:u32,off:u64,table:[u8],config:[u8],kind:u32) {
+    let audio=kind>0
+    let tr=begin(mut b,"trak")
+    let tk=begin(mut b,"tkhd")
+    b.push_u32_be(7); zeros(mut b,8); b.push_u32_be(if audio {2} else {1})
+    b.push_u32_be(0); b.push_u32_be(ticks); zeros(mut b,12)
+    b.push_u16_be(if audio {256} else {0}); b.push_u16_be(0); unit(mut b)
+    b.push_u32_be(if audio {0} else {w<<16}); b.push_u32_be(if audio {0} else {h<<16})
+    end(mut b,tk)
+    let media=begin(mut b,"mdia")
+    let md=begin(mut b,"mdhd")
+    zeros(mut b,12); b.push_u32_be(48000); b.push_u32_be(ticks); b.push_u16_be(21956); b.push_u16_be(0)
+    end(mut b,md); handler(mut b,audio)
+    let mi=begin(mut b,"minf")
+    if audio { let sm=begin(mut b,"smhd"); zeros(mut b,8); end(mut b,sm) }
+    else { let vm=begin(mut b,"vmhd"); b.push_u32_be(1); zeros(mut b,8); end(mut b,vm) }
+    let di=begin(mut b,"dinf"); let dr=begin(mut b,"dref")
+    b.push_u32_be(0); b.push_u32_be(1); let url=begin(mut b,"url ")
+    b.push_u32_be(1); end(mut b,url); end(mut b,dr); end(mut b,di)
+    let st=begin(mut b,"stbl")
+    entry(mut b,w,h,config,kind)
+    let ts=begin(mut b,"stts")
+    let tail=ticks%delta
+    b.push_u32_be(0); b.push_u32_be(if tail>0 && count>1 {2} else {1})
+    if tail==0 || count>1 {
+        b.push_u32_be(if tail==0 {count} else {count-1}); b.push_u32_be(delta)
+    }
+    if tail>0 { b.push_u32_be(1); b.push_u32_be(tail) }
+    end(mut b,ts)
+    if !audio {
+        let ss=begin(mut b,"stss"); zeros(mut b,8); let keys=0u32
+        for i in 0..count { if word(table,i.to_u64())>=0x80000000u32 { b.push_u32_be(i+1); keys+=1 } }
+        b.put_u32_be(ss+12,keys); end(mut b,ss)
+    }
+    let sc=begin(mut b,"stsc")
+    for v in [0u32,1,1,count,1] { b.push_u32_be(v) }
+    end(mut b,sc)
+    let sz=begin(mut b,"stsz"); zeros(mut b,8); b.push_u32_be(count)
+    for i in 0..count { b.push_u32_be(word(table,i.to_u64()) & 0x7fffffffu32) }
+    end(mut b,sz)
+    let co=begin(mut b,"co64"); b.push_u32_be(0); b.push_u32_be(1); b.push_u64_be(off); end(mut b,co)
+    end(mut b,st);end(mut b,mi);end(mut b,media);end(mut b,tr)
+}
+priv fn boxes(mut b:Vec<u8>,s:[u8],head:bool)->bool {
+    if s.len()<24 { return false }
+    let w=word(s,0); let h=word(s,1); let fps=word(s,2); let n=word(s,3)
+    let codec=word(s,4); let size=word(s,5).to_u64()
+    if n==0 || n>108000 || fps==0 || 48000u32%fps!=0 || fps<15 || fps>60 || w==0 || h==0 || w>4096 || h>4096 || codec>2 { return false }
+    let delta=48000u32/fps; let ticks=delta*n
+    let block=if codec==1 {4096u32} else {1024u32}
+    let a=if codec==0 {0u32} else {(ticks+block-1)/block}
+    let vstart=24u64; let astart=vstart+n.to_u64()*4; let cstart=astart+a.to_u64()*4
+    if size<7 || s.len()!=cstart+size || s[cstart]!=1 || word(s,6)<0x80000000u32 { return false }
+    let video=s[vstart..astart];let audio=s[astart..cstart];let cfg=s[cstart..s.len()]
+    let vs=0u64;let total=0u64
+    for i in 0..n { vs+=(word(video,i.to_u64()) & 0x7fffffffu32).to_u64() }
+    total=vs
+    for i in 0..a { total+=word(audio,i.to_u64()).to_u64() }
+    if head {
+        let box=begin(mut b,"ftyp"); b.push_str("isom"); b.push_u32_be(512); b.push_str("isomiso2avc1mp41"); end(mut b,box)
+        b.push_u32_be(1); b.push_str("mdat"); b.push_u64_be(total+16)
+        return true
+    }
+    let moov=begin(mut b,"moov"); let mv=begin(mut b,"mvhd")
+    zeros(mut b,12); b.push_u32_be(48000); b.push_u32_be(ticks)
+    b.push_u32_be(65536); b.push_u16_be(256); zeros(mut b,10)
+    unit(mut b); zeros(mut b,24); b.push_u32_be(if a==0 {2} else {3}); end(mut b,mv)
+    track(mut b,w,h,delta,n,ticks,48,video,cfg,0)
+    if a>0 { track(mut b,w,h,block,a,ticks,48+vs,audio,cfg,codec) }
+    end(mut b,moov)
+    true
+}

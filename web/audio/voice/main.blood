@@ -1,0 +1,65 @@
+namespace speech
+
+// Speech detection in a single 32 ms mono frame at 8 kHz. The learned weights
+// remain a separate data file and are shared across every inference call.
+priv const LAGS: [u64;18] = [1,2,3,4,5,6,7,8,10,12,14,16,20,24,28,32,40,48]
+
+@inline
+priv fn f32_at(b:[u8],i:u64) -> f32 { std.f32.from_bits(std.bytes.load_u32_le(b,4*i)) }
+
+@export("speech_score")
+pub fn score(frame:[u8], weights:[u8]) -> f32 {
+    if frame.len()!=1024 || weights.len()!=2084 { return -100.0 }
+    let x: [f32;256] = [0.0f32;256]
+    let f: [f32;24] = [0.0f32;24]
+    let mean=0.0f32
+    for i in 0..256u64 { mean+=f32_at(frame,i) }
+    mean/=256.0
+    let q:[f32;4]=[0.0f32;4]
+    let power=0.0f32
+    let peak=0.0f32
+    let fourth=0.0f32
+    let crossings=0.0f32
+    for i in 0..256u64 {
+        let value=f32_at(frame,i)-mean
+        x[i]=value
+        let p=value*value
+        power+=p
+        fourth+=p*p
+        peak=std.num.max<f32>(peak,p)
+        q[i/64]+=p
+        if i>0 && ((value<0.0)!=(x[i-1]<0.0)) { crossings+=1.0 }
+    }
+    if power<0.000001 { return -100.0 }
+    let lag_idx=0u64
+    let periodic=-1.0f32
+    for lag in 1..121u64 {
+        if lag<17 && lag!=LAGS[lag_idx] { continue }
+        let sum=0.0f32
+        for i in lag..256u64 { sum+=x[i]*x[i-lag] }
+        let ac=sum/power
+        if lag_idx<18 && lag==LAGS[lag_idx] { f[lag_idx]=ac; lag_idx+=1 }
+        if lag>=17 && ac>periodic { periodic=ac }
+    }
+    f[18]=crossings/256.0
+    f[19]=peak*256.0/power
+    f[20]=fourth*256.0/(power*power)
+    f[21]=periodic
+    f[22]=0.0
+    f[23]=1.0
+    for i in 0..4u64 {
+        let r=q[i]/power
+        f[22]=std.num.max<f32>(f[22],r)
+        f[23]=std.num.min<f32>(f[23],r)
+    }
+
+    // 24 acoustic features, 20 ReLU units, one logit. Normalization is
+    // folded into the first layer by the training script.
+    let logit=f32_at(weights,520)
+    for j in 0..20u64 {
+        let unit=f32_at(weights,480+j)
+        for i in 0..24u64 { unit+=f32_at(weights,j*24+i)*f[i] }
+        logit+=std.num.max<f32>(unit,0.0)*f32_at(weights,500+j)
+    }
+    logit
+}

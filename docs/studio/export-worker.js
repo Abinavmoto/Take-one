@@ -1,0 +1,140 @@
+// No upload. All media is written in this worker, with a bounded frame queue.
+import {writer,table} from './mp4.js'
+import {createBloodAVC} from './blood-avc.js'
+let blood,hw,mp4,opts,config,sink,filePath,video=[],audio=[],parts=[],size=48
+let failure,started,encodeMs=0,writeMs=0,pending=[],processed=0,pcmKind=0
+function check(){if(failure)throw failure}
+async function load(name){
+  const r=await fetch(new URL(name,import.meta.url))
+  if(!r.ok)throw Error('Cannot load '+name+'. Reload the studio.')
+  return r.arrayBuffer()
+}
+async function send(data){
+  size+=data.byteLength
+  if(sink)await sink.write(data)
+  else {
+    if(size>512*1024**2)throw Error('Browser memory limit reached. Choose a disk destination, a shorter range or Compact.')
+    parts.push(data)
+  }
+}
+function addVideo(bytes,isKey){
+  video.push((bytes.length|(isKey?0x80000000:0))>>>0)
+  pending.push(bytes)
+}
+async function drain(){
+  const batch=pending;pending=[]
+  if(!batch.length)return
+  const t=performance.now()
+  for(const bytes of batch)await send(bytes)
+  writeMs+=performance.now()-t
+}
+async function start(o){
+  opts=o
+  const {width,height,fps,mode}=o
+  started=performance.now()
+  mp4=await writer(await load('blood-isom.wasm'))
+  if(mode==='blood'){
+    blood=await createBloodAVC()
+    opts.pointer=blood.avc_init(width,height,fps); if(!opts.pointer)throw Error('Blood AVC cannot initialize this frame size.')
+  }else{
+    if(!self.VideoEncoder)throw Error('Browser compression unavailable. Use Blood.')
+    let prev=-1
+    const options={codec:'avc1.42002a',width,height,framerate:fps,bitrate:width*height>1000000?18000000:9000000,latencyMode:'realtime',avc:{format:'avc'}}
+    if(!(await VideoEncoder.isConfigSupported(options)).supported)throw Error('Browser H.264 unavailable. Use Blood.')
+    hw=new VideoEncoder({error:e=>failure=e,output(chunk,meta){
+      if(chunk.timestamp<=prev)failure=Error('Unexpected frame reorder. Use Blood.')
+      prev=chunk.timestamp
+      if(meta?.decoderConfig?.description)config=new Uint8Array(meta.decoderConfig.description).slice()
+      const b=new Uint8Array(chunk.byteLength);chunk.copyTo(b);addVideo(b,chunk.type==='key')
+    }})
+    hw.configure(options)
+  }
+  if(o.file) {
+    sink=await o.file.createWritable();await sink.write(new Uint8Array(48))
+  }
+  postMessage({type:'ready'})
+}
+async function frame(m){
+  const t=performance.now(),k=m.i%(opts.fps*4)===0
+  if(blood){
+    const input=new Uint8Array(blood.memory.buffer,opts.pointer,m.pixels.byteLength)
+    input.set(new Uint8Array(m.pixels))
+    const n=blood.avc_encode(+k)
+    if(!n)throw Error('The video encoder rejected frame '+m.i)
+    addVideo(new Uint8Array(blood.memory.buffer,blood.avc_output(),n).slice(),!!blood.avc_key())
+  }else{
+    try{hw.encode(m.frame,{keyFrame:k})}finally{m.frame.close()}
+    while(hw.encodeQueueSize>3){check();await new Promise(r=>setTimeout(r,2))}
+  }
+  encodeMs+=performance.now()-t
+  check();await drain();processed++
+  postMessage({type:'ack',processed,size,encodeMs,writeMs})
+}
+async function soundtrack(pcm){
+  if(!pcm)return
+  const interleaved=new Int16Array(pcm)
+  // The browser path can use AAC on supporting hosts. The Blood path is lossless.
+  if(opts.mode==='compact'&&self.AudioEncoder){
+    const ac={codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:192000}
+    let encoder
+    try{
+      if((await AudioEncoder.isConfigSupported(ac)).supported){
+        const packets=[];let err
+        encoder=new AudioEncoder({error:e=>err=e,output(chunk){const packet=new Uint8Array(chunk.byteLength);chunk.copyTo(packet);packets.push(packet)}})
+        encoder.configure(ac)
+        const n=Math.ceil(interleaved.length/2048)
+        for(let i=0;i<n;i++){
+          const buf=new Int16Array(2048);buf.set(interleaved.subarray(i*2048,(i+1)*2048))
+          const data=new AudioData({format:'s16',sampleRate:48000,numberOfChannels:2,numberOfFrames:1024,timestamp:Math.round(i*1e6*1024/48000),data:buf})
+          encoder.encode(data);data.close()
+        }
+        await encoder.flush()
+        if(!err&&packets.length>=n&&packets.length<=n+2){
+          pcmKind=2
+          for(const packet of packets.slice(-n)){audio.push(packet.length);await send(packet)}
+          return
+        }
+      }
+    }catch(e){if(pcmKind===2)throw e}
+    finally{if(encoder&&encoder.state!=='closed')encoder.close()}
+  }
+  pcmKind=1
+  const bytes=new Uint8Array(pcm)
+  for(let i=0;i<bytes.length;i+=16384){
+    const block=mp4(bytes.subarray(i,i+16384),2)
+    audio.push(block.length);await send(block)
+  }
+}
+async function finish(m){
+  if(blood){
+    blood.avc_level?.()
+    const ptr=blood.avc_config()
+    config=new Uint8Array(blood.memory.buffer,ptr,blood.avc_config_size()).slice()
+  }else{
+    const t=performance.now();await hw.flush();encodeMs+=performance.now()-t;check();hw.close();await drain()
+  }
+  if(!config||video.length!==opts.frames)throw Error('Video is incomplete. Nothing was saved.')
+  await soundtrack(m.pcm)
+  const samples=table(opts.width,opts.height,opts.fps,config,video,audio,pcmKind)
+  const head=mp4(samples,0),tail=mp4(samples,1)
+  if(head.length!==48||new DataView(head.buffer).getBigUint64(40)!==BigInt(size-32))throw Error('MP4 byte counts differ.')
+  const blob=sink?null:new Blob([head,...parts,tail],{type:'video/mp4'})
+  if(sink){await sink.write(tail);await sink.seek(0);await sink.write(head);await sink.close();sink=null}
+  parts=[]
+  postMessage({type:'complete',blob,bytes:size+tail.length,frames:video.length,audio:['none','ALAC','AAC'][pcmKind],
+    encodeMs,writeMs,workerMs:performance.now()-started})
+}
+async function cancel(){
+  if(sink)await sink.abort().catch(()=>{})
+  if(hw&&hw.state!=='closed')hw.close()
+}
+let queue=Promise.resolve(),stopped=false
+self.onmessage=({data:m})=>{
+  queue=queue.then(async()=>{
+    if(stopped)return
+    if(m.type==='start')await start(m)
+    if(m.type==='frame')await frame(m)
+    if(m.type==='finish')await finish(m)
+    if(m.type==='cancel'){stopped=true;await cancel();postMessage({type:'cancelled'})}
+  }).catch(async error=>{stopped=true;await cancel();postMessage({type:'error',error:error.message||String(error)})})
+}

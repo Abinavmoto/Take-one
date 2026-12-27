@@ -1,0 +1,4 @@
+Package {
+    name: "isom", src: ".", entry: "isom.write",
+    deps: [], caps: [], ffi: Ffi { symbols: ["isom_*"] }
+}

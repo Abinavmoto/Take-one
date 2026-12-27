@@ -1,15 +1,15 @@
 <h1><img src="docs/assets/wordmark.svg" width="470" alt="Take One"></h1>
 
-A local video editor for Apple Silicon, built with [Blood](https://blood-lang.org/). Record your screen and mic with **Bloodcast**, edit footage and captions in **Bloodline**, and animate diagrams with **Bloodshot**.
+Make an engineering video locally. Open [Take One Studio](https://abinavmoto.github.io/Take-one/docs/studio/) in a desktop browser. Record screen, camera and voice, edit a multitrack timeline and export a 1080p MP4. The H.264 encoder, MP4 writer and speech classifier run [Blood](https://blood-lang.org/) compiled to WebAssembly.
 
 [Mac renderer installer](https://github.com/Abinavmoto/Take-one/releases/download/v0.1.0-alpha.1/Take-One-0.1.0-alpha.1-macOS-arm64-unsigned.pkg) (unsigned alpha) · [Website](https://abinavmoto.github.io/Take-one/) · [Try the studio](https://abinavmoto.github.io/Take-one/docs/studio/) · [Build for Mac](#start-on-a-mac) · [Codex MCP](mcp/README.md) · [Portable renderer](portable/README.md) · [Recording setup](CAST-SETUP.md)
 
-[![Browser studio at 16:9 with the connecting rod highlighted above the timeline](docs/assets/wide.webp)](docs/assets/wide.webp)
+[![Browser studio with the animated crank mechanism, timeline and 3D inspector](docs/assets/wide.webp)](docs/assets/wide.webp)
 
 <a href="docs/assets/tall.webp"><img src="docs/assets/tall.webp" width="49%" alt="Vertical 9:16 cut with framing guides"></a>
 <a href="docs/assets/text.webp"><img src="docs/assets/text.webp" width="49%" alt="Editing the crank caption with the library hidden"></a>
 
-*Browser preview · Select any image for the full 2880 × 1800 screenshot.*
+*Browser studio · Select any image for the full 2880 × 1800 screenshot.*
 
 **[Take One Blood for Apple Silicon](mac/README.md)** runs on macOS 15 or later. The [first alpha](https://github.com/Abinavmoto/Take-one/releases/tag/v0.1.0-alpha.1) exports narrated animations or still photos with highlighted captions to 640 × 360 and 360 × 640 MOVs. The package is unsigned and has no Apple notarization. macOS may block downloaded copies. The full source editor below is a separate build with Apple media frameworks.
 
@@ -39,7 +39,7 @@ open "$demo"
 
 Select that folder in the editor. **Space** plays, **S** splits, and **G** toggles the framing guides in the preview. The command strip includes Record, Voice, CC, SRT and Export MP4. Visibility and audio mute can be changed independently on each track.
 
-The three demos use source-generated graphics. There are no recorded videos, voice samples or generated binaries in the checkout. Wide and Tall are 20-second examples. Narrate shows the working principle of a tracker in an 18-second animation with eight timed captions. The truck positions are illustrative.
+The three demos use source-generated graphics. Those examples need no recorded footage or voice samples. The web editor ships its three compiled WebAssembly modules. Wide and Tall are 20-second examples. Narrate shows the working principle of a tracker in an 18-second animation with eight timed captions. The truck positions are illustrative.
 
 ## Try a voice-over
 
@@ -78,15 +78,20 @@ Start a fresh session. Ask “Use Take One to list the clips and show the first 
 
 The server uses local standard input and output. The Codex client can share tool results, including captions and local paths, with the configured model. The editor works independently of Codex. Only trust projects whose scripts you have reviewed. [All eleven tools, switching projects and removal](mcp/README.md).
 
-## Browser preview
+## Browser studio
 
-Open [the browser studio](https://abinavmoto.github.io/Take-one/docs/studio/) or run `open docs/studio/index.html` on your Mac. The website works offline from a checkout. The slider-crank demo runs in the browser on a generated 12-second scene.
+Run [the editor](https://abinavmoto.github.io/Take-one/docs/studio/) on HTTPS or use `python3 -m http.server 8000 --bind 127.0.0.1` at the repository root and visit [localhost](http://127.0.0.1:8000/docs/studio/). No account, Mac installer, media server, FFmpeg or Cairo installation is required. Opening the HTML with a file URL cannot load the modules.
 
-- Press **Space** to play, drag the playhead or use **←** and **→** to step one frame.
-- Select **9:16** and press **G** to check the vertical framing.
-- Edit a caption and its highlighted phrase. Save a PNG of the current frame or download the four edited cues as SRT.
+1. Start with the 12-second mechanism or choose **File → New project**. Only one project, including its media, is saved in this browser's local storage via IndexedDB. Replacing it or clearing site data loses edits. Keep original media and export finished movies.
+2. Select **Record** and allow the devices you need. The camera starts as an inset when sharing a display. Use **File → Record voice-over** for narration. Shared sound depends on browser support. Drag in video, audio, still images, SRT or a triangulable OBJ file.
+3. Press **Space** to play, use arrows to step and **S** to split. Drag edges to trim. Drag the middle to move a clip between compatible tracks. Click a track name to reorder or remove it. Upper tracks appear in front. Use the eye and speaker controls independently.
+4. Select narration, then **Auto edit**. Audition the detected pauses. Apply chosen cuts across synchronized layers and undo if needed. This feature detects speech. It does not transcribe speech, choose the best takes or understand the story.
+5. Select a caption to highlight a phrase. Adjust crank dimensions or load a mesh, set orbit and tilt, then keyframe motion. Switch to **9:16** and press **G** to inspect safe areas. The built-in mechanism turns upright. Reframe imported footage manually. Download captions from **File**.
+6. **Export** offers 360p, 720p and 1080p at 30 fps. **Blood** encodes H.264 with uncompressed changed blocks and lossless ALAC for any audio. Fully changing video can approach 95 MB per second. **Compact** uses the browser H.264 encoder, with AAC when supported and ALAC otherwise. Blood writes both MP4 containers. Check playback in the target player first.
 
-Edits last until you reload. Recording, private projects, voice tracks and MP4 export live in the Mac app. GitHub Pages publishes from the root of `main`. The landing page is `index.html`, with its assets and studio in `docs/`.
+The browser handles MediaRecorder, source decoding, audio mixing, the interface and display. JavaScript and WebGL 2 render 3D with a software fallback. The editor has no dependency on Resolve or Blender. It is an early editor, with basic grading, mesh import and a parametric mechanism. It has no general-purpose mesh sculpting, rigging, color management or automatic dialogue transcription.
+
+See the [implementation plan](web/PLAN.md), [production checks and limits](web/RESULTS.md), [H.264 format](web/codec/README.md) and [speech model and training data](web/audio/README.md). The Mac installer and native editor have separate feature sets. GitHub Pages serves the website and studio from the root of `main`.
 
 ## Making your own video
 

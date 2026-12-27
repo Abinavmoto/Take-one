@@ -1,0 +1,4 @@
+Package {
+    name: "speech", src: ".", entry: "speech.score",
+    deps: [], caps: [], ffi: Ffi { symbols: ["speech_*"] }
+}

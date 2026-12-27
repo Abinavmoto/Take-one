@@ -1,96 +1,88 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Slider–crank · Take One studio preview</title>
-  <link rel="icon" href="../assets/mark.svg">
-  <link rel="stylesheet" href="studio.css">
-  <script defer src="scene.js"></script>
-  <script defer src="studio.js"></script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Take One — Studio</title>
+<link rel="icon" href="../assets/mark.svg">
+<link rel="stylesheet" href="workbench.css">
+<script type="module" src="workbench.js"></script>
 </head>
 <body>
-  <header>
-    <a href="../../index.html" title="Back to Take One"><img src="../assets/mark.svg" alt="">Take One</a>
-    <div class="project"><i data-i="film"></i>Slider–crank</div>
-    <small class="status">Browser preview</small>
-  </header>
-  <nav aria-label="Studio tools">
-    <button id="library" aria-controls="bin"><i data-i="books"></i>Library</button>
-    <span class="rule"></span>
-    <button id="cc" title="Show or hide captions"><i data-i="cc"></i><span>Captions</span></button>
-    <button id="srt" title="Download subtitles"><i data-i="down"></i>SRT</button>
-    <span class="fill"></span>
-    <code id="format"></code>
-    <span class="rule"></span>
-    <button id="guides" title="Show framing guides (G)"><i data-i="guides"></i>Guides</button>
-    <button id="save" class="primary" title="Download current frame as PNG without guides"><i data-i="down"></i>Save PNG</button>
-  </nav>
-  <main>
-    <aside id="bin" aria-label="Project library">
-      <h2>Project library <small>04</small></h2>
-      <h3>Scenes</h3>
-      <div id="scenes"></div>
-    </aside>
-    <section id="screen" aria-label="Program monitor">
-      <div id="viewport">
-        <canvas id="canvas" aria-label="Animated cutaway of a slider-crank"></canvas>
-        <div id="safe" hidden></div>
-      </div>
-    </section>
-    <aside id="inspector" aria-label="Inspector">
-      <h2>Inspector <button id="reset" title="Reset caption settings" aria-label="Reset caption settings"><i data-i="reset"></i></button></h2>
-      <div class="group">
-        <h3>Canvas</h3>
-        <div class="seg">
-          <button id="wide"><i data-i="wide"></i>16:9</button>
-          <button id="tall"><i data-i="tall"></i>9:16</button>
-        </div>
-      </div>
-      <div class="group">
-        <h3>Caption <code id="number"></code></h3>
-        <label>Text<input type="text" id="text" maxlength="38"></label>
-        <label>Highlight<input type="text" id="highlight" maxlength="38"></label>
-        <div class="setting">Accent<div id="colors"></div></div>
-        <label class="setting">Size <input type="range" min="24" max="54" id="size"><output for="size"></output></label>
-      </div>
-    </aside>
-  </main>
-  <section id="timeline" aria-label="Timeline">
-    <div class="transport">
-      <button id="home" title="First frame" aria-label="First frame"><i data-i="home"></i></button>
-      <button id="back" title="Previous frame" aria-label="Previous frame"><i data-i="back"></i></button>
-      <button id="play" title="Play (Space)" aria-label="Play"><i data-i="play"></i></button>
-      <button id="next" title="Next frame" aria-label="Next frame"><i data-i="next"></i></button>
-      <button id="end" title="Last frame" aria-label="Last frame"><i data-i="end"></i></button>
-      <code id="clock"></code><code class="duration">/ 00:00:12:00</code>
-      <span class="fill"></span>
-      <small class="hint"><kbd>Space</kbd> Play <kbd>←</kbd><kbd>→</kbd> Step <kbd>G</kbd> Guides</small>
-      <span class="rule"></span>
-      <button id="loop" title="Loop playback"><i data-i="loop"></i>Loop</button>
+<header>
+  <a href="../../" aria-label="Take One home"><img src="../assets/mark.svg" alt="">Take One</a>
+  <button id="file" title="Project menu">File <span class="muted">⌄</span></button>
+  <div class="divide"></div>
+  <input id="name" maxlength="65" aria-label="Project name" value="Slider–crank">
+  <span id="saveStatus"></span>
+  <span class="push"></span>
+  <button class="hide-small" id="undo" title="Undo (⌘ Z)" data-icon="undo"></button>
+  <button class="hide-small" id="redo" title="Redo (⌘ ⇧ Z)" data-icon="redo"></button>
+  <div class="divide hide-small"></div>
+  <button id="record"><i class="dot"></i> Record</button>
+  <button id="export" class="primary" data-icon="export">Export</button>
+</header>
+<div class="workspace">
+ <aside class="library" id="library">
+   <div class="panel-title">Media <button class="push" id="import" data-icon="plus" title="Import media"></button></div>
+   <div class="library-body">
+    <button class="drop" id="drop" data-icon="upload">Import files</button>
+    <input type="file" hidden id="files" multiple accept="video/*,image/*,audio/*,.obj,.srt">
+    <h4>Project media <span class="push" id="count"></span></h4>
+    <div id="assets"></div>
+    <h4>Generators</h4>
+    <button class="gen" id="model"><span id="thumb"></span><span>Slider–crank<small>Parametric 3D</small></span><span class="push">+</span></button>
+    <button class="gen" id="text"><b>Aa</b><span>Text layer<small>Title or caption</small></span><span class="push">+</span></button>
+    <p class="tip">Drop video, photos, audio, SRT subtitles or an OBJ mesh here.</p>
+   </div>
+ </aside>
+ <main id="monitor">
+  <div id="tools">
+    <button id="toggleBin" title="Media browser" aria-label="Media browser" data-icon="media"></button>
+    <span class="label">Program</span>
+    <span class="push"></span>
+    <select aria-label="Aspect ratio" id="ratio"><option value="wide">16:9   Wide</option><option value="tall">9:16   Vertical</option></select>
+    <button data-icon="guides" id="guides" title="Safe areas (G)"></button>
+    <button data-icon="full" id="full" title="Full screen"></button>
+    <button data-icon="sliders" id="toggleIns" title="Inspector"></button>
+  </div>
+  <div id="stage">
+    <div class="picture"><canvas id="screen" width="960" height="540" aria-label="Program preview"></canvas><div id="safe" hidden></div></div>
+  </div>
+  <div id="playbar">
+    <code id="clock">00:00:00:00</code>
+    <div class="controls">
+     <button id="first" data-icon="first" title="Go to start"></button>
+     <button id="prev" data-icon="prev" title="Previous frame (←)"></button>
+     <button id="play" data-icon="play" title="Play (Space)"></button>
+     <button id="next" data-icon="next" title="Next frame (→)"></button>
+     <button id="loop" data-icon="loop" title="Loop"></button>
     </div>
-    <div class="tracks">
-      <div class="heads">
-        <strong>Timeline</strong>
-        <button data-track="cc"><i data-i="cc"></i>Captions</button>
-        <button data-track="labels"><i data-i="tag"></i>Callouts</button>
-        <button data-track="zoom"><i data-i="zoom"></i>Zoom</button>
-        <div><i data-i="film"></i>Motion</div>
-      </div>
-      <div id="lanes" role="slider" aria-label="Playhead" tabindex="0" aria-valuemin="0" aria-valuemax="359">
-        <div id="ruler"></div>
-        <div id="subtitles" class="lane"></div>
-        <div id="callouts" class="lane"></div>
-        <div id="zoom" class="lane">
-          <svg viewBox="0 0 1200 42" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M0 32H450L512.5 10H787.5L850 32H1200V42H0" fill="currentColor" opacity=".14"/>
-            <path d="M0 32H450L512.5 10H787.5L850 32H1200" fill="none" stroke="currentColor" stroke-width="1.5"/>
-          </svg>
-        </div>
-        <div id="strip" class="lane"></div>
-        <div id="head"></div>
-      </div>
-    </div>
-  </section>
+    <code id="total"></code>
+  </div>
+ </main>
+ <aside id="inspector">
+  <div class="panel-title">Inspector <button id="closeIns" class="push" title="Close inspector" data-icon="x"></button></div>
+  <div id="properties"></div>
+ </aside>
+</div>
+<div id="divider" role="separator" aria-label="Resize timeline" tabindex="0"></div>
+<section id="timeline" aria-label="Multitrack timeline">
+ <nav>
+  <button id="addTrack" data-icon="plus" title="Add track">Track</button>
+  <div class="divide"></div>
+  <button id="split" data-icon="split" title="Split at playhead (S)"></button>
+  <button id="duplicate" data-icon="duplicate" title="Duplicate (⌘ D)"></button>
+  <button id="delete" data-icon="trash" title="Delete"></button>
+  <div class="divide"></div>
+  <button id="assist" data-icon="spark">Auto edit</button>
+  <span class="push"></span>
+  <span class="muted hide-small">30 fps</span>
+  <button id="fit" title="Fit timeline" data-icon="fit"></button>
+  <input id="zoom" aria-label="Timeline zoom" type="range" min="1" max="10" step=".1" value="1">
+ </nav>
+ <div class="scroll" id="scroll"><div id="arrange"></div></div>
+</section>
+<dialog id="modal"></dialog>
+<div id="alert" role="status" hidden></div>
 </body>
 </html>

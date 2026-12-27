@@ -34,11 +34,11 @@ for (const button of all('[data-copy]')) {
 
 const views = {
   wide: {
-    params: 'frame=101', alt: 'Slider-crank scene, four timeline tracks and the caption inspector',
-    line: ['Follow the ', 'connecting rod', ' as it drives the piston. Drag the playhead to study a single frame.']
+    params: 'frame=101', alt: 'Slider-crank scene, five tracks and the 3D inspector',
+    line: ['Record a take, trim pauses and animate a ', '3D mechanism', '. Export a 1080p MP4 locally with Blood WebAssembly.']
   },
   tall: {
-    params: 'frame=204&vertical=1&guides=1', alt: 'Piston and captions in a portrait frame with two safe-area guides',
+    params: 'frame=204&vertical=1&guides=1', alt: 'Piston and captions in a portrait frame with safe-area guides',
     line: ['Switch to ', '9:16', ' for a vertical cut. Check that the piston and subtitles fit inside the guides.']
   },
   text: {
