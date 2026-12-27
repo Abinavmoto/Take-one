@@ -1,0 +1,21 @@
+name: Blood on Apple Silicon
+on:
+  push:
+    branches: [mac-blood-alpha]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build and test the Blood movie renderer
+        run: |
+          bash mac/bootstrap.sh
+          export BLOOD="$PWD/studio/target/mac-compiler/blood"
+          bash portable/build.sh --test
+          python3 portable/test_export.py
