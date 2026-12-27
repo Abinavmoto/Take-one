@@ -73,7 +73,10 @@ function geometry(radius,rod,mesh,draft) {
     }
     const center=scale(plus(lo,hi),.5), size=116/(Math.hypot(...minus(hi,lo))||1)
     const pt=i=>[(v[3*i]-center[0])*size,(v[3*i+1]-center[1])*size,(v[3*i+2]-center[2])*size]
-    for(let i=0;i<f.length;i+=3) tri(pt(f[i]),pt(f[i+1]),pt(f[i+2]),red)
+    for(let i=0;i<f.length;i+=3){
+      group=mesh.groups?.[i/3]||FIX
+      tri(pt(f[i]),pt(f[i+1]),pt(f[i+2]),mesh.materials?.[i/3]||red)
+    }
     return new Float32Array(data)
   }
 
@@ -252,6 +255,14 @@ function frame(w,h,time,p) {
   body(WRIST,piston+22*explode,0,11+75*explode)
   body(JACKET,51*explode,0,11-32*explode)
 
+  if(p.mesh?.motions){
+    for(const [i,m] of p.mesh.motions.entries()){
+      const spin=TAU*m.spin*time
+      const x=m.x*(1-cos(spin))+m.y*sin(spin)
+      const y=m.y*(1-cos(spin))-m.x*sin(spin)
+      body(i+1,x,y,m.dz*explode,spin)
+    }
+  }
   // Bound the swept volume, not the current pose. This avoids camera
   // breathing as the crank travels and keeps both aspect ratios framed.
   const R=max(62,radius+22)
@@ -588,19 +599,54 @@ function cached(map,key,make) {
   return value
 }
 const shapes=new Map(),backgrounds=new Map()
-let useGL,drawGPU,drawCPU,composite
+let useGL,drawGPU,drawCPU,composite,resolveDesign,accelerator
+export function setDesignResolver(fn){resolveDesign=fn}
+export function modelBackend(){return accelerator?.name||(useGL?'WebGL 2':useGL===false?'CPU':'Detecting renderer')}
+export function setAccelerator(renderer){accelerator=renderer}
+
+// Offscreen WebGPU rendering is also used by explicit buffer exports.
+// Browser preview keeps the direct presentation path when supported.
+export async function modelPixels(w,h,seconds,params={}){
+  if(!accelerator?.readback)return null
+  if(params.design&&resolveDesign)params={...params,mesh:resolveDesign(params.design)}
+  const f=frame(w,h,seconds,params)
+  const key=f.mesh||[f.radius,f.rod,true].join(':')
+  const vertices=cached(shapes,key,()=>geometry(f.radius,f.rod,f.mesh,false))
+  try{return await accelerator.readback(f,vertices)}
+  catch(error){
+    console.warn('GPU readback unavailable. Using the normal renderer.',error)
+    return null
+  }
+}
+let overlay
+export function paintPixels(ctx,data){
+  const {width:w,height:h}=data
+  overlay??=surface()
+  if(overlay.width!==w)overlay.width=w
+  if(overlay.height!==h)overlay.height=h
+  overlay.getContext('2d').putImageData(data,0,0)
+  composite??=surface()
+  if(composite.width!==w)composite.width=w
+  if(composite.height!==h)composite.height=h
+  const out=composite.getContext('2d')
+  out.drawImage(cached(backgrounds,w+'x'+h,()=>backdrop(w,h)),0,0)
+  out.drawImage(overlay,0,0)
+  ctx.drawImage(composite,0,0)
+}
 
 export function renderModel(ctx,width,height,seconds,params={},fullFrame=false) {
   const w=width|0,h=height|0
   if(w<1||h<1) return
-  if(useGL===undefined){
+  if(params.design&&resolveDesign)params={...params,mesh:resolveDesign(params.design)}
+  if(!accelerator?.draw&&useGL===undefined){
     try{ drawGPU=gpu(surface()); useGL=!!drawGPU }
     catch(e){console.warn('Using CPU model renderer.',e);useGL=false}
   }
   const f=frame(w,h,seconds,params)
-  const key=f.mesh||[f.radius,f.rod,useGL].join(':')
-  const vertices=cached(shapes,key,()=>geometry(f.radius,f.rod,f.mesh,!useGL))
-  if(useGL){
+  const accelerated=!!accelerator?.draw||useGL
+  const key=f.mesh||[f.radius,f.rod,accelerated].join(':')
+  const vertices=cached(shapes,key,()=>geometry(f.radius,f.rod,f.mesh,!accelerated))
+  if(accelerated){
     // A fade or grade should apply to the clip exactly once, including
     // where the model occludes its backdrop.
     let target=ctx
@@ -611,9 +657,13 @@ export function renderModel(ctx,width,height,seconds,params={},fullFrame=false) 
       target=composite.getContext('2d')
     }
     target.drawImage(cached(backgrounds,w+'x'+h,()=>backdrop(w,h)),0,0)
-    if(drawGPU(target,f,vertices)){
+    if(accelerator?.draw?accelerator.draw(target,f,vertices):drawGPU(target,f,vertices)){
       if(target!==ctx) ctx.drawImage(composite,0,0)
       return
+    }
+    if(accelerator?.draw){
+      accelerator=null
+      return renderModel(ctx,width,height,seconds,params,fullFrame)
     }
     useGL=false
   }

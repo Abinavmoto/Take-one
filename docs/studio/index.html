@@ -5,6 +5,7 @@
 <title>Take One — Studio</title>
 <link rel="icon" href="../assets/mark.svg">
 <link rel="stylesheet" href="workbench.css">
+<link rel="stylesheet" href="design.css">
 <script type="module" src="workbench.js"></script>
 </head>
 <body>
@@ -29,16 +30,21 @@
     <input type="file" hidden id="files" multiple accept="video/*,image/*,audio/*,.obj,.srt">
     <h4>Project media <span class="push" id="count"></span></h4>
     <div id="assets"></div>
-    <h4>Generators</h4>
+    <h4>Create</h4>
+    <button class="gen" id="design"><b class="shape"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 9L16 2L29 9V23L16 30L3 23Z M3 9L16 16L29 9M16 16V30 M10 6L23 13"/></svg></b><span>Design 3D<small>Parts and assemblies</small></span><span class="push">+</span></button>
     <button class="gen" id="model"><span id="thumb"></span><span>Slider–crank<small>Parametric 3D</small></span><span class="push">+</span></button>
     <button class="gen" id="text"><b>Aa</b><span>Text layer<small>Title or caption</small></span><span class="push">+</span></button>
+    <details id="journey"><summary>Make a 3D explainer</summary>
+      <ol><li>Open Design 3D. Choose a gear, spring or block.</li><li>Add parts and edit dimensions in millimetres. Drag to orbit.</li><li>Add to timeline. Adjust the two camera keys in Inspector.</li><li>Record your voice, review pauses, then transcribe.</li><li>Choose an aspect ratio and export.</li></ol>
+      <button id="lesson">Load 60 s example</button>
+    </details>
     <p class="tip">Drop video, photos, audio, SRT subtitles or an OBJ mesh here.</p>
    </div>
  </aside>
  <main id="monitor">
   <div id="tools">
     <button id="toggleBin" title="Media browser" aria-label="Media browser" data-icon="media"></button>
-    <span class="label">Program</span>
+    <span class="label">Program</span><span id="renderer" title="3D rendering backend"></span>
     <span class="push"></span>
     <select aria-label="Aspect ratio" id="ratio"><option value="wide">16:9   Wide</option><option value="tall">9:16   Vertical</option></select>
     <button data-icon="guides" id="guides" title="Safe areas (G)"></button>
@@ -75,6 +81,7 @@
   <button id="delete" data-icon="trash" title="Delete"></button>
   <div class="divide"></div>
   <button id="assist" data-icon="spark">Auto edit</button>
+  <button id="transcribe" data-icon="cc" title="Transcribe audio" aria-label="Transcribe audio">Transcribe</button>
   <span class="push"></span>
   <span class="muted hide-small">30 fps</span>
   <button id="fit" title="Fit timeline" data-icon="fit"></button>

@@ -1,0 +1,127 @@
+// Closed-loop P_16x16 prediction, zero motion vectors and quantized 4x4
+// transform residuals. Each reconstructed block becomes the next prediction.
+// Reconstruction is local to the encoder. It never requires a host decoder.
+namespace takeavc
+
+priv const BASE:[u64;24]=[
+    0,4,64,68,8,12,72,76,128,132,192,196,136,140,200,204,
+    256,260,288,292,320,324,352,356
+]
+
+// Fixed QP 22. Forward scale approximates the inverse normalisation of
+// the integer transform. Use an inter dead zone of one third of one step.
+priv const Q:[i32;16]=[
+    8192,5243,8192,5243,5243,3355,5243,3355,
+    8192,5243,8192,5243,5243,3355,5243,3355
+]
+priv const DQ:[i32;16]=[
+    128,160,128,160,160,200,160,200,
+    128,160,128,160,160,200,160,200
+]
+@inline
+@overflow(wrap)
+priv fn quant(v:i32,mul:i32)->i32 {
+    let a=(magnitude(v).to_i32()*mul+87381)>>18
+    if v<0 {-a} else {a}
+}
+@inline
+@overflow(wrap)
+priv fn forward(mut x:[i32],k:u64,d:u64) {
+    let a=x[k]+x[k+d*3]; let b=x[k+d]+x[k+d*2]
+    let c=x[k+d]-x[k+d*2]; let e=x[k]-x[k+d*3]
+    x[k]=a+b; x[k+d]=2*e+c; x[k+d*2]=a-b; x[k+d*3]=e-2*c
+}
+@inline
+@overflow(wrap)
+priv fn inverse(mut x:[i32],k:u64,d:u64) {
+    let a=x[k]+x[k+2*d]; let b=x[k]-x[k+2*d]
+    let c=(x[k+d]>>1)-x[k+3*d]; let e=x[k+d]+(x[k+3*d]>>1)
+    x[k]=a+e; x[k+d]=b+c; x[k+2*d]=b-c; x[k+3*d]=a-e
+}
+@inline
+@overflow(wrap)
+priv fn hadamard(mut q:[i32],k:u64) {
+    let a=q[k]+q[k+1]; let b=q[k]-q[k+1]
+    let c=q[k+2]+q[k+3]; let d=q[k+2]-q[k+3]
+    q[k]=a+c;q[k+1]=b+d;q[k+2]=a-c;q[k+3]=b-d
+}
+
+// Output syntax order, sixteen luma blocks then four blocks of each chroma.
+// Chroma hadamard DC coefficients occupy the final eight array slots.
+@overflow(wrap)
+priv fn transform(cur:[u8],prev:[u8],refpos:u64,mut q:[i32])->u32 {
+    let cbp=0u32
+    for i in 0..24u64 {
+        let wide=if i<16 {16u64} else {8u64}
+        let k=i*16
+        let base=BASE[i]
+        let bits=0i32
+        for y in 0..4u64 {
+            let p=base+y*wide
+            for x in 0..4u64 {
+                let v=cur[p+x].to_i32()-prev[refpos+p+x].to_i32()
+                q[k+y*4+x]=v
+                bits=bits|v
+            }
+        }
+        if i>=16 { q[384+i-16]=0 }
+        if bits==0 { continue }
+        for y in 0..4u64 { forward(mut q,k+y*4,1) }
+        for x in 0..4u64 { forward(mut q,k+x,4) }
+        if i>=16 { q[384+i-16]=q[k]; q[k]=0 }
+        let mask=0i32
+        for j in 0..16u64 {
+            let value=quant(q[k+j],Q[j])
+            q[k+j]=value; mask=mask|value
+        }
+        if mask!=0 {
+            if i<16 { cbp=cbp|(1u32<<(i/4).to_u32()) }
+            else { cbp=cbp|32 }
+        }
+    }
+    for i in 0..2u64 {
+        let k=384+i*4
+        hadamard(mut q,k)
+        for j in 0..4u64 {
+            q[k+j]=quant(q[k+j],4096)
+            if q[k+j]!=0 && cbp<16 { cbp=cbp|16 }
+        }
+    }
+    cbp
+}
+
+// Rebuild exactly what a decoder will use as its reference (H.264 8.5).
+// At this QP the inverse chroma DC scaling factor is 64.
+@overflow(wrap)
+priv fn reconstruct(mut prev:[u8],refpos:u64,mut q:[i32],cbp:u32) {
+    if cbp>=16 {
+        hadamard(mut q,384)
+        hadamard(mut q,388)
+    }
+    for i in 0..24u64 {
+        if i<16 {
+            if (cbp&(1u32<<(i/4).to_u32()))==0 { continue }
+        } else if cbp<16 { break }
+        let wide=if i<16 {16u64} else {8u64}
+        let k=i*16
+        let base=refpos+BASE[i]
+        if i>=16 { q[k]=q[384+i-16]*64 }
+        else { q[k]*=DQ[0] }
+        let ac=0i32
+        for j in 1..16u64 {
+            let v=q[k+j]*DQ[j]
+            q[k+j]=v
+            ac=ac|v
+        }
+        if ac==0 && q[k]==0 { continue }
+        for j in 0..4u64 { inverse(mut q,k+j*4,1) }
+        for j in 0..4u64 { inverse(mut q,k+j,4) }
+        for y in 0..4u64 {
+            for x in 0..4u64 {
+                let p=base+y*wide+x
+                let v=prev[p].to_i32()+((q[k+y*4+x]+32)>>6)
+                prev[p]=std.num.clamp<i32>(v,0,255).to_u8()
+            }
+        }
+    }
+}

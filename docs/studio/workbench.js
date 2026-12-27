@@ -5,6 +5,11 @@ import {icons,icon} from './icons.js'
 import {inspect,sync} from './inspector.js'
 import {wireTimeline,timeline,needle,thumb,drag} from './timeline.js'
 import {exportPanel} from './render.js'
+import {playbackFrame} from './media.js'
+import {gpuStatus,initializeGPU} from './gpu.js'
+import {designPanel,enableDesign} from './designer.js'
+import {designLesson} from './lesson.js'
+import {transcribePanel} from './transcribe.js'
 import {recordPanel,autoPanel} from './record-panel.js'
 
 icons()
@@ -18,7 +23,7 @@ const undo=[],redo=[]
 const api={
   get p(){return p},get f(){return f},get selected(){return clip(p,id)},get lane(){return track(p,id)},
   commit,snapshot,put,select,seek,pause,modal,title,close,notify,refresh,esc,layer,
-  timeline:()=>timeline(api),redraw:()=>{update();persist()}
+  editDesign:()=>designPanel(api,true),timeline:()=>timeline(api),redraw:()=>{update();persist()}
 }
 function notify(message){
   clearTimeout(toast)
@@ -68,7 +73,7 @@ function update(){
   $('clock').textContent=frameText(f)
   $('total').textContent=frameText(duration(p))
   needle(api);sync(api);buttons()
-  prepare(p,f,playing).then(()=>{if(v===version)draw(ctx,p,f)}).catch(e=>{
+  prepare(p,f,playing).then(()=>{if(v===version){draw(ctx,p,f);$('renderer').textContent=gpuStatus()}}).catch(e=>{
     if(v===version){pause();notify(e.message)}
   })
 }
@@ -106,7 +111,7 @@ function play(){
   startSound(p,f);update()
   function tick(){
     if(!playing)return
-    const next=initial+Math.floor((performance.now()-origin)*FPS/1000)
+    const next=playbackFrame(initial,origin)
     if(next>=duration(p)){
       pause();f=loop?0:duration(p)-1;update()
       if(loop)play()
@@ -207,22 +212,24 @@ function saveAs(blob,ext){
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 function fileMenu(){
-  title('Project',`<div class="menu"><button id="blank">New project</button><button id="demo">Load slider–crank example</button>
-    <button id="voiceover">Record voice-over</button><button id="srt">Download subtitles (.srt)</button>
-    <button id="still">Save preview frame (.png)</button></div>
+  title('Project',`<div class="menu"><button id="blank">New project</button><button id="demo">Load slider–crank example</button><button id="gear">Load 60 s gear example</button>
+    <button id="voiceover">Record voice-over</button><button id="fileCC">Transcribe to captions</button><button id="srt">Download subtitles (.srt)</button>
+    <button id="still">Save preview frame (.png)</button><button id="benchmark">Run 1080p benchmark</button></div>
     <p>One project is saved in this browser. Keep your original files. Clearing site data removes this edit.</p>${foot}`)
   $('back').onclick=close
-  for(const action of ['blank','demo'])$(action).onclick=()=>{
+  for(const action of ['blank','demo','gear'])$(action).onclick=()=>{
     title('Replace this project?','<p>The current timeline and its local media will be removed. This cannot be undone.</p><footer><button id="back">Cancel</button><button id="replace" class="primary">Replace</button></footer>')
     $('back').onclick=close
     $('replace').onclick=()=>{
-      clearMedia();p=project(action==='demo');f=0;id=p.tracks[2].clips[0]?.id
+      clearMedia();p=action==='gear'?designLesson():project(action==='demo');f=0;id=all(p).find(c=>c.kind==='model')?.id
       undo.length=redo.length=0;blocked=false;close();refresh();persist()
     }
   }
   $('srt').disabled=!subtitles(p)
   $('srt').onclick=()=>{saveAs(new Blob([subtitles(p)],{type:'text/plain'}),'.srt');close()}
+  $('benchmark').onclick=()=>exportPanel(api,true)
   $('still').onclick=()=>{screen.toBlob(b=>saveAs(b,'.png'));close()}
+  $('fileCC').onclick=()=>transcribePanel(api)
   $('voiceover').onclick=()=>recordPanel(api,true)
 }
 function dismiss(){
@@ -254,6 +261,9 @@ document.ondragover=e=>{e.preventDefault();if(!modal.open)document.body.classLis
 document.ondragleave=e=>{if(!e.relatedTarget)document.body.classList.remove('over')}
 document.ondrop=e=>{e.preventDefault();document.body.classList.remove('over');importFiles([...e.dataTransfer.files])}
 $('text').onclick=()=>{commit(()=>put(make('text','Your caption',f,90,{size:52,y:35,highlight:'caption',color:'#ff594d'})));dismiss();$('inspector').hidden=false;document.querySelector('textarea').select()}
+$('design').onclick=()=>designPanel(api)
+$('lesson').onclick=()=>{fileMenu();$('gear').click()}
+$('transcribe').onclick=()=>transcribePanel(api)
 $('model').onclick=()=>{commit(()=>put(make('model','Slider–crank',f,180,{...modelDefaults})));dismiss()}
 $('split').onclick=()=>{if(!api.selected||!active(api.selected,f)||api.selected.start===f)return;commit(()=>id=split(p,id,f))}
 $('delete').onclick=()=>{if(api.selected)commit(()=>{const t=api.lane;t.clips=t.clips.filter(c=>c.id!==id);id=null})}
@@ -297,6 +307,14 @@ document.onkeydown=e=>{
 }
 async function init(){
   document.body.inert=true
+  const query=new URLSearchParams(location.search)
+  const [ready]=await Promise.allSettled([enableDesign(),initializeGPU()])
+  if(ready.status==='rejected')notify(ready.reason.message)
+  if(query.get('design')==='1'&&ready.status==='fulfilled'){
+    p=project(false);id=undefined
+  }else if(query.get('lesson')==='gear'&&ready.status==='fulfilled'){
+    p=designLesson();id=all(p).find(c=>c.kind==='model').id
+  }
   try{
     const saved=await restore()
     if(saved){p=saved;id=all(p).find(c=>c.kind==='model')?.id||all(p)[0]?.id;$('saveStatus').textContent='Saved locally'}
@@ -304,6 +322,7 @@ async function init(){
   if(!$('saveStatus').textContent){
     const options=new URLSearchParams(location.search)
     f=clamp(parseInt(options.get('frame'))||0,0,duration(p)-1)
+    if(options.get('lesson')==='gear')id=all(p).find(c=>c.kind==='model'&&active(c,f))?.id||id
     p.tall=options.get('vertical')==='1'
     if(options.get('guides')==='1')$('guides').click()
     if(options.get('library')==='0'){
@@ -317,5 +336,9 @@ async function init(){
   $('thumb').replaceChildren(thumb)
   wireTimeline(api);refresh()
   document.body.inert=false;document.body.dataset.ready='true'
+  if(query.get('benchmark')==='1'&&ready.status==='fulfilled')exportPanel(api,true)
+  else if(query.get('design')==='1')designPanel(api)
+  else if(query.get('lesson')==='gear'&&$('saveStatus').textContent==='Saved locally')
+    notify('Your saved edit is open. Choose File → Load 60 s gear example to replace it.')
 }
 init().catch(e=>{document.body.inert=false;notify(e.message);console.error(e)})

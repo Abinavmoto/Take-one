@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {CaptureClock} from '../../docs/studio/sync.js'
+
+const rate=48000,start=3123
+function packet(at,value=.25,n=480,channels=1){
+  return {timestamp:Math.round((start*1000)+at*1e6/rate),numberOfFrames:n,numberOfChannels:channels,sampleRate:rate,
+    copyTo(dest,{planeIndex}){dest.fill(planeIndex?-value:value,0,n)}}
+}
+async function finish(clock,end){
+  const {blob,sync}=clock.finish(start+end*1000)
+  const data=await blob.arrayBuffer()
+  const view=new DataView(data)
+  assert.equal(view.getUint32(4,true),data.byteLength-8)
+  assert.equal(view.getUint32(24,true),rate)
+  assert.equal(view.getUint32(40,true),data.byteLength-44)
+  return {samples:new Int16Array(data,44),sync}
+}
+
+test('delayed microphone packet, 350 ms dropout and trailing silence keep their capture positions',async()=>{
+  const clock=new CaptureClock(start)
+  clock.add(packet(2400),start+900)
+  clock.add(packet(19680,.75),start+910)
+  const {samples,sync}=await finish(clock,.5)
+  assert.equal(samples.length,rate/2)
+  assert.equal(sync.missing,.35)
+  assert.equal(sync.offset,.05)
+  assert.equal(sync.tail,.08)
+  for(let i=0;i<samples.length;i++)assert.equal(samples[i],i<2400?0:i<2880?8192:i<19680?0:i<20160?24576:0)
+})
+test('duplicate packets do not shift the next channel impulse',async()=>{
+  const c=new CaptureClock(start)
+  for(const i of [0,0,480,960])c.add(packet(i,i===0?.5:.25,480,2),start+200)
+  const {samples,sync}=await finish(c,.03)
+  assert.equal(sync.overlap,.01)
+  assert.equal(samples.length,2880)
+  assert.deepEqual([...samples.slice(958,962)],[16384,-16384,8192,-8192])
+})
+test('relative timestamp epoch is normalized, absolute time is not inferred from delayed callbacks',async()=>{
+  const c=new CaptureClock(start)
+  for(let i=0;i<10;i++){
+    const frame=packet(480*i)
+    frame.timestamp-=start*1000
+    c.add(frame,start+i*28+1000)
+  }
+  const {samples,sync}=await finish(c,.1)
+  assert.equal(sync.clock,'relative timestamps')
+  assert.equal(samples[0],8192)
+  assert.equal(samples.at(-1),8192)
+})
+test('minute capture with 500 ppm drift retains final impulse within two milliseconds',async()=>{
+  const c=new CaptureClock(start)
+  const times=[]
+  for(let i=0;i<5997;i++){
+    const at=Math.round(i*480*1.0005)
+    if(i%500===0)times.push(at)
+    c.add(packet(at,i%500===0?.5:0),start+at/48+70)
+  }
+  const {samples}=await finish(c,60)
+  assert.equal(samples.length,rate*60)
+  let worst=0
+  for(const at of times){
+    const actual=samples.indexOf(16384,Math.max(0,at-240))
+    worst=Math.max(worst,Math.abs(at-actual))
+    assert.ok(Math.abs(at-actual)<=96)
+  }
+  console.log('60 s marker error',worst,'samples',worst/48,'ms')
+})
+test('reject oversized or malformed packet timestamps before allocating memory',()=>{
+  const c=new CaptureClock(start,10000)
+  c.add(packet(0),start)
+  assert.throws(()=>c.add(packet(100000000),start),/size/)
+  assert.throws(()=>c.add({...packet(0),timestamp:NaN}),/Invalid/)
+})

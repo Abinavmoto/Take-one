@@ -1,0 +1,53 @@
+namespace transcript
+
+// Hamming-windowed 31-tap sinc. Unity DC gain and a 7.08 kHz cutoff for
+// 48 kHz to 16 kHz decimation. Caller includes 15 samples on either side
+// of each block. Symmetric filtering introduces no shift in word timings.
+priv const TAP: [f32;16] = [
+    0.001648982, 0.000812276,-0.001451425,-0.004412588,
+   -0.004671001, 0.001541984, 0.012422301, 0.017691027,
+    0.005417103,-0.023906680,-0.048816382,-0.036111340,
+    0.034173401, 0.146600508, 0.251719476, 0.294684712
+]
+
+@export("transcript_convert")
+pub fn convert(input:[f32],mut output:[f32])->u32 {
+    if input.len()<30 || output.len()*3+30>input.len() { return 0 }
+    for j in 0..output.len() {
+        let i=j*3
+        let sum=input[i+15]*TAP[15]
+        for k in 0..15u64 { sum+=TAP[k]*(input[i+k]+input[i+30-k]) }
+        output[j]=std.num.max<f32>(-1.0,std.num.min<f32>(1.0,sum))
+    }
+    output.len().to_u32()
+}
+
+// Input triples are start, end (at 30 fps) and displayed character count.
+// Return a boundary marker per word. Prefer short pauses to long phrases.
+// A clipped final word is always emitted, even in the absence of a pause.
+@export("transcript_group")
+pub fn group(words:[u32],mut breaks:[u8],width:u32)->u32 {
+    if words.len()!=breaks.len()*3 || breaks.len()==0 || width<8 { return 0 }
+    let units=0u32
+    let first=0u32
+    let prev=0u32
+    let n=0u32
+    for i in 0..breaks.len() {
+        let at=words[i*3]
+        let end=words[i*3+1]
+        let chars=std.num.min<u32>(words[i*3+2],1024)
+        if at>108000 || end<at || end>108000 || chars==0 { return 0 }
+        if i>0 && (at>=prev+13 || end>first+105 || units+1+chars>width || n>=8 || (n>=4 && at>=prev+6)) {
+            breaks[i-1]=1
+            units=0
+            n=0
+        }
+        if n==0 { first=at } else { units+=1 }
+        units+=chars
+        n+=1
+        prev=end
+        breaks[i]=0
+    }
+    breaks[breaks.len()-1]=1
+    breaks.len().to_u32()
+}

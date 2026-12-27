@@ -1,5 +1,6 @@
+import {packetCapture} from './sync.js'
 // Invoke in the button's click handler. Never open a device before user consent.
-// Keep one MediaRecorder per source so a voice-over can be replaced without
+// Keep one stream per source so a voice-over can be replaced without
 // discarding camera footage or hearing the microphone twice.
 const VIDEO = ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/mp4;codecs=avc1.420028', 'video/mp4', 'video/webm']
 const AUDIO = ['audio/webm;codecs=opus', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm']
@@ -63,19 +64,50 @@ export async function startCapture({
     if (!stream || aborted) throw cancelled()
     return stream
   }
+  // WebRTC video metadata may report a hardware capture timestamp on the
+  // same performance timeline. Correct initial camera latency only when
+  // the browser supplies both clocks. Never infer delay from UI callbacks.
+  function observeVideo(kind,meta) {
+    const item=parts.find(p=>p.kind===kind)
+    if(!item||item.observed||!active)return
+    const {captureTime,mediaTime}=meta
+    if(!Number.isFinite(captureTime)||!Number.isFinite(mediaTime))return
+    const first=captureTime-mediaTime*1000
+    if(first>=item.start-10&&first<=performance.now()+5){
+      item.observed=true
+      item.start=Math.max(first,item.start)
+    }
+  }
+  function account(bytes){
+    total+=bytes
+    if(total>=MAX_BYTES)finish(new Error('512 MiB take limit reached. Start a new take to continue.'))
+  }
   function stop() {
     if (ending) return ending
     active = false
     const end = performance.now()
     for (const item of parts) {
       const rec = item.rec
-      if (rec.state !== 'inactive') rec.stop()
+      if (item.pcm) {
+        try{item.output=item.pcm.stop(end,aborted)}
+        catch(error){item.error=error}
+      } else if (rec.state !== 'inactive') rec.stop()
     }
     release()
     ending = Promise.all(parts.map(p => p.complete)).then(() => {
       if (aborted) return []
       const clips = []
-      for (const { kind, rec, data, start, error } of parts) {
+      for (const { kind, rec, data, start, error, pcm, output } of parts) {
+        if(pcm){
+          if(output){
+            clips.push({kind,...output,offset:0,duration:(end-startedAt)/1000})
+            const s=output.sync
+            const lost=s.missing+Math.max(0,s.tail)
+            if(lost>.08)warnings.push(kind+' had '+lost.toFixed(2)+' s of missing audio. Silence preserves timing. Review the take.')
+            else if(s.overlap>.08)warnings.push(kind+' had overlapping audio packets. Review the take.')
+          }else warnings.push(error?.message||'No audio packets recorded for '+kind+'.')
+          continue
+        }
         if (error || !data.length) {
           warnings.push(error?.message || 'No data recorded for ' + kind + '.')
           continue
@@ -135,6 +167,12 @@ export async function startCapture({
     }
     if (aborted) throw cancelled()
     for (const [kind, stream] of Object.entries(streams)) {
+      const audio=stream.getAudioTracks()[0]
+      const pcm=audio&&packetCapture(audio,account,error=>finish(explain(error,kind)))
+      if(pcm){
+        parts.push({kind,pcm,data:[],complete:Promise.resolve()})
+        continue
+      }
       const rec = recorderFor(stream, stream.getVideoTracks().length > 0)
       const part = { kind, rec, data: [] }
       part.complete = new Promise(resolve => {
@@ -144,8 +182,7 @@ export async function startCapture({
       rec.ondataavailable = ({ data }) => {
         if (aborted || !data?.size) return
         part.data.push(data)
-        total += data.size
-        if (total >= MAX_BYTES) finish(new Error('512 MiB take limit reached. Start a new take to continue.'))
+        account(data.size)
       }
       rec.onerror = event => {
         part.error = explain(event.error, kind)
@@ -156,12 +193,13 @@ export async function startCapture({
     startedAt = performance.now()
     for (const p of parts) {
       p.start = performance.now()
-      p.rec.start(1000)
+      if(p.pcm)p.pcm.start(startedAt)
+      else p.rec.start(1000)
     }
     active = true
-    return { stop, abort, streams, warnings, startedAt }
+    return { stop, abort, streams, warnings, startedAt, observeVideo }
   } catch (error) {
-    for (const p of parts) if (p.rec.state === 'inactive') p.cancelStart()
+    for (const p of parts) if (p.rec?.state === 'inactive') p.cancelStart()
     abort()
     throw error
   }

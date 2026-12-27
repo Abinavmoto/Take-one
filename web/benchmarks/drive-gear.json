@@ -1,0 +1,147 @@
+{
+  "date": "2026-12-27",
+  "browser": "Headless Chromium 158.0.8127.0",
+  "host": "Shared Linux x86-64, CPU-only",
+  "workload": "Drive gear, 60 seconds, 1920 × 1080, 30 fps, audio timing pulses every 5 seconds",
+  "units": "elapsed and stage times are milliseconds. fps is processing speed. Times overlap and host contention varied.",
+  "runs": {
+    "initial": {
+      "balanced": {
+        "type": "complete",
+        "blob": null,
+        "bytes": 94504990,
+        "frames": 1800,
+        "audio": "ALAC",
+        "encodeMs": 283369.70000002906,
+        "writeMs": 223525.4000000041,
+        "workerMs": 712804.5,
+        "drawMs": 514603.2000000309,
+        "seekMs": 389.5999999847263,
+        "width": 1920,
+        "height": 1080,
+        "elapsed": 714427.1000000015,
+        "backend": "CPU",
+        "fps": 2.519501289914669,
+        "reference_frames": [
+          0,
+          600,
+          900,
+          1799
+        ],
+        "rgb_psnr_db": [
+          44.104,
+          43.482,
+          40.902,
+          39.12
+        ],
+        "markers_found": 12,
+        "sync_error_samples": 0,
+        "audio_frames": 2880000,
+        "sha256": "ea20da7eaaf9ce24411ef436768c1d631d11a178535fd5091c88e7a8f134aa83"
+      },
+      "compact": {
+        "type": "complete",
+        "blob": null,
+        "bytes": 55770634,
+        "frames": 1800,
+        "audio": "ALAC",
+        "encodeMs": 6622.999999992549,
+        "writeMs": 261005.89999996312,
+        "workerMs": 532914.3000000007,
+        "drawMs": 414354.2000000663,
+        "seekMs": 280.3999999985099,
+        "width": 1920,
+        "height": 1080,
+        "elapsed": 533500.3999999985,
+        "backend": "CPU",
+        "fps": 3.373943112320075,
+        "reference_frames": [
+          0,
+          600,
+          900,
+          1799
+        ],
+        "rgb_psnr_db": [
+          40.942,
+          42.696,
+          42.452,
+          40.202
+        ],
+        "markers_found": 12,
+        "sync_error_samples": 0,
+        "audio_frames": 2880000,
+        "sha256": "ca5dcf11f7c375a53177db41015e125e9a708fbed01ba2bfbef04fcb99e21215"
+      }
+    },
+    "batched": {
+      "balanced": {
+        "type": "complete",
+        "blob": null,
+        "bytes": 94504990,
+        "frames": 1800,
+        "audio": "ALAC",
+        "encodeMs": 149982.79999987409,
+        "writeMs": 9578.800000008196,
+        "writes": 50,
+        "workerMs": 391157.09999999776,
+        "drawMs": 341123.3000000343,
+        "seekMs": 696.7999999895692,
+        "width": 1920,
+        "height": 1080,
+        "elapsed": 391462.59999999776,
+        "backend": "CPU",
+        "fps": 4.59814040983739,
+        "reference_frames": [
+          0,
+          600,
+          900,
+          1799
+        ],
+        "rgb_psnr_db": [
+          44.104,
+          43.482,
+          40.902,
+          39.12
+        ],
+        "markers_found": 12,
+        "sync_error_samples": 0,
+        "audio_frames": 2880000,
+        "sha256": "ea20da7eaaf9ce24411ef436768c1d631d11a178535fd5091c88e7a8f134aa83"
+      },
+      "compact": {
+        "type": "complete",
+        "blob": null,
+        "bytes": 55770634,
+        "frames": 1800,
+        "audio": "ALAC",
+        "encodeMs": 8253.799999959767,
+        "writeMs": 12163.300000011921,
+        "writes": 29,
+        "workerMs": 276549.299999997,
+        "drawMs": 250712.99999996275,
+        "seekMs": 260.29999996721745,
+        "width": 1920,
+        "height": 1080,
+        "elapsed": 278006.80000000075,
+        "backend": "CPU",
+        "fps": 6.4746617708631415,
+        "reference_frames": [
+          0,
+          600,
+          900,
+          1799
+        ],
+        "rgb_psnr_db": [
+          40.942,
+          42.696,
+          42.452,
+          40.202
+        ],
+        "markers_found": 12,
+        "sync_error_samples": 0,
+        "audio_frames": 2880000,
+        "sha256": "ca5dcf11f7c375a53177db41015e125e9a708fbed01ba2bfbef04fcb99e21215"
+      }
+    }
+  }
+}

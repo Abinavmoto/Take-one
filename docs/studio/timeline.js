@@ -1,3 +1,4 @@
+import {renderModel} from './model.js'
 import {icon} from './icons.js'
 import {active,clamp,fit,duration,frameText,FPS,track,end} from './edit.js'
 import {media} from './media.js'
@@ -33,7 +34,15 @@ function strip(el,c){
   const film=canvas(w,34),ctx=film.getContext('2d')
   if(c.kind==='audio')waveform(ctx,a.audio,c.off,c.len)
   else{
-    const im=thumb(a)
+    let im=thumb(a)
+    if(c.design){
+      if(!thumbCache.has(c.design)){
+        const tile=canvas(112,64)
+        renderModel(tile.getContext('2d'),112,64,0,c,true)
+        thumbCache.set(c.design,tile)
+      }
+      im=thumbCache.get(c.design)
+    }
     if(im)for(let x=0;x<w;x+=61)ctx.drawImage(im,x,0,60,34)
   }
   el.prepend(film)

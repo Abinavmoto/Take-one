@@ -14,12 +14,12 @@ export function inspect(api){
     ${c.kind==='text'?`<textarea data-prop="name" aria-label="Caption" maxlength="600">${esc(c.name)}</textarea>`:`<h3>${esc(c.name)}</h3>`}
     <label class="row">Length (s)<input id="length" type="number" min=".03" step=".01" value="${+(c.len/FPS).toFixed(2)}"></label></div>`
   if(c.kind==='text')html+=`<div class="group"><label>Highlight words<input type="text" data-prop="highlight" value="${esc(c.highlight)}"></label>${tint}${field('Type size','size',20,150)}</div>`
-  if(c.kind==='model')html+=`<div class="group"><h4>${a?'Mesh':'Mechanism'}</h4>
+  if(c.kind==='model')html+=`<div class="group"><h4>${c.design?'Assembly':a?'Mesh':'Mechanism'}</h4>${c.design?'<button id="designAction">Edit 3D design</button>':''}
     ${field('Orbit °','orbit',-180,180)}${field('Tilt °','tilt',-70,70)}${field('Zoom','zoom',.5,2,.01)}
     ${a?'':field('Explode','explode',0,1,.01)}
-    ${field('Turns / s','speed',-2,2,.01)}${field('Phase °','rotation',0,360)}
-    ${tint}
-    ${a?'':`<details><summary>Dimensions</summary>${field('Crank mm','radius',20,50)}${field('Rod mm','rod',100,170)}</details>`}</div>`
+    ${field(c.design?'Orbit / s':'Turns / s','speed',-2,2,.01)}${field('Phase °','rotation',0,360)}
+    ${c.design?'':tint}
+    ${a||c.design?'':`<details><summary>Dimensions</summary>${field('Crank mm','radius',20,50)}${field('Rod mm','rod',100,170)}</details>`}</div>`
   if(c.kind!=='audio'){
     html+=`<div class="group"><h4>Animation <span class="push" id="keyCount"></span></h4>
     <button id="key"></button>
@@ -33,10 +33,19 @@ export function inspect(api){
     if(c.kind!=='text')html+=`<div class="group"><h4>Color</h4>${field('Brightness','brightness',0,2,.01)}${field('Contrast','contrast',0,2,.01)}${field('Saturation','saturation',0,2,.01)}</div>`
   }
   if(a?.audio)html+=`<div class="group"><h4>Audio</h4>${field('Volume','volume',0,2,.01)}</div>`
+  if(c.sync){
+    const ms=s=>Math.round(s*1000)+' ms'
+    const gap=c.sync.missing+Math.max(0,c.sync.tail)
+    html+=`<div class="group"><h4>Capture sync</h4><div class="row">Sample rate<code>${c.sync.sampleRate} Hz</code></div>
+    <div class="row">Start offset<code>${ms(c.sync.offset)}</code></div>
+    <div class="row">Missing sound<code>${ms(gap)}</code></div>
+    <p class="tip">${esc(c.sync.clock)}${gap>.01?'. Missing samples were replaced with silence. Check this take before export.':''}</p></div>`
+  }
   const scroll=c.id===root.dataset.id?root.scrollTop:0
   root.dataset.id=c.id
   root.innerHTML=html
   root.scrollTop=scroll
+  if(c.design)root.querySelector('#designAction').onclick=()=>api.editDesign()
   root.querySelector('#length').onchange=e=>{
     const len=Math.round(e.target.valueAsNumber*FPS)
     if(!Number.isFinite(len)||!fit(api.lane,{...c,len})){

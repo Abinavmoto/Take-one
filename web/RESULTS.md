@@ -2,7 +2,33 @@
 
 Tested 27 December 2026 on shared Linux x86-64 with Chromium 158.0.8127.0, GPU acceleration disabled. The editor ran from localhost. All movie encoding, assembly and speech processing ran locally. FFprobe and FFmpeg were independent test tools for inspecting streams, decoding frames and comparing samples. They are absent from the studio runtime.
 
-## Two seconds from the same edit
+## A complete minute at 1080p
+
+[Try this benchmark in your browser](https://abinavmoto.github.io/Take-one/docs/studio/?benchmark=1) or choose **File → Run 1080p benchmark**. Use the one-second check to verify the setup, then select 60 seconds. The benchmark keeps the current edit intact. It uses a separate audio source and produces a local MP4 and a downloadable JSON timing report. The browser reports timing, renderer, encoding mode and bytes. The Python harness performs the independent decode and sample checks below.
+
+The [editable drive gear](design/README.md) has twelve five-second shots. It includes dimensional labels, highlighted captions, an assembly with arrays of fasteners, camera moves and an exploded view. A 4 ms timing pulse marks the first sample of each shot. This is a synthetic engineering animation benchmark. Camera decoding, narration, speech model loading and transcription are outside the measured interval.
+
+| Encoder | First run | Batched writes | Batched frames/s | MP4 size | RGB PSNR on four frames |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Blood compressed H.264 | 714.43 s | 391.46 s | 4.60 | 94.50 MB | 39.12–44.10 dB |
+| Compact browser H.264 | 533.50 s | 278.01 s | 6.47 | 55.77 MB | 40.20–42.70 dB |
+
+Wall time starts before worker setup and includes mixing, drawing, four reference snapshots, encoding, MP4 assembly and closing the browser file. It excludes downloading and checking the result. Timing includes overlapping stages, so adding reported stage times double-counts some work. Initial runs competed for CPU. Host load fluctuated between and during repeats. These numbers do not establish a repeatable speed ratio or predict a Mac’s performance.
+
+The updated worker collects small writes into a 2 MiB buffer. On Compact, the sink received 29 writes and spent 12.16 s writing, down from 261.01 s. Both encoders produced byte-identical files on repeat. See the [measured data and file checksums](benchmarks/drive-gear.json). Blood used 50 writes and spent 9.58 s in the file sink.
+
+- Both movies passed independent full-stream decoding at 1920 × 1080, 30 fps, exactly 1,800 video frames and 60.000 seconds. Each ALAC stream contained 2,880,000 stereo sample frames at 48 kHz. All 12 pulses started at the intended sample, including the last at 55 s. This checks the timeline, mixer and export. Physical capture latency needs a separate test.
+- Compare decoded frames 0, 600, 900 and 1,799 against their canvas RGB reference. Blood measured 44.104, 43.482, 40.902 and 39.120 dB. Compact measured 40.942, 42.696, 42.452 and 40.202 dB. Four samples cannot measure all motion artefacts. The compressed Blood file was larger than Compact here. In a [separate 12-frame test](codec/README.md) compressed Blood reduced the exact Blood stream by 69.9% with additional CPU cost.
+- The screen, inset, captions and stereo composition test also passed on the updated worker. All 30 decoded frames showed the expected layers. The audio changed channels at sample 24,000. Separate one-second checks passed with both Exact YUV and compressed Blood.
+- [Capture clock](audio/README.md) tests measured at most 1.92 ms displacement over a simulated minute at 500 ppm drift. Three stressed synthetic device runs kept endpoints aligned but reported 0.83–1.31 s of missing audio across takes lasting 2.23–2.64 s. Missing audio is flagged and padded with silence. Retake affected sections.
+- [WebGPU](audio/GRAPHICS.md) passed offscreen shader and readback checks on a software adapter. There was no physical GPU available. These minute runs used the CPU renderer.
+- [English transcription](transcription/README.md) recognized 22 words out of 22 in one 11-second reference recording. Local installation through review took 77.31 s on this loaded host, excluding file transfer. A cached offline retry completed without network requests and produced extra words at clipped boundaries.
+
+## Earlier slider–crank baseline
+
+The following measurements predate compressed Blood, timestamped capture and the batched file writer. Here “Blood” refers to the original Exact YUV mode.
+
+### Two seconds from the same edit
 
 First 60 frames of the supplied 12-second project, with 3D motion and a highlighted caption. Native delivery resolution, 30 fps, no sound. Times include worker setup, drawing, transfer, encoding and MP4 assembly up to the completed Blob. They exclude the subsequent browser download. The worker can encode one frame while the compositor draws another, so stage durations overlap.
 
@@ -17,7 +43,7 @@ File size and PSNR use run 1. Each run exported the four cases sequentially. Sha
 
 PSNR compares the first independently decoded RGB frame with its original canvas snapshot. It measures fidelity to the drawn frame. It says nothing about the physical accuracy of the mechanism or the artistic quality of the image. Each movie also passed a full decode and checks for frame count, codec, geometry, rate and duration. The Blood path retains the encoded 4:2:0 samples, with expected loss of chroma detail during RGB conversion.
 
-## Longer samples and other tests
+### Longer samples and other tests
 
 - A 90-frame Blood master took 14.23 seconds and produced 119.74 MB. A separate 30-frame animation with a test signal produced H.264 with 48 kHz ALAC in 6.21 seconds.
 
@@ -37,12 +63,17 @@ Use a Chromium desktop browser for testing. Oversized H.264 streams and ALAC in 
 Use Node 22.7 or newer and Python 3 with Playwright, Pillow and NumPy. Provide a Chromium executable and the independent command-line decoders. Use an empty temporary output directory. The tests host their own local servers.
 
 ```sh
-node --test web/tests/edit.mjs
+node --test web/tests/edit.mjs web/tests/solid.mjs tests/web/capture_clock.mjs web/transcription/check.mjs
 node web/codec/bench.mjs
 DUMP=1 node web/codec/check.mjs
 python3 web/codec/decode_check.py
 export CHROMIUM=/path/to/chromium
 out="$(mktemp -d)"
+python3 web/tests/design.py "$out"
+python3 web/tests/minute.py "$out" balanced
+python3 web/tests/minute.py "$out" compact
+python3 tests/web/sync_tracks.py
+python3 tests/web/webgpu.py
 python3 web/tests/workbench.py "$out"
 python3 web/tests/composite.py "$out"
 python3 web/tests/production.py "$out" wide/60/blood wide/60/compact vertical/60/blood vertical/60/compact
@@ -51,4 +82,4 @@ python3 tests/web/model_media.py
 MODEL_GL_TEST=1 python3 tests/web/model_test.py
 ```
 
-Rebuild the three Wasm modules with Blood 0.0.23 and a wasm32 toolchain using `web/codec/build.sh`, `web/mux/build.sh` and `web/audio/build.sh`. The [audio instructions](audio/README.md) cover separate model and device tests.
+Rebuild the five Wasm modules with Blood 0.0.23 and a wasm32 toolchain using `web/codec/build.sh`, `web/mux/build.sh`, `web/audio/build.sh`, `web/design/build.sh` and `web/transcription/build.sh`. The [audio instructions](audio/README.md) cover separate model and device tests.

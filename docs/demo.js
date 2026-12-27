@@ -33,6 +33,14 @@ for (const button of all('[data-copy]')) {
 }
 
 const views = {
+  design: {
+    params: 'design=1', alt: 'Drive gear with a six-part hierarchy and editable dimensions',
+    line: ['Build a ', 'drive gear', ' in millimetres. Change the teeth, separate the parts and add the assembly to your timeline.']
+  },
+  lesson: {
+    params: 'lesson=gear&frame=1125', alt: 'Drive gear on a timeline with 12 scenes, measurements and highlighted captions',
+    line: ['Explore a ', '60-second edit', '. If a project is saved, use File → Load 60 s gear example to replace it.']
+  },
   wide: {
     params: 'frame=101', alt: 'Slider-crank scene, five tracks and the 3D inspector',
     line: ['Record a take, trim pauses and animate a ', '3D mechanism', '. Export a 1080p MP4 locally with Blood WebAssembly.']

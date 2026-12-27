@@ -1,10 +1,12 @@
 <h1><img src="docs/assets/wordmark.svg" width="470" alt="Take One"></h1>
 
-Make an engineering video locally. Open [Take One Studio](https://abinavmoto.github.io/Take-one/docs/studio/) in a desktop browser. Record screen, camera and voice, edit a multitrack timeline and export a 1080p MP4. The H.264 encoder, MP4 writer and speech classifier run [Blood](https://blood-lang.org/) compiled to WebAssembly.
+Make an engineering video locally. Open [Take One Studio](https://abinavmoto.github.io/Take-one/docs/studio/) in a desktop browser. Record screen, camera and voice, edit a multitrack timeline and export a 1080p MP4. The geometry engine, speech filters, pause classifier, compressed H.264 encoder and MP4 writer run [Blood](https://blood-lang.org/) compiled to WebAssembly.
 
 [Mac renderer installer](https://github.com/Abinavmoto/Take-one/releases/download/v0.1.0-alpha.1/Take-One-0.1.0-alpha.1-macOS-arm64-unsigned.pkg) (unsigned alpha) · [Website](https://abinavmoto.github.io/Take-one/) · [Try the studio](https://abinavmoto.github.io/Take-one/docs/studio/) · [Build for Mac](#start-on-a-mac) · [Codex MCP](mcp/README.md) · [Portable renderer](portable/README.md) · [Recording setup](CAST-SETUP.md)
 
-[![Browser studio with the animated crank mechanism, timeline and 3D inspector](docs/assets/wide.webp)](docs/assets/wide.webp)
+[Design a 3D part](https://abinavmoto.github.io/Take-one/docs/studio/?design=1) · [Edit the 60-second gear example](https://abinavmoto.github.io/Take-one/docs/studio/?lesson=gear) · [Illustrated walkthrough](web/design/) · [Measured 1080p performance](web/RESULTS.md) · [Benchmark this device](https://abinavmoto.github.io/Take-one/docs/studio/?benchmark=1)
+
+[![Assembly tree, drive gear and editable dimensions in the 3D designer](docs/assets/design.webp)](docs/assets/design.webp)
 
 <a href="docs/assets/tall.webp"><img src="docs/assets/tall.webp" width="49%" alt="Vertical 9:16 cut with framing guides"></a>
 <a href="docs/assets/text.webp"><img src="docs/assets/text.webp" width="49%" alt="Editing the crank caption with the library hidden"></a>
@@ -85,11 +87,11 @@ Run [the editor](https://abinavmoto.github.io/Take-one/docs/studio/) on HTTPS or
 1. Start with the 12-second mechanism or choose **File → New project**. Only one project, including its media, is saved in this browser's local storage via IndexedDB. Replacing it or clearing site data loses edits. Keep original media and export finished movies.
 2. Select **Record** and allow the devices you need. The camera starts as an inset when sharing a display. Use **File → Record voice-over** for narration. Shared sound depends on browser support. Drag in video, audio, still images, SRT or a triangulable OBJ file.
 3. Press **Space** to play, use arrows to step and **S** to split. Drag edges to trim. Drag the middle to move a clip between compatible tracks. Click a track name to reorder or remove it. Upper tracks appear in front. Use the eye and speaker controls independently.
-4. Select narration, then **Auto edit**. Audition the detected pauses. Apply chosen cuts across synchronized layers and undo if needed. This feature detects speech. It does not transcribe speech, choose the best takes or understand the story.
-5. Select a caption to highlight a phrase. Adjust crank dimensions or load a mesh, set orbit and tilt, then keyframe motion. Switch to **9:16** and press **G** to inspect safe areas. The built-in mechanism turns upright. Reframe imported footage manually. Download captions from **File**.
-6. **Export** offers 360p, 720p and 1080p at 30 fps. **Blood** encodes H.264 with uncompressed changed blocks and lossless ALAC for any audio. Fully changing video can approach 95 MB per second. **Compact** uses the browser H.264 encoder, with AAC when supported and ALAC otherwise. Blood writes both MP4 containers. Check playback in the target player first.
+4. Select **Design 3D**. Choose a part, edit dimensions, drag to orbit and click **Add to timeline**. The new clip includes two camera keys. Select it and click **Edit 3D design** to make changes. See the [gear walkthrough](web/design/) or choose **File → Load 60 s gear example** to replace the current project.
+5. Select narration and choose **Transcribe**. Install the optional [English pack](web/transcription/) once from disk or by download. Check the wording and timing, choose **Add captions** and highlight phrases in the inspector. Download SRT from **File**. **Auto edit** detects pauses separately. Audition proposed cuts and apply them across synchronized layers. Avoid cuts through words.
+6. Switch to **9:16** and press **G** for safe areas. Adjust the framing and captions. **Export** offers 360p, 720p and 1080p at 30 fps. **Blood · Compressed H.264** is the default. **Blood · Exact YUV** preserves converted 4:2:0 samples but can approach 95 MB/s. Both use ALAC audio. **Compact** uses the browser H.264 encoder and AAC when available, otherwise ALAC. Blood writes all three MP4 containers. Check playback on the target device.
 
-The browser handles MediaRecorder, source decoding, audio mixing, the interface and display. JavaScript and WebGL 2 render 3D with a software fallback. The editor has no dependency on Resolve or Blender. It is an early editor, with basic grading, mesh import and a parametric mechanism. It has no general-purpose mesh sculpting, rigging, color management or automatic dialogue transcription.
+The browser handles recording, media decoding, audio mixing, storage and the interface. [WebGPU](web/audio/GRAPHICS.md), WebGL 2 and a CPU renderer support the 3D view. The optional Vosk recognizer runs locally in a worker. Models use editable dimensions, sketches and groups. The editor lacks general mesh sculpting, rigging and managed colour workflows. No Resolve or Blender installation is required.
 
 See the [implementation plan](web/PLAN.md), [production checks and limits](web/RESULTS.md), [H.264 format](web/codec/README.md) and [speech model and training data](web/audio/README.md). The Mac installer and native editor have separate feature sets. GitHub Pages serves the website and studio from the root of `main`.
 

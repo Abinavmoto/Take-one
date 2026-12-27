@@ -11,8 +11,9 @@ export async function createBloodAVC(bytes) {
   const e = (compiled.instance || compiled).exports;
   e.__wasm_call_ctors?.();
   let w, h, fps, input = 0, prev, out, config, count, frame, key;
-  let size, capacity, allocation, windowSizes, total, level, index, configLevel, id;
-  function init(width, height, rate) {
+  let size, reference, capacity, allocation, windowSizes, total, level, index, configLevel, id;
+  function init(width, height, rate, mode='exact') {
+    if (mode!=='exact' && mode!=='balanced') return 0;
     if (![width, height, rate].every(Number.isInteger) || width < 2 || height < 2 ||
         width % 2 || height % 2 || width > 1920 || height > 1920 ||
         width * height > 2073600 || rate < 1 || rate > 30) return 0;
@@ -20,13 +21,16 @@ export async function createBloodAVC(bytes) {
     if (blocks > 8192) return 0;
     if (input) { e.blood_free(input, allocation); input = 0; }
     size = width * height * 4;
-    capacity = blocks * 400 + 128;
-    allocation = size * 2 + capacity + 128;
+    // Balanced keeps the reconstructed 4:2:0 macroblocks after the original
+    // RGBA frame, so the reference matches the decoder at each step.
+    reference = size + (mode === 'balanced' ? blocks * 384 : 0);
+    capacity = blocks * 400 + 128 + (mode === 'balanced' ? 4096 : 0);
+    allocation = size + reference + capacity + 128;
     input = e.blood_alloc(allocation, 16) >>> 0;
     if (!input) return 0;
     w = width; h = height; fps = rate;
     prev = input + size;
-    out = prev + size;
+    out = prev + reference;
     config = out + capacity;
     index = frame = id = key = total = 0;
     windowSizes = new Uint32Array(fps);
@@ -38,7 +42,7 @@ export async function createBloodAVC(bytes) {
     if (!input) return 0;
     key = Number(!index || !!forceKey || frame >= fps * 4);
     if (key) { frame = 0; id ^= 1; }
-    const n = e.avc_encode(input, size, prev, size, out, capacity, w, h, frame, id);
+    const n = e.avc_encode(input, size, prev, reference, out, capacity, w, h, frame, id);
     if (n <= 0 || n > capacity) return 0;
     new Uint8Array(e.memory.buffer).copyWithin(prev, input, prev);
     // Select a conservative rate tier from the largest rolling second.

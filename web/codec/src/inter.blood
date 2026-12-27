@@ -1,0 +1,90 @@
+namespace takeavc
+
+// Top and left boundaries retain one TotalCoeff per neighboring 4x4 block.
+// Macroblocks contain 4 luma rows and 2 rows per chroma plane.
+priv const PX:[u64;24]=[0,1,0,1,2,3,2,3,0,1,0,1,2,3,2,3,4,5,4,5,6,7,6,7]
+priv const PY:[u64;24]=[0,0,1,1,0,0,1,1,2,2,3,3,2,2,3,3,4,4,5,5,6,6,7,7]
+
+@overflow(wrap)
+priv fn neighbours(mut west:[u8],mut top:[u8],col:u64,n:u8){
+    for k in 0..8u64 {
+        west[k]=n
+        top[col*8+k]=n
+    }
+}
+
+@overflow(wrap)
+priv fn write_inter(mut b:Bits,mut dst:[u8],q:[i32],cbp:u32,mut west:[u8],mut top:[u8],row:u64,col:u64) {
+    // mb_type=P_L0_16x16, both motion vector differences are zero.
+    put(mut b,mut dst,7,3)
+    ue(mut b,mut dst,CBP_CODE[cbp.to_u64()])
+    ue(mut b,mut dst,0)
+    for i in 0..24u64 {
+        if i==16 && cbp>=16 {
+            let dummy_a=residual(mut b,mut dst,q,384,4,0)
+            let dummy_b=residual(mut b,mut dst,q,388,4,0)
+        }
+        let x=PX[i];let y=PY[i]
+        let tx=col*8+x
+        let count=0u8
+        let coded=if i<16 {(cbp&(1u32<<(i/4).to_u32()))!=0} else {cbp>=32}
+        if coded {
+            let origin=if i<16 {0u64} else if i<20 {4u64} else {6u64}
+            let left=west[y].to_u64()
+            let above=top[tx].to_u64()
+            let nc=if col==0 && x==origin { above }
+                else if row==0 && y==origin { left }
+                else {(above+left+1)>>1}
+            count=residual(mut b,mut dst,q,i*16,if i<16 {16} else {15},nc)
+        }
+        west[y]=count
+        top[tx]=count
+    }
+}
+
+@overflow(wrap)
+priv fn encode_inter(mut b:Bits,mut dst:[u8],a:[u8],mut prev:[u8],w:u64,h:u64) {
+    let skip=0u32
+    let top=[0u8;960]
+    let west=[0u8;8]
+    let cur=[0u8;384]
+    let q=[0i32;392]
+    let refpos=a.len()
+    let stride=w*4
+    for row in 0..((h+15)/16) {
+        let lines=std.num.min<u64>(16,h-row*16)
+        for k in 0..8u64 { west[k]=0 }
+        for col in 0..((w+15)/16) {
+            let span=std.num.min<u64>(64,stride-col*64)
+            let pos=row*16*stride+col*64
+            let cbp=0u32
+            if !identical(a,prev,pos,stride,span,lines) {
+                pcm(mut cur,0,a,pos,stride,span,lines)
+                cbp=transform(cur,prev,refpos,mut q)
+            }
+            if cbp==0 {
+                skip+=1
+                neighbours(mut west,mut top,col,0)
+            } else {
+                ue(mut b,mut dst,skip)
+                skip=0
+                let mark=Bits {at:b.at,bits:b.bits,pending:b.pending,zeros:b.zeros}
+                write_inter(mut b,mut dst,q,cbp,mut west,mut top,row,col)
+                if b.at>=mark.at+384 {
+                    // Very dense residuals can cost more than PCM. Reset both
+                    // the bit writer and the coefficient contexts for that block.
+                    b.at=mark.at;b.bits=mark.bits;b.pending=mark.pending;b.zeros=mark.zeros
+                    ue(mut b,mut dst,30)
+                    pad(mut b,mut dst)
+                    for j in 0..384u64 { dst[b.at+j]=cur[j]; prev[refpos+j]=cur[j] }
+                    b.at+=384;b.zeros=0
+                    neighbours(mut west,mut top,col,16)
+                } else {
+                    reconstruct(mut prev,refpos,mut q,cbp)
+                }
+            }
+            refpos+=384
+        }
+    }
+    if skip>0 { ue(mut b,mut dst,skip) }
+}

@@ -1,0 +1,96 @@
+#renderer{font:11px OpenMono,monospace;color:#9caebd;background:#24282d;border:1px solid #30353c;border-radius:4px;padding:3px 7px}
+.gen .shape{background:linear-gradient(120deg,#4e2329,#231e25);color:#ff7b68;border:1px solid #693135}
+.shape svg{width:29px;height:29px}
+#designAction{border-color:#5f4346;width:100%;margin-top:9px;color:#ffa096}
+#transcribe{color:#d8d6ff}
+#journey{margin-top:16px;border-top:1px solid var(--line);padding-top:12px;color:#c2c3ca}
+#journey summary{font-size:12px}
+#journey ol{padding-left:1.5em;line-height:1.55;font-size:12px}
+#journey li+li{margin-top:6px}
+#journey button{border:1px solid #4b4246;color:#ff98a4;font-size:12px;width:100%}
+dialog.designer{width:min(1440px,96vw);height:min(870px,94dvh);max-height:94dvh;max-width:96vw;padding:0;overflow:hidden;border-radius:12px}
+dialog.designer[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.designer>h2{display:none}
+.designer .formHeader,.designer .viewTools,.designer .formBar,.partLine,.duo,.swatches,.coords{display:flex;align-items:center;gap:7px}
+.formHeader{padding:12px 16px;background:#19191c;border-bottom:1px solid #323238}
+.formHeader strong{font-size:16px;margin-right:12px;white-space:nowrap}
+.formHeader input{width:min(240px,24vw);margin-right:auto}
+.formHeader button:not(.primary),.duo button{border:1px solid #37373c;background:#24242a}
+.formHeader button:hover,.duo button:hover{filter:brightness(1.2)}
+.designer .designGrid{display:grid;grid-template-columns:clamp(187px,17vw,240px) minmax(0,1fr) clamp(245px,21vw,330px);min-height:0}
+.designer .parts,#dimensions{overflow:auto;padding:15px;background:#1b1b1e;min-width:0}
+.parts{border-right:1px solid var(--line)}
+.designer h4{margin:19px 0 9px}
+.designer h4:first-child{margin-top:0}
+.designer select,#partName{width:100%}
+#tree{margin:12px -6px 0}
+.partLine{gap:2px}
+.partLine button:first-child{flex:1;min-width:0;justify-content:flex-start;font-size:12px}
+.partLine button:first-child span{overflow:hidden;text-overflow:ellipsis}
+.partLine button[aria-pressed=true]{background:#48262c;color:#ffabb5}
+.partLine button:last-child{color:#afaeb6;padding:4px;min-width:22px}
+.partLine i{height:12px;width:12px;border:1px solid #fff3;border-radius:3px;flex-shrink:0}
+#partButtons{display:grid;gap:3px}
+#partButtons button{justify-content:flex-start;border:1px solid #303036;font-size:12px}
+#partButtons b{font-size:14px;font-weight:400;color:#ff7d8c}
+.dViewer{background:#111215;display:flex;flex-direction:column;min-width:0;min-height:0;user-select:none}
+.viewTools{padding:8px 12px;border-bottom:1px solid #2b2c31;font-size:12px}
+.viewTools button{background:#222328}
+#viewArea{flex:1;min-height:0;display:grid;place-items:center;container-type:size;background:#0f1012}
+#designPreview{display:block;width:min(100cqw,128.2cqh);height:auto;touch-action:none;cursor:grab}
+#designPreview:active{cursor:grabbing}
+#dInfo,.moveHelp{color:#959daa;text-align:center;font-size:11px;padding:6px 8px 14px}
+#dInfo{color:#d8dbe1;padding:12px 6px 4px;font-family:OpenMono,monospace}
+#dInfo.problem{color:#ff7180}
+#dimensions{border-left:1px solid var(--line);font-size:12px}
+.duo{margin-top:8px}
+.duo button{flex:1;font-size:12px}
+.numbers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.xyz{grid-template-columns:repeat(3,minmax(0,1fr))}
+.numbers label{color:#adaeb8;font-size:11px}
+.numbers input,.coords input{margin-top:3px;width:100%;color:#f0f0f5;font:12px OpenMono,monospace}
+.numbers input[type=number]{padding:6px 4px 6px 7px}
+.swatches{gap:5px;margin-bottom:8px}
+.swatches button,.swatches input{width:23px;min-width:18px;min-height:23px;padding:0;border-radius:5px;border:1px solid #ffffff38}
+#profile{margin-top:18px}
+#profile canvas{width:100%;height:auto;touch-action:none;border:1px solid #373d44;border-radius:5px;cursor:crosshair}
+#profile small{display:block;margin-top:5px}
+.designer .formBar{border-top:1px solid #36363d;color:#b7b8c2;font-size:12px;justify-content:space-between;padding:9px 18px;margin:0}
+.formBar label{white-space:nowrap;display:flex;gap:7px;align-items:center}
+#clipSeconds{width:68px}
+@media(max-width:1020px){
+ .designer .formHeader{gap:5px;padding:8px}
+ .designer .designGrid{grid-template-columns:175px minmax(0,1fr) 230px}
+ .designer .parts,#dimensions{padding:11px}
+ .designer .viewTools{gap:3px;padding:6px}
+ .designer .viewTools button{font-size:11px;padding:4px}
+ .formHeader strong,.moveHelp{display:none}
+}
+@media(max-width:760px){
+ #renderer,#transcribe svg{display:none}
+ #transcribe{font-size:11px}
+ #timeline nav{overflow:auto}
+ #timeline nav button{flex-shrink:0}
+ .designer .designGrid{grid-template-columns:39% 61%;grid-template-rows:40% 60%}
+ .designer .formHeader{flex-wrap:wrap;justify-content:space-between}
+ .formHeader input{width:100%;height:29px}
+ .designer .formHeader button{padding:5px;font-size:11px}
+ .designer .formBar{padding:5px 9px;justify-content:flex-end}
+ .formBar>span{display:none}
+ .designer .dViewer{grid-area:1/1/2/3}
+ .designer .parts,#dimensions{border-top:1px solid var(--line);padding:8px}
+ .designer .parts{padding-right:4px}
+ .duo button{padding:5px;font-size:11px}
+ #dInfo{font-size:9px;padding:5px}
+ .designer .viewTools{padding:3px 8px}
+ .partLine button:first-child{font-size:11px;padding:4px}
+ .designer select{font-size:11px;padding:5px}
+ #partButtons button{font-size:11px}
+}
+@media(max-width:540px){
+ #transcribe{font-size:0}
+ #transcribe svg{display:block}
+ #fit{display:none}
+ #timeline nav{gap:1px}
+}
+@media(max-width:360px){#zoom{display:none}}

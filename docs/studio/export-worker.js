@@ -1,7 +1,7 @@
 // No upload. All media is written in this worker, with a bounded frame queue.
 import {writer,table} from './mp4.js'
 import {createBloodAVC} from './blood-avc.js'
-let blood,hw,mp4,opts,config,sink,filePath,video=[],audio=[],parts=[],size=48
+let blood,hw,mp4,opts,config,sink,buffer,buffered=0,writes=0,video=[],audio=[],parts=[],size=48
 let failure,started,encodeMs=0,writeMs=0,pending=[],processed=0,pcmKind=0
 function check(){if(failure)throw failure}
 async function load(name){
@@ -9,9 +9,26 @@ async function load(name){
   if(!r.ok)throw Error('Cannot load '+name+'. Reload the studio.')
   return r.arrayBuffer()
 }
+// File-system writes cross a browser process boundary. Coalesce small
+// access units into a bounded 2 MiB slab and await each write before reuse.
+async function writeBlock(bytes){
+  const t=performance.now()
+  await sink.write(bytes)
+  writes++
+  writeMs+=performance.now()-t
+}
+async function flushFile(){
+  if(!buffered)return
+  await writeBlock(buffer.subarray(0,buffered))
+  buffered=0
+}
 async function send(data){
   size+=data.byteLength
-  if(sink)await sink.write(data)
+  if(sink){
+    if(buffered+data.byteLength>buffer.length)await flushFile()
+    if(data.byteLength>=buffer.length)await writeBlock(data)
+    else{buffer.set(data,buffered);buffered+=data.byteLength}
+  }
   else {
     if(size>512*1024**2)throw Error('Browser memory limit reached. Choose a disk destination, a shorter range or Compact.')
     parts.push(data)
@@ -24,23 +41,25 @@ function addVideo(bytes,isKey){
 async function drain(){
   const batch=pending;pending=[]
   if(!batch.length)return
-  const t=performance.now()
   for(const bytes of batch)await send(bytes)
-  writeMs+=performance.now()-t
 }
 async function start(o){
   opts=o
   const {width,height,fps,mode}=o
   started=performance.now()
   mp4=await writer(await load('blood-isom.wasm'))
-  if(mode==='blood'){
+  if(mode==='blood'||mode==='balanced'){
     blood=await createBloodAVC()
-    opts.pointer=blood.avc_init(width,height,fps); if(!opts.pointer)throw Error('Blood AVC cannot initialize this frame size.')
+    opts.pointer=blood.avc_init(width,height,fps,mode==='balanced'?'balanced':'exact'); if(!opts.pointer)throw Error('Blood AVC cannot initialize this frame size.')
   }else{
     if(!self.VideoEncoder)throw Error('Browser compression unavailable. Use Blood.')
     let prev=-1
     const options={codec:'avc1.42002a',width,height,framerate:fps,bitrate:width*height>1000000?18000000:9000000,latencyMode:'realtime',avc:{format:'avc'}}
     if(!(await VideoEncoder.isConfigSupported(options)).supported)throw Error('Browser H.264 unavailable. Use Blood.')
+    if(o.accelerated){
+      const accelerated={...options,hardwareAcceleration:'prefer-hardware'}
+      try{if((await VideoEncoder.isConfigSupported(accelerated)).supported)options.hardwareAcceleration='prefer-hardware'}catch{}
+    }
     hw=new VideoEncoder({error:e=>failure=e,output(chunk,meta){
       if(chunk.timestamp<=prev)failure=Error('Unexpected frame reorder. Use Blood.')
       prev=chunk.timestamp
@@ -50,7 +69,7 @@ async function start(o){
     hw.configure(options)
   }
   if(o.file) {
-    sink=await o.file.createWritable();await sink.write(new Uint8Array(48))
+    sink=await o.file.createWritable();buffer=new Uint8Array(2*1024*1024);buffered=48
   }
   postMessage({type:'ready'})
 }
@@ -119,10 +138,17 @@ async function finish(m){
   const head=mp4(samples,0),tail=mp4(samples,1)
   if(head.length!==48||new DataView(head.buffer).getBigUint64(40)!==BigInt(size-32))throw Error('MP4 byte counts differ.')
   const blob=sink?null:new Blob([head,...parts,tail],{type:'video/mp4'})
-  if(sink){await sink.write(tail);await sink.seek(0);await sink.write(head);await sink.close();sink=null}
+  if(sink){
+    await flushFile()
+    await writeBlock(tail)
+    await sink.seek(0)
+    await writeBlock(head)
+    await sink.close()
+    sink=null
+  }
   parts=[]
   postMessage({type:'complete',blob,bytes:size+tail.length,frames:video.length,audio:['none','ALAC','AAC'][pcmKind],
-    encodeMs,writeMs,workerMs:performance.now()-started})
+    encodeMs,writeMs,writes,workerMs:performance.now()-started})
 }
 async function cancel(){
   if(sink)await sink.abort().catch(()=>{})

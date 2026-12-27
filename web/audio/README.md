@@ -1,6 +1,6 @@
 # Capture and speech detection
 
-The studio uses the browser's MediaDevices API and MediaRecorder for local capture.
+The studio uses MediaDevices, MediaRecorder and timestamped audio packets for local capture.
 It creates individual display, camera, voice and optional shared-audio tracks.
 Select the inputs before recording. Use HTTPS or localhost. Display sound depends
 on the browser, operating system and surface selected. A browser may offer tab
@@ -9,11 +9,26 @@ sound only. Ending sharing stops the take. The app requests a finish after
 Input codecs depend on browser capabilities. With shared display video, the
 camera requests an ideal 960 × 540 for an inset. The solo camera and display
 request 1920 × 1080 at 30 fps. Hardware can negotiate another size or rate.
-Track offsets and durations use the local clock when recorders start and stop.
-Dropped frames and delayed audio input on a busy machine can affect sync.
-The studio warns if the decoded audio length differs from the recording
-clock by more than 350 ms. Check the take before editing. Browser or operating-system permission prompts
-may require dismissal even after cancelling the operation.
+Device prompts belong to the browser or operating system and may require dismissal after cancellation.
+
+## Capture and playback sync
+
+1. All tracks share one start and stop clock. If a preview frame includes a hardware capture timestamp and a media time on the expected clock, the editor corrects the initial video offset. Otherwise it uses the recorder start. Each clip rounds the common endpoint once to avoid a stray extra frame.
+2. On compatible browsers, a [track processor](https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrackProcessor) delivers microphone and system sound as individual AudioData packets. The editor places PCM16 samples by their absolute timestamps. Relative sources are normalized to the first packet. Delayed callbacks do not accumulate rounding error. A 2 ms tolerance absorbs minor clock jitter. A later packet that overlaps previous audio contributes only its new samples. A gap receives silence, with a notice for more than 80 ms of missing or overlapping sound. This preserves the position of later words and cannot reconstruct a lost word.
+3. PCM WAV data is stored locally. One minute of stereo at 48 kHz takes about 11.52 MB. Local storage and the take limit apply. Device support varies. Browsers that lack main-thread audio packet processing use MediaRecorder. That path warns when the decoded duration differs by more than 350 ms. It cannot repair timestamps inside a recording.
+4. When a project contains audible tracks the preview follows the audio device presentation position. Silent playback uses the monotonic clock. Export still schedules all tracks at 48 kHz with 1,600 samples per 30 fps frame.
+
+### Measured limits
+
+- Five deterministic sample tests cover late input, a 350 ms gap, duplicate stereo packets, relative timestamps, drift, and invalid input. In a synthetic 60-second run with 500 ppm source drift the largest sampled marker displacement was 92 samples, about 1.92 ms. This measures the timeline algorithm only.
+- A headless Chromium test captured a moving 320 × 180 canvas and synthetic stereo sound, including a 140 ms main-thread stall. The 2.283 s run ended within one audio sample of the video wall clock. Mixed PCM matched exactly after browser storage and reload. Under strong CPU contention the test also reported 1.13 seconds of absent sound. Two repeats lasted 2.643 s and 2.231 s and reported 1.31 s and 0.83 s of missing audio respectively. The generated source delivered 167 and 166 packets. Both checks aligned the endpoint to within one sample and preserved the stored waveform. The warning counts timestamp gaps and trailing silence, so it describes gaps on the corrected clock rather than a count of words lost. Correct endpoints alone do not prove lip sync or intact speech. Monitor the warnings and review recordings before relying on them. Sustained hardware capture on a physical Mac has not been validated.
+
+Run from the repository root.
+
+```sh
+node --test tests/web/capture_clock.mjs
+CHROMIUM=/path/to/chromium python tests/web/sync_tracks.py
+```
 
 ## What the automatic edit does
 

@@ -1,0 +1,4 @@
+Package {
+    name: "transcript", src: ".", entry: "transcript.convert",
+    deps: [], caps: [], ffi: Ffi { symbols: ["transcript_*"] }
+}

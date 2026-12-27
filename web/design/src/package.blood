@@ -1,0 +1,7 @@
+Package {
+    name: "form"
+    src: "."
+    entry: "form.build"
+    caps: []
+    ffi: Ffi { symbols: ["form_*"] }
+}

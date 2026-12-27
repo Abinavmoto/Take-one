@@ -1,7 +1,7 @@
 import {FPS,uid,active,source,clamp,evaluated,duration} from './edit.js'
-import {renderModel,parseOBJ} from './model.js'
+import {renderModel,parseOBJ,modelPixels,paintPixels} from './model.js'
 export const media=new Map()
-let audioCtx,playing=[]
+let audioCtx,playing=[],playbackClock
 export function audioContext(){return audioCtx??=new AudioContext({sampleRate:48000})}
 export function event(elem,name,timeout=12000){
   return new Promise((resolve,reject)=>{
@@ -110,14 +110,14 @@ export async function ingest(blob,name=blob.name,hint=0,id=uid(),kind){
   media.set(id,a)
   return a
 }
-export function sounds(p){
-  return p.tracks.flatMap(t=>t.muted?[]:t.clips.filter(c=>c.volume>0&&media.get(c.src)?.audio))
+export function sounds(p,inputs=media){
+  return p.tracks.flatMap(t=>t.muted?[]:t.clips.filter(c=>c.volume>0&&inputs.get(c.src)?.audio))
 }
-function schedule(p,ctx,from){
-  const nodes=[],clock=ctx.currentTime
-  for(const c of sounds(p)){
+function schedule(p,ctx,from,clock=ctx.currentTime,inputs=media){
+  const nodes=[]
+  for(const c of sounds(p,inputs)){
     const first=Math.max(from,c.start),off=source(c,first)/FPS,len=(c.start+c.len-first)/FPS
-    const src=ctx.createBufferSource();src.buffer=media.get(c.src).audio
+    const src=ctx.createBufferSource();src.buffer=inputs.get(c.src).audio
     if(len<=0||off>=src.buffer.duration)continue
     const gain=ctx.createGain();gain.gain.value=c.volume
     src.connect(gain).connect(ctx.destination)
@@ -128,18 +128,39 @@ function schedule(p,ctx,from){
 export function startSound(p,f){
   stopSound()
   if(!sounds(p).length)return
-  const ctx=audioContext();ctx.resume();playing=schedule(p,ctx,f)
+  const ctx=audioContext()
+  // Queue the first samples before the next render quantum. Video follows
+  // presentation time even when the tab is busy or the device is buffered.
+  const start=ctx.currentTime+.02
+  const clock=playbackClock={start,last:0}
+  ctx.resume().catch(()=>{if(clock===playbackClock)playbackClock=null})
+  playing=schedule(p,ctx,f,start)
+}
+export function playbackFrame(initial,origin){
+  const clock=playbackClock
+  if(!clock)return initial+Math.floor((performance.now()-origin)*FPS/1000)
+  let at=audioCtx.currentTime
+  const out=audioCtx.getOutputTimestamp?.()
+  if(out?.performanceTime>0&&out.contextTime<=at&&out.contextTime>=0){
+    // Output timestamp is the device's presentation position. Interpolate
+    // only up to the last submitted sample and never move backwards.
+    const elapsed=audioCtx.state==='running'?Math.max(0,performance.now()-out.performanceTime)/1000:0
+    at=Math.min(at,out.contextTime+elapsed)
+  }else at-=audioCtx.outputLatency||audioCtx.baseLatency||0
+  clock.last=Math.max(clock.last,at-clock.start)
+  return initial+Math.floor(clock.last*FPS)
 }
 export function stopSound(){
+  playbackClock=null
   for(const s of playing){s.stop();s.disconnect()}
   playing=[]
   for(const a of media.values())for(const r of a.readers||[])r.video.pause()
 }
-export async function mix(p){
-  if(!sounds(p).length)return null
+export async function mix(p,inputs=media){
+  if(!sounds(p,inputs).length)return null
   const n=duration(p)*1600
   const ctx=new OfflineAudioContext(2,n,48000)
-  schedule(p,ctx,0)
+  schedule(p,ctx,0,0,inputs)
   const buf=await ctx.startRendering()
   const pcm=new Int16Array(n*2)
   for(let ch=0;ch<2;ch++){
@@ -169,10 +190,18 @@ async function position(reader,frame,live,tail){
     await done
   }else if(v.seeking)await event(v,'seeked')
 }
-export async function prepare(p,f,live=false){
+const offscreenFrames=new WeakMap()
+export async function prepare(p,f,live=false,output=null){
   const jobs=[],used=new Map()
   for(const t of p.tracks)if(!t.hidden)for(const c of t.clips){
-    if(!active(c,f)||c.kind!=='video')continue
+    if(!active(c,f))continue
+    if(c.kind==='model'&&output&&!live){
+      const asset=sources(c),params=evaluated(c,f),{width,height}=output.canvas
+      jobs.push(modelPixels(width,height,source(c,f)/FPS,asset?.mesh?{...params,mesh:asset.mesh}:params).then(data=>{
+        if(data)offscreenFrames.set(c,{f,data,output})
+      }))
+    }
+    if(c.kind!=='video')continue
     const a=sources(c),frame=source(c,f)
     if(!a?.readers)throw Error('Missing video source for '+c.name+'.')
     if(!used.has(a))used.set(a,new Map())
@@ -243,7 +272,13 @@ export function draw(ctx,p,f){
       ctx.translate(w*(.5+c.x/100),h*(.5+c.y/100))
       ctx.scale(c.scale,c.scale);ctx.translate(-w/2,-h/2)
       if(c.brightness!==1||c.contrast!==1||c.saturation!==1)ctx.filter='brightness('+c.brightness+') contrast('+c.contrast+') saturate('+c.saturation+')'
-      if(c.kind==='model')renderModel(ctx,w,h,source(c,f)/FPS,asset?.mesh?{...c,mesh:asset.mesh}:c,true)
+      if(c.kind==='model'){
+        const prefetched=offscreenFrames.get(raw)
+        if(prefetched?.f===f&&prefetched.output===ctx){
+          offscreenFrames.delete(raw)
+          paintPixels(ctx,prefetched.data)
+        }else renderModel(ctx,w,h,source(c,f)/FPS,asset?.mesh?{...c,mesh:asset.mesh}:c,true)
+      }
       else{
         const img=asset?.image||clipVideo.get(raw)||asset?.video
         if(!img)throw Error('Missing media source for '+c.name+'.')

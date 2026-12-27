@@ -112,6 +112,7 @@ export function recordPanel(api, voiceOnly = false) {
         v.srcObject = stream
         if (kind==='camera' && inputs.screen) v.style.cssText='position:absolute;width:28%;right:4%;bottom:6%'
         el('preview').append(v)
+        v.requestVideoFrameCallback?.((_,meta)=>take.observeVideo?.(kind,meta))
         v.play().catch(()=>{})
       }
       let analyse = () => {}
@@ -160,7 +161,7 @@ export function recordPanel(api, voiceOnly = false) {
       const parts = await take.stop()
       errors.push(...take.warnings)
       const clips = []
-      for (const {kind,blob,offset,duration:hint} of parts) {
+      for (const {kind,blob,offset,duration:hint,sync} of parts) {
         try {
           // A few MediaRecorder implementations label an audio-only MP4
           // as video/mp4. The requested track type takes precedence.
@@ -170,11 +171,15 @@ export function recordPanel(api, voiceOnly = false) {
             errors.push(names[kind]+' length differs from the recording clock. Check sync or retry with fewer inputs.')
           }
           const start = f + Math.round(offset*FPS)
-          const len = Math.min(a.len,108000-start)
+          const endpoint=Math.round((offset+hint)*FPS)
+          // Round the shared stop once. Independent start/duration rounding
+          // can otherwise leave a stray frame at the end of a camera track.
+          const span=endpoint-Math.round(offset*FPS)
+          const len = Math.min(type==='video'||sync?Math.max(1,span):a.len,108000-start)
           if (len<1) throw Error('No space at the end of the timeline.')
           const inset = kind==='camera' && clips.some(x=>x.kind==='screen')
           const props = inset ? {scale:.28,x:32,y:30} : {}
-          const clip = make(a.kind,a.name,start,len,{src:a.id,max:a.len,...props})
+          const clip = make(a.kind,a.name,start,len,{src:a.id,max:Math.max(a.len,len),...props,...(sync?{sync}:{})})
           clips.push({kind,clip})
         } catch (error) {
           errors.push(names[kind]+' — '+error.message)

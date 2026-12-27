@@ -107,7 +107,7 @@ pub fn avc_config(mut dst:[u8], w:u32,h:u32,fps:u32,level:u32) -> u32 {
     b.at.to_u32()
 }
 
-priv fn header(mut b:Bits, mut dst:[u8],frame:u32, id:u32) {
+priv fn header(mut b:Bits, mut dst:[u8],frame:u32, id:u32,balanced:bool) {
     let key=frame==0
     dst[4]=if key {0x65} else {0x41}
     b.at=5
@@ -122,7 +122,7 @@ priv fn header(mut b:Bits, mut dst:[u8],frame:u32, id:u32) {
         // no active-count override, reordering or adaptive memory control
         put(mut b,mut dst,0,3)
     }
-    ue(mut b,mut dst,0) // slice_qp_delta
+    ue(mut b,mut dst,if balanced && !key {8} else {0}) // slice_qp_delta=-4 in predictive mode
     ue(mut b,mut dst,1) // disable filter, preserves skip comparisons
 }
 
@@ -214,7 +214,7 @@ priv fn pcm(mut dst:[u8],out:u64,a:[u8],at:u64,stride:u64,wide:u64,rows:u64) {
 }
 
 @export("avc_encode")
-pub fn avc_encode(a:[u8],prev:[u8],mut dst:[u8],width:u32,height:u32,frame:u32,id:u32)->u32 {
+pub fn avc_encode(a:[u8],mut prev:[u8],mut dst:[u8],width:u32,height:u32,frame:u32,id:u32)->u32 {
     if frame==0xffffffff { return avc_config(mut dst,width,height,0,0) }
     if !valid(width,height) || frame>255 { return 0 }
     let w=width.to_u64()
@@ -222,49 +222,60 @@ pub fn avc_encode(a:[u8],prev:[u8],mut dst:[u8],width:u32,height:u32,frame:u32,i
     let stride=w*4
     let cols=(w+15)/16
     let rows=(h+15)/16
-    if a.len()!=stride*h || prev.len()!=a.len() || dst.len()<cols*rows*400+128 { return 0 }
+    let balanced=prev.len()==a.len()+cols*rows*384
+    // An extra 4096 bytes is reserved to attempt coding one dense residual
+    // before the per-block PCM fallback. This space is never returned.
+    if a.len()!=stride*h || (!balanced && prev.len()!=a.len()) || dst.len()<cols*rows*400+128 { return 0 }
+    if balanced && dst.len()<cols*rows*400+4224 { return 0 }
     let b=Bits {}
-    header(mut b,mut dst,frame,id)
-    let key=frame==0
-    let skip=0u32
-    let north=[0u8;120]
-    for row in 0..rows {
-        let lines=std.num.min<u64>(16,h-row*16)
-        let left=0u8
-        for col in 0..cols {
-            let span=std.num.min<u64>(64,stride-col*64)
-            let pos=row*16*stride+col*64
-            if !key {
-                if identical(a,prev,pos,stride,span,lines) {
-                    skip+=1; left=0; north[col]=0
-                    continue
+    header(mut b,mut dst,frame,id,balanced)
+    if balanced && frame>0 {
+        encode_inter(mut b,mut dst,a,mut prev,w,h)
+    } else {
+        let key=frame==0
+        let skip=0u32
+        let north=[0u8;120]
+        for row in 0..rows {
+            let lines=std.num.min<u64>(16,h-row*16)
+            let left=0u8
+            for col in 0..cols {
+                let span=std.num.min<u64>(64,stride-col*64)
+                let pos=row*16*stride+col*64
+                if balanced {
+                    pcm(mut prev,a.len()+(row*cols+col)*384,a,pos,stride,span,lines)
                 }
-                ue(mut b,mut dst,skip)
-                skip=0
-            }
-            // P slices number their I macroblock types after five P types.
-            let delta=if key {0u32} else {5u32}
-            let above=north[col]
-            let up=row>0 && vertical(a,pos,stride,span,lines)
-            if up || (col>0 && horizontal(a,pos,stride,span,lines)) {
-                ue(mut b,mut dst,delta+(if up {1} else {2}))
-                ue(mut b,mut dst,if up {2} else {1})
-                ue(mut b,mut dst,0)
-                // total_coeff=0: nC is either 0, 8 or 16. A PCM neighbour
-                // counts as 16, a fully predicted or skipped neighbour as 0.
-                if left+above==0 { put(mut b,mut dst,1,1) }
-                else { put(mut b,mut dst,3,6) }
-                left=0; north[col]=0
-            } else {
-                ue(mut b,mut dst,delta+25)
-                pad(mut b,mut dst)
-                pcm(mut dst,b.at,a,pos,stride,span,lines)
-                b.at+=384; b.zeros=0
-                left=1; north[col]=1
+                if !key {
+                    if identical(a,prev,pos,stride,span,lines) {
+                        skip+=1; left=0; north[col]=0
+                        continue
+                    }
+                    ue(mut b,mut dst,skip)
+                    skip=0
+                }
+                // P slices number their I macroblock types after five P types.
+                let delta=if key {0u32} else {5u32}
+                let above=north[col]
+                let up=row>0 && vertical(a,pos,stride,span,lines)
+                if up || (col>0 && horizontal(a,pos,stride,span,lines)) {
+                    ue(mut b,mut dst,delta+(if up {1} else {2}))
+                    ue(mut b,mut dst,if up {2} else {1})
+                    ue(mut b,mut dst,0)
+                    // total_coeff=0: nC is either 0, 8 or 16. A PCM neighbour
+                    // counts as 16, a fully predicted or skipped neighbour as 0.
+                    if left+above==0 { put(mut b,mut dst,1,1) }
+                    else { put(mut b,mut dst,3,6) }
+                    left=0; north[col]=0
+                } else {
+                    ue(mut b,mut dst,delta+25)
+                    pad(mut b,mut dst)
+                    pcm(mut dst,b.at,a,pos,stride,span,lines)
+                    b.at+=384; b.zeros=0
+                    left=1; north[col]=1
+                }
             }
         }
+        if skip>0 { ue(mut b,mut dst,skip) }
     }
-    if skip>0 { ue(mut b,mut dst,skip) }
     stop(mut b,mut dst)
     let n=(b.at-4).to_u32()
     dst[0]=(n>>24).to_u8()

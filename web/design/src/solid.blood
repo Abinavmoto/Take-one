@@ -1,0 +1,60 @@
+namespace form
+
+// The output is a row-major grid with a closed seam at column zero.
+// The caller owns memory and triangulates neighboring quads. All lengths
+// are in millimetres and rotations in radians.
+@export("form_build")
+pub fn build(p:[f32], lines:[f32], mut dst:[f32], mode:u32, cols:u32, rows:u32, copies:u32) -> u32 {
+    if p.len()<12 || mode>2 || cols<3 || cols>1024 || rows<2 || rows>4096 || copies<1 || copies>48 { return 0 }
+    let n=cols.to_u64()
+    let m=rows.to_u64()
+    let total=n*m*copies.to_u64()
+    if total>100000 || dst.len()<total*3 { return 0 }
+    if (mode==0 && lines.len()!=m*3) || (mode==1 && m<4) || (mode==2 && (m!=4 || lines.len()!=2*n)) { return 0 }
+    let tau=6.283185307179586f32
+    let ca=std.f32.cos(p[6]); let sa=std.f32.sin(p[6])
+    let cb=std.f32.cos(p[7]); let sb=std.f32.sin(p[7])
+    let cc=std.f32.cos(p[8]); let sc=std.f32.sin(p[8])
+    for copy in 0..copies.to_u64() {
+        let az=tau*copy.to_f32()/copies.to_f32()
+        let cd=std.f32.cos(az); let sd=std.f32.sin(az)
+        for j in 0..m {
+            let u=if mode==1 { (std.num.max<u64>(1,std.num.min<u64>(j,m-2))-1).to_f32()/(m-3).to_f32() } else {0.0f32}
+            let a=tau*p[1]*u
+            let c=std.f32.cos(a);let s=std.f32.sin(a)
+            for i in 0..n {
+                let b=tau*i.to_f32()/n.to_f32()
+                let x=0.0f32;let y=0.0f32;let z=0.0f32
+                if mode==0 {
+                    // A profile point stores radius, height and how strongly
+                    // the alternating tooth pattern should affect this ring.
+                    let tooth=if i%4==1 || i%4==2 {p[4]} else {0.0f32}
+                    let r=lines[3*j]+lines[3*j+2]*tooth
+                    x=r*std.f32.cos(b); y=r*std.f32.sin(b); z=lines[3*j+1]
+                } else if mode==1 {
+                    // Sweep a round section on the normal plane of a helix.
+                    let r=if j==0 || j==m-1 {0.0f32} else {p[3]}
+                    let slope=p[0]/(tau*p[1]*p[2])
+                    let t=r*std.f32.sin(b)/std.f32.sqrt(1.0+slope*slope)
+                    let offset=p[2]+r*std.f32.cos(b)
+                    x=offset*c-t*s*slope; y=offset*s+t*c*slope
+                    z=(u-0.5)*p[0]-t
+                } else {
+                    // Centroid fans close the two caps of a convex extrusion.
+                    x=if j==0 || j==3 {p[2]} else {lines[i*2]}
+                    y=if j==0 || j==3 {p[3]} else {lines[i*2+1]}
+                    z=if j<2 {-0.5*p[0]} else {0.5*p[0]}
+                }
+                let v=y*ca-z*sa;let w=y*sa+z*ca
+                let h=x*cb+w*sb
+                let px=h*cc-v*sc+p[9]+p[5]
+                let py=h*sc+v*cc+p[10]
+                let index=((copy*m+j)*n+i)*3
+                dst[index]=px*cd-py*sd
+                dst[index+1]=px*sd+py*cd
+                dst[index+2]=w*cb-x*sb+p[11]
+            }
+        }
+    }
+    total.to_u32()
+}
