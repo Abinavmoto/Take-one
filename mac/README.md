@@ -21,7 +21,7 @@ Cues must stay within the movie and cannot overlap. Use up to 256 cues, 32 KiB o
 
 ### Build a package on your Mac
 
-Download a source archive and extract it. The build Mac needs Xcode Command Line Tools 16.3 or newer with C23 support, Python 3 and network access for two checksum-pinned Blood downloads. Use **Build Mac Installer.command** at the repository root or run `bash mac/package.sh`. Standard macOS tools sign the app and assemble the installer. The compiler and test scripts stay on the build Mac.
+Download a source archive and extract it. The build Mac needs Xcode Command Line Tools 16.3 or newer with C23 support, Python 3 and either the two pinned Blood archives or network access to fetch them. The offline kit includes the archives inside `mac/offline/`. Both paths verify the same SHA-256 digests before extraction. Use **Build Mac Installer.command** at the repository root or run `bash mac/package.sh`. Standard macOS tools sign the app and assemble the installer. The compiler and test scripts stay on the build Mac.
 
 The package and its SHA-256 checksum appear in `studio/target/`. The build checks the app before packaging and again after unpacking the installer. Open the package to install **Take One Blood.app** under Applications. A local preview package ends in `-unsigned.pkg`. The app has an ad hoc signature only. macOS may block a downloaded preview. Use a local source build or wait for a notarized package. Keep system protections enabled.
 

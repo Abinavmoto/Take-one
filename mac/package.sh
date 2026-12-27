@@ -34,7 +34,12 @@ fi
 echo '1/5   Fetching the pinned Blood compiler and sources'
 bash mac/bootstrap.sh
 rev=f3fc22cb0beab5bef698feaf274a7d472deb61af
-curl -qfsSL --retry 3 --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$BLOOD_SOURCE_ARCHIVE" "https://github.com/anomalyco/blood/archive/$rev.tar.gz"
+if [[ -d "$repo/mac/offline" ]]; then
+    export BLOOD_SOURCE_ARCHIVE="$repo/mac/offline/blood-$rev.tar.gz"
+    [[ -s "$BLOOD_SOURCE_ARCHIVE" ]] || { echo "Missing offline Blood sources." >&2; exit 1; }
+else
+    curl -qfsSL --retry 3 --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$BLOOD_SOURCE_ARCHIVE" "https://github.com/anomalyco/blood/archive/$rev.tar.gz"
+fi
 echo '2/5   Building and testing the Blood movie renderer'
 # In a fresh target portable/build.sh verifies the archive's SHA-256 before extraction.
 bash portable/build.sh --test
@@ -56,6 +61,7 @@ BLOOD
 cp mac/Info.plist "$app/Contents/"
 cp mac/demo.txt "$res/"
 cp "$work/ui/LICENSE" "$res/Blood-LICENSE.txt"
+cp "$TAKE_ONE_TARGET/mac-compiler/THIRD-PARTY-NOTICES.md" "$TAKE_ONE_TARGET/mac-compiler/UNICODE-LICENSE.txt" "$res/"
 cp studio/LICENSE "$res/Bloodline-LICENSE.txt"
 cp studio/licenses/bloodshot.txt "$res/Bloodshot-LICENSE.txt"
 echo '4/5   Signing the app and verifying both movie formats'

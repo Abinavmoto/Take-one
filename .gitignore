@@ -42,3 +42,7 @@ engines/
 examples/*/media/
 examples/*/cache/
 examples/*/exports/
+# Optional Mac builder caches and distribution files
+/mac/offline/
+*.pkg
+*.pkg.sha256

@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   package:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -24,7 +24,7 @@ jobs:
           app="/Applications/Take One Blood.app"
           bash mac/verify.sh "$app"
           export TAKE_ONE_TARGET="$app/Contents/MacOS"
-          python3 portable/test_export.py
+          TAKE_ONE_MINUTE=1 python3 portable/test_export.py
           cd "$RUNNER_TEMP"
           "$TAKE_ONE_TARGET/TakeOne" --smoke-window
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -35,3 +35,32 @@ jobs:
             studio/target/*.pkg.sha256
           if-no-files-found: error
           compression-level: 0
+  prerelease:
+    if: github.event_name == 'push' && github.repository == 'Abinavmoto/Take-one' && github.ref == 'refs/heads/mac-blood-alpha' && contains(github.event.head_commit.message, '[mac-prerelease]')
+    needs: package
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: Take-One-Blood-macOS-arm64
+      - name: Publish only the installed and tested Mac preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name=Take-One-0.1.0-alpha.1-macOS-arm64-unsigned.pkg
+          sha256sum -c "$name.sha256"
+          cat > notes.md <<'NOTES'
+          Apple Silicon • macOS 15+ • unsigned developer preview
+
+          Render a slider-crank animation or a machine photo with a zoom, 48 kHz PCM WAV narration and timed keyword captions. Export wide and vertical MOVs together at 24 fps.
+
+          This first Blood renderer is limited to 640 × 360 or 360 × 640, 60 seconds and 256 MiB per movie. Live recording, camera video import, MP4, automatic transcription and the multitrack studio are excluded.
+
+          The app is ad hoc signed. The installer has no Developer ID signature or Apple notarization. macOS may block a downloaded copy. Keep system protections enabled. You can build from source on a Mac using the included Build Mac Installer.command.
+          NOTES
+          gh release create v0.1.0-alpha.1 "$name" "$name.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Take One Blood for Mac · 0.1.0 alpha 1' --notes-file notes.md

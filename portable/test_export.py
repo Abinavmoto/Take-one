@@ -30,8 +30,8 @@ class TestMovie(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.work = pathlib.Path(d.name)
 
-    def run_export(self, *args, ok=True):
-        proc = subprocess.run([EXE, *args], cwd=self.work, env={'PATH':'/nonexistent'}, capture_output=True, timeout=90)
+    def run_export(self, *args, ok=True, timeout=90):
+        proc = subprocess.run([EXE, *args], cwd=self.work, env={'PATH':'/nonexistent'}, capture_output=True, timeout=timeout)
         self.assertEqual(proc.returncode == 0, ok, proc.stderr)
 
     def frames(self, file, count, vertical=False):
@@ -120,6 +120,30 @@ class TestMovie(unittest.TestCase):
             (self.work/'cues.txt').write_text(text,encoding='utf8')
             self.run_export('bad.mov','--seconds','1','--captions','cues.txt',ok=False)
             self.assertFalse((self.work/'bad.mov').exists())
+
+    @unittest.skipUnless(os.getenv("TAKE_ONE_MINUTE") == "1", "set TAKE_ONE_MINUTE=1 for the full minute")
+    def test_full_minute_with_audio_boundaries(self):
+        # Exact nonzero samples at either end detect dropped or shifted audio.
+        frames = 60 * 48000
+        samples = struct.pack('<h',2048) + bytes(2*frames-4) + struct.pack('<h',-2048)
+        with wave.open(str(self.work/'clock.wav'), 'wb') as wav:
+            wav.setnchannels(1)
+            wav.setframerate(48000)
+            wav.setsampwidth(2)
+            wav.writeframes(samples)
+        (self.work/'timing.txt').write_text('0 1500 The *crank* turns\n58000 60000 *One* complete revolution\n')
+        self.run_export('minute.mov','--seconds','60','--both','--captions','timing.txt',
+                        '--voice','clock.wav',timeout=300)
+        expected = struct.pack('<hh',2048,2048) + bytes(4*frames-8) + struct.pack('<hh',-2048,-2048)
+        for vertical in (False, True):
+            path = 'minute-vertical.mov' if vertical else 'minute.mov'
+            pictures, tracks, movie = self.frames(path, 1440, vertical)
+            self.assertEqual(len(tracks),2)
+            table = sub(tracks[1],b'mdia',b'minf',b'stbl')
+            self.assertEqual(struct.unpack_from('>II',sub(table,b'stts'),8), (frames,1))
+            offset = struct.unpack_from('>I',sub(table,b'stco'),8)[0]
+            self.assertEqual(movie[offset:offset+len(expected)], expected)
+            del pictures, tracks, movie
 
     def test_refuse_invalid_or_existing(self):
         for opts in [('--seconds','0'),('--seconds','61'),('--voice','missing.wav'),('--title','a'*31),('--image','none')]:
