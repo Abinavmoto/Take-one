@@ -1,0 +1,78 @@
+namespace bloodline
+
+/// Two impulses, at 10 and 50 ms in 128 ms of decoded stereo PCM.
+priv fn pulses() -> Library {
+    let pcm = Vec.filled<f32>(12288, 0.0)
+    for i in [480u64, 2400u64] {
+        pcm[2 * i] = 1.0
+        pcm[2 * i + 1] = -0.45
+    }
+    Library { files: [File { src: "media/voice.m4a", samples: move pcm }] }
+}
+
+priv fn listen(p: Project, l: Library, blocks: u64) -> Vec<f32> {
+    let m = Mixer {}
+    m.seek(p, l, 0)
+    let block = Vec.filled<f32>(2 * BLOCK, 0.0)
+    let pcm: Vec<f32> = []
+    for _ in 0..blocks {
+        m.block(p, l, mut block)
+        for x in block { pcm.push(x) }
+    }
+    pcm
+}
+
+test "positive mic offset preserves sample placement and the voice limiter ceiling" {
+    let p = Project {}
+    let _ = place_voice(mut p, "media/voice.m4a", 0.02, 0.128, 0.03)?
+    let pcm = listen(p, pulses(), 20)
+    // 20 ms playhead + 30 ms track offset + 10 ms first impulse at 48 kHz.
+    for i in 0..2880u64 { assert pcm[i * 2].abs() < 0.00001 && pcm[i * 2 + 1].abs() < 0.00001 }
+    assert pcm[2880 * 2] > 0.25
+    assert pcm[2880 * 2 + 1] < -0.1
+    assert pcm[4800 * 2] > 0.25
+    for s in pcm { assert std.f32.is_finite(s) && s.abs() <= 0.89126 }
+}
+
+test "negative mic offset drops early samples and preserves the remaining pulse" {
+    let p = Project {}
+    let _ = place_voice(mut p, "media/voice.m4a", 0.02, 0.128, -0.04)?
+    let pcm = listen(p, pulses(), 14)
+    // The first pulse has been trimmed away. The second now lands at 30 ms.
+    for i in 0..1440u64 { assert pcm[i * 2].abs() < 0.00001 && pcm[i * 2 + 1].abs() < 0.00001 }
+    assert pcm[1440 * 2] > 0.25
+    assert pcm[1440 * 2 + 1] < -0.1
+    for i in 6200u64..7000u64 { assert pcm[i * 2] == 0.0 && pcm[i * 2 + 1] == 0.0 }
+}
+
+test "muting either the narration lane or clip silences the take" {
+    let p = Project {}
+    let _ = place_voice(mut p, "media/voice.m4a", 0.0, 0.128, 0.0)?
+    p.tracks[0].muted = true
+    for s in listen(p, pulses(), 13) { assert s == 0.0 }
+    p.tracks[0].muted = false
+    p.clips[0].muted = true
+    for s in listen(p, pulses(), 13) { assert s == 0.0 }
+}
+
+test "a ducking ambient lane responds to voice and stays unchanged under a muted clip" {
+    let p = Project {}
+    p.tracks.push(Track { id: "Ambient", effects: [filled(Effect { kind: "duck" })] })
+    p.clips.push(Clip { id: "bed", src: "media/bed.wav", track: "Ambient", length: 0.25 })
+    let _ = place_voice(mut p, "media/voice.m4a", 0.04, 0.16, 0.0)?
+    let mic = Vec.filled<f32>(15360, 0.0)
+    let bed = Vec.filled<f32>(24000, 0.0)
+    // Left holds test pulses. Right is an isolated constant reference channel.
+    for i in 0..7680u64 { if i % 240 == 0 { mic[2 * i] = 0.3 } }
+    for i in 0..12000u64 { bed[2 * i + 1] = 0.2 }
+    let l = Library { files: [
+        File { src: "media/bed.wav", samples: move bed },
+        File { src: "media/voice.m4a", samples: move mic }
+    ] }
+    let spoken = listen(p, l, 20)
+    p.clips[1].muted = true
+    let muted = listen(p, l, 20)
+    assert spoken[960 * 2 + 1] > 0.19
+    assert muted[7200 * 2 + 1] > 0.19
+    assert spoken[7200 * 2 + 1] < 0.065 && spoken[7200 * 2 + 1] > 0.045
+}

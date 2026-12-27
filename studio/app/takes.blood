@@ -1,0 +1,89 @@
+/// Capture stays in Bloodcast. Each completed take becomes a fresh media
+/// asset in the current project. Keep the .cast folder for later changes.
+namespace bloodline
+
+pub fn Tab.cast_app(t: Tab) -> str needs { Mac } {
+    let local = "${t.home.root}/../engines/Bloodcast.app"
+    if Mac.stamp("$local/Contents/MacOS/Bloodcast") != 0i64 { return local }
+    if Mac.stamp("/Applications/Bloodcast.app/Contents/MacOS/Bloodcast") != 0i64 { return "/Applications/Bloodcast.app" }
+    ""
+}
+
+pub fn Tab.launch_cast(mut t: Tab) needs { Mac } {
+    let app = t.cast_app()
+    if app.len() == 0 { t.u.tell("Bloodcast is missing. Run Setup.command.", true); return }
+    t.u.playing = false
+    Mac.reveal(app, 0u32)
+    t.u.tell("Save the recording in Bloodcast, then use Add take.", false)
+}
+
+pub fn Tab.import_take(mut t: Tab) needs { Mac, std.sys.Fs, std.sys.Clock } {
+    if t.u.incoming_take.len() > 0 || t.u.exporting.is_some() {
+        t.u.tell("Wait for the current import or export to finish.", true)
+        return
+    }
+    let app = t.cast_app()
+    if app.len() == 0 { t.u.tell("Bloodcast is missing. Run Setup.command.", true); return }
+    t.u.playing = false
+    let buf: Vec<u8> = Vec.filled<u8>(8192, 0u8)
+    let n = Mac.pick(mut buf, 2u32)
+    if n == 0 { return }
+    let source = std.text.from_utf8_slice(buf[0..n]) ?? ""
+    if source.len() == 0 || source.contains("\n") || t.u.dir.contains("\n") || app.contains("\n") ||
+       Mac.stamp("$source/cast.json") == 0i64 || Mac.stamp("$source/screen.mp4") == 0i64 {
+        t.u.tell("Choose a Bloodcast folder with cast.json and screen.mp4.", true)
+        return
+    }
+    let dest = "media/take-${std.sys.Clock.now()}.mp4"
+    let out = "${t.u.dir}/$dest"
+    if Mac.stamp(out) != 0i64 { t.u.tell("Media name in use. Try again.", true); return }
+    std.sys.Fs.make_dir_all("${t.u.dir}/media") catch { _ => { t.u.tell("Cannot create media folder.", true); return } }
+    let args = "$app/Contents/MacOS/Bloodcast\nexport\n$source\n$out\n1080\nh264\nevery\n30fps"
+    if Mac.job_start(0u32, t.u.dir, args) != 1i32 { t.u.tell("Bloodcast could not start the export.", true); return }
+    t.u.incoming_take = dest
+    t.u.tell("Rendering the take with its zooms and cuts…", false)
+}
+
+pub fn Tab.finish_take(mut t: Tab, mut ask: [u8]) -> bool needs { Mac, std.sys.Fs } {
+    let r = Mac.job_poll(0u32, mut ask)
+    if r == -1i64 { return false }
+    let dest = t.u.incoming_take.clone()
+    t.u.incoming_take = ""
+    let path = "${t.u.dir}/$dest"
+    if r < 0i64 || r >> 32 != 0i64 || Mac.stamp(path) == 0i64 || (Mac.media(path) & 0x10000000000i64) == 0i64 {
+        t.u.tell("Import failed. Reopen the take in Bloodcast and verify it plays.", true)
+        return true
+    }
+    let at = t.u.e.p.long()
+    let opts = Map.new<str, str>()
+    opts.insert("at", short(at))
+    if t.u.e.p.track("timeline").is_some() { opts.insert("track", "timeline") }
+    try {
+        let _ = t.u.command(Words { all: ["add", dest.clone()], named: move opts })?
+        t.u.at = at
+        t.u.act(.Fit)
+        t.u.tell("Added the take. Undo removes it from the timeline.", false)
+    } catch { Oops { said } => t.u.tell(said, true) }
+    true
+}
+
+/// Change only the text controls on the live opener. It stays a Blood clip.
+pub fn Tab.edit_title(mut t: Tab) needs { Mac } {
+    let p = t.u.e.p.clone()
+    let found = if p.clip("opener").is_some() { p.clip("opener") } else { p.clip("title") }
+    let .Some(i) = found else { t.u.tell("This project has no title block.", true); return }
+    if !p.clips[i].src.starts_with("clips/") { t.u.tell("Use the editable opener to change its title.", true); return }
+    t.u.playing = false
+    let fields = p.clips[i].controls.clone()
+    let buf: Vec<u8> = Vec.filled<u8>(4096, 0u8)
+    let n = Mac.title_card(fields.lookup("Title") ?? "Engineering demo", fields.lookup("Line2") ?? "", fields.lookup("Handle") ?? "@abinavmoto", mut buf)
+    if n == 0 { return }
+    let values = (std.text.from_utf8_slice(buf[0..n]) ?? "").split("\n")
+    if values.len() != 3 { t.u.tell("Use one line of text per field.", true); return }
+    p.clips[i].controls.insert("Title", values[0].clone())
+    p.clips[i].controls.insert("Line2", values[1].clone())
+    p.clips[i].controls.insert("Handle", values[2].clone())
+    t.u.at = p.clips[i].start + std.num.min<f64>(0.85, p.clips[i].length * 0.5)
+    t.u.commit(move p, "")
+    t.drawn = -1i64
+}

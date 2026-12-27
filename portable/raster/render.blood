@@ -1,0 +1,208 @@
+/// Deterministic software renderer for Bloodline drawing commands.
+/// No native calls, platform fonts, or filesystem access. Output is straight RGBA8.
+namespace raster
+
+pub struct Error { pub detail: str }
+
+struct Surface {
+    w: u64
+    h: u64
+    pixels: Vec<u8>
+}
+
+@derive(Copy)
+struct Ink { r: u32, g: u32, b: u32, a: u32 }
+
+@inline
+priv fn byte_of(x: f32) -> u32 { (bl.clamp01(x) * 255.0 + 0.5).to_u32() }
+
+priv fn ink(r: f32, g: f32, b: f32, a: f32) -> Ink {
+    Ink { r: byte_of(r), g: byte_of(g), b: byte_of(b), a: byte_of(a) }
+}
+
+/// Porter-Duff source-over for straight alpha. We keep one extra factor
+/// of 255 in the accumulator until output to avoid dividing by small rounded alphas.
+@inline
+priv fn Surface.over(mut dst: Surface, i: u64, c: Ink, coverage: f32) {
+    if coverage <= 0.0 || c.a == 0 { return }
+    let a = if coverage >= 1.0 { c.a } else { (coverage * c.a.to_f32() + 0.5).to_u32() }
+    if a == 0 { return }
+    if a == 255 || dst.pixels[i+3] == 0u8 {
+        dst.pixels[i] = c.r.to_u8()
+        dst.pixels[i+1] = c.g.to_u8()
+        dst.pixels[i+2] = c.b.to_u8()
+        dst.pixels[i+3] = a.to_u8()
+        return
+    }
+    let foreground = a * 255
+    let background = (255 - a) * dst.pixels[i+3].to_u32()
+    let sum = foreground + background
+    let bias = sum / 2
+    dst.pixels[i] = ((c.r * foreground + dst.pixels[i].to_u32() * background + bias) / sum).to_u8()
+    dst.pixels[i+1] = ((c.g * foreground + dst.pixels[i+1].to_u32() * background + bias) / sum).to_u8()
+    dst.pixels[i+2] = ((c.b * foreground + dst.pixels[i+2].to_u32() * background + bias) / sum).to_u8()
+    dst.pixels[i+3] = ((sum + 127) / 255).to_u8()
+}
+
+@inline
+priv fn lo(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline
+priv fn hi(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+fn clip(q: f32, size: u64) -> u64 { lo(hi(q, 0.0), size.to_f32()).to_u64() }
+
+/// Fast solid fills, glyph runs, and gradient rows share the span loop.
+fn Surface.span(mut dst: Surface, row: u64, x0: u64, x1: u64, c: Ink) {
+    let i = (row * dst.w + x0) * 4
+    let end = (row * dst.w + x1) * 4
+    if c.a == 255 {
+        while i < end {
+            dst.pixels[i] = c.r.to_u8()
+            dst.pixels[i+1] = c.g.to_u8()
+            dst.pixels[i+2] = c.b.to_u8()
+            dst.pixels[i+3] = 255u8
+            i += 4
+        }
+    } else {
+        while i < end { dst.over(i, c, 1.0); i += 4 }
+    }
+}
+
+priv fn Surface.rect(mut dst: Surface, s: bl.Shape, c: Ink) {
+    if s.w <= 0.0 || s.h <= 0.0 { return }
+    let x0 = clip(s.x, dst.w)
+    let x1 = clip(std.f32.ceil(s.x+s.w), dst.w)
+    let y0 = clip(s.y, dst.h)
+    let y1 = clip(std.f32.ceil(s.y+s.h), dst.h)
+    if x0 >= x1 || y0 >= y1 { return }
+    if s.kind == bl.SHADE || (s.round <= 0.0 && s.e <= 0.0) {
+        let left = clip(s.x + 0.5, dst.w)
+        let right = clip(s.x + s.w + 0.5, dst.w)
+        for y in clip(s.y + 0.5, dst.h)..clip(s.y+s.h + 0.5, dst.h) {
+            if s.kind == bl.SHADE {
+                let t = bl.clamp01((y.to_f32() + 0.5 - s.y) / s.h)
+                dst.span(y, left, right, ink(bl.mix(s.r,s.e,t),bl.mix(s.g,s.f,t),bl.mix(s.b,s.k,t),bl.mix(s.a,s.round,t)))
+            } else { dst.span(y, left, right, c) }
+        }
+        return
+    }
+    // Distance to a rounded rectangle, including circles when the corner
+    // radius is half the width and height. Outlines grow inward.
+    let hw = s.w * 0.5
+    let hh = s.h * 0.5
+    let radius = hi(0.0, lo(s.round, lo(hw, hh)))
+    for y in y0..y1 {
+        let dy = (y.to_f32() + 0.5 - s.y - hh).abs() - hh + radius
+        let qy = hi(dy, 0.0)
+        for x in x0..x1 {
+            let dx = (x.to_f32() + 0.5 - s.x - hw).abs() - hw + radius
+            let qx = hi(dx, 0.0)
+            let d = std.f32.sqrt(qx*qx + qy*qy) + lo(hi(dx,dy),0.0) - radius
+            let cover = if s.e > 0.0 { lo(0.5-d, 0.5+d+s.e) } else { 0.5-d }
+            dst.over((y*dst.w+x)*4, c, cover)
+        }
+    }
+}
+
+priv fn Surface.stroke(mut dst: Surface, s: bl.Shape, c: Ink) {
+    if s.round <= 0.0 { return }
+    let pad = s.round*0.5 + 0.5
+    let dx = s.w - s.x
+    let dy = s.h - s.y
+    let dd = dx*dx + dy*dy
+    let inv = if dd > 0.0000001 { 1.0/dd } else { 0.0f32 }
+    let x0 = clip(lo(s.x, s.w)-pad, dst.w)
+    let x1 = clip(hi(s.x, s.w)+pad+1.0, dst.w)
+    let y0 = clip(lo(s.y, s.h)-pad, dst.h)
+    let y1 = clip(hi(s.y, s.h)+pad+1.0, dst.h)
+    for y in y0..y1 {
+        let v = y.to_f32()+0.5-s.y
+        for x in x0..x1 {
+            let u = x.to_f32()+0.5-s.x
+            let t = bl.clamp01((u*dx+v*dy)*inv)
+            let a = u-t*dx
+            let b = v-t*dy
+            let d = a*a+b*b
+            if d < pad*pad { dst.over((y*dst.w+x)*4, c, pad-std.f32.sqrt(d)) }
+        }
+    }
+}
+
+@derive(Copy)
+priv struct Edge { dx: f32, dy: f32, offset: f32 }
+
+priv fn edge(x: f32, y: f32, u: f32, v: f32, side: f32) -> Edge {
+    let dx = u-x
+    let dy = v-y
+    let k = side / hi(0.000001, std.f32.sqrt(dx*dx+dy*dy))
+    Edge { dx: (0.0-dy)*k, dy: dx*k, offset: (x*dy-y*dx)*k }
+}
+
+priv fn Surface.tri(mut dst: Surface, s: bl.Shape, c: Ink) {
+    let area = (s.w-s.x)*(s.f-s.y)-(s.h-s.y)*(s.e-s.x)
+    if area.abs() <= 0.000001 { return }
+    let sign = if area > 0.0 {1.0f32} else {-1.0f32}
+    let a = edge(s.x,s.y,s.w,s.h,sign)
+    let b = edge(s.w,s.h,s.e,s.f,sign)
+    let d = edge(s.e,s.f,s.x,s.y,sign)
+    let x0 = clip(lo(s.x,lo(s.w,s.e)), dst.w)
+    let x1 = clip(hi(s.x,hi(s.w,s.e))+1.0, dst.w)
+    let y0 = clip(lo(s.y,lo(s.h,s.f)), dst.h)
+    let y1 = clip(hi(s.y,hi(s.h,s.f))+1.0, dst.h)
+    for y in y0..y1 {
+        let py = y.to_f32()+0.5
+        let a0 = py*a.dy+a.offset
+        let b0 = py*b.dy+b.offset
+        let d0 = py*d.dy+d.offset
+        for x in x0..x1 {
+            let px = x.to_f32()+0.5
+            let inside = lo(px*a.dx+a0,lo(px*b.dx+b0,px*d.dx+d0))
+            dst.over((y*dst.w+x)*4, c, 0.5+inside)
+        }
+    }
+}
+
+priv fn Surface.glow(mut dst: Surface, s: bl.Shape, c: Ink) {
+    if s.w <= 0.0 { return }
+    let inv = 1.0 / s.w
+    let x0 = clip(s.x-s.w,dst.w)
+    let x1 = clip(s.x+s.w+1.0,dst.w)
+    for y in clip(s.y-s.w,dst.h)..clip(s.y+s.w+1.0,dst.h) {
+        let dy = (y.to_f32()+0.5-s.y)*inv
+        for x in x0..x1 {
+            let dx = (x.to_f32()+0.5-s.x)*inv
+            let t = hi(0.0,1.0-dx*dx-dy*dy)
+            dst.over((y*dst.w+x)*4, c, t*t*t)
+        }
+    }
+}
+
+priv fn check_shape(s: bl.Shape) fails { Error } {
+    for q in [s.x,s.y,s.w,s.h,s.round,s.e,s.f,s.k,s.r,s.g,s.b,s.a] {
+        if !std.f32.is_finite(q) || q.abs() > 10000000.0 {
+            fail Error { detail: "Invalid geometry or color in shape ${s.kind}" }
+        }
+    }
+    if s.kind == bl.BOX && s.f != 0.0 { fail Error { detail: "Box shadows are unsupported. Use an offset translucent box." } }
+}
+
+/// Returns a top-down straight RGBA8 buffer. The untouched background is transparent.
+pub fn render(p: bl.Pen) -> Vec<u8> fails { Error } {
+    if !std.f32.is_finite(p.w) || !std.f32.is_finite(p.h) || p.w < 1.0 || p.h < 1.0
+        || p.w > 8192.0 || p.h > 8192.0 || p.w != std.f32.floor(p.w) || p.h != std.f32.floor(p.h) {
+        fail Error { detail: "Width and height must be whole pixels from 1 to 8192." }
+    }
+    let w = p.w.to_u64()
+    let h = p.h.to_u64()
+    let dst = Surface { w, h, pixels: Vec.filled<u8>(w*h*4,0u8) }
+    for s in p.shapes {
+        check_shape(s)?
+        let c = ink(s.r,s.g,s.b,s.a)
+        if s.kind == bl.BOX || s.kind == bl.CIRCLE || s.kind == bl.SHADE { dst.rect(s,c) }
+        else if s.kind == bl.LINE { dst.stroke(s,c) }
+        else if s.kind == bl.TRIANGLE { dst.tri(s,c) }
+        else if s.kind == bl.GLOW { dst.glow(s,c) }
+        else if s.kind == bl.TEXT { dst.letters(s,c,p.words)? }
+        else { fail Error { detail: "Unsupported shape ${s.kind}. The software renderer accepts boxes, lines, circles, triangles, shades, glows and ASCII text." } }
+    }
+    move dst.pixels
+}

@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "tracks": [
+    {
+      "id": "graphics"
+    },
+    {
+      "id": "timeline"
+    }
+  ],
+  "clips": [
+    {
+      "id": "opener",
+      "track": "timeline",
+      "src": "clips/opener.blood",
+      "start": 0.0,
+      "length": 2.0,
+      "controls": {
+        "Title": "Tracking",
+        "Line2": "a truck",
+        "Handle": "TAKE ONE",
+        "Accent": "#ff593d"
+      }
+    },
+    {
+      "id": "recording",
+      "track": "timeline",
+      "src": "clips/field.blood",
+      "start": 2,
+      "length": 18
+    },
+    {
+      "id": "frame",
+      "track": "graphics",
+      "src": "clips/status.blood",
+      "start": 2,
+      "length": 18
+    }
+  ]
+}

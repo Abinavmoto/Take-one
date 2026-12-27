@@ -1,0 +1,257 @@
+namespace takeone
+
+// Only these fields of a saved project are exposed. The editor owns all writes.
+@derive(std.Json)
+priv struct Track {
+    id:str
+    muted:bool=false
+    hidden:bool=false
+}
+
+@derive(std.Json)
+priv struct Clip {
+    id:str
+    src:str
+    track:str
+    start:f64=0.0
+    length:f64=3.0
+    muted:bool=false
+    scale:f64=1.0
+    x:f64=0.0
+    y:f64=0.0
+    controls:Map<str,str> = Map.new<str,str>()
+}
+
+@derive(std.Json)
+priv struct Timeline {
+    version:u32=1u32
+    width:u32=1920u32
+    height:u32=1080u32
+    fps:u32=30u32
+    tracks:Vec<Track>
+    clips:Vec<Clip>
+}
+
+@derive(std.Json)
+priv struct Cue {
+    id:str
+    track:str
+    start:f64
+    end:f64
+    text:str
+    highlight:str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct Position { id:str, at:f64 }
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct Range { id:str, start:f64, end:f64 }
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct Frame { at:f64 }
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct Caption { id:str, text:str, highlight:str="" }
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct Voice { file:str, at:f64 }
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct Mute { id:str, muted:bool }
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct Crop { id:str, scale:f64, x:f64, y:f64 }
+
+priv fn characters(s:str) -> u64 {
+    let n=0u64
+    for i in 0..s.len() { if (s.byte(i) & 192u8)!=128u8 { n+=1u64 } }
+    n
+}
+
+priv fn recording(c:Config,file:str) -> str needs { std.sys.Fs } fails { Problem } {
+    if file.starts_with(".") || file.contains("/") || file.contains("\\") || file.contains("..") || !printable(file) || file.len()>240 {
+        fail problem("Supply a plain filename in media/.")
+    }
+    if !(file.ends_with(".wav") || file.ends_with(".mp3") || file.ends_with(".m4a") || file.ends_with(".aiff") || file.ends_with(".flac")) {
+        fail problem("Expected WAV, M4A, AIFF, MP3 or FLAC with a lowercase extension.")
+    }
+    let base="${c.project}/media"
+    let dir=std.sys.Fs.lstat(base) catch { _ => fail problem("Missing media folder.") }
+    if !(dir.kind is .Dir) { fail problem("Use an unlinked media folder.") }
+    let f=std.sys.Fs.lstat("$base/$file") catch { _ => fail problem("Place the recording under media/ first.") }
+    if !(f.kind is .File) || f.len==0 { fail problem("Expected a regular nonempty audio file.") }
+    "$base/$file"
+}
+
+priv fn read_project(folder:str) -> Timeline needs { std.sys.Fs } fails { Problem } {
+    let path="$folder/project.json"
+    let st=std.sys.Fs.lstat(path) catch { _ => fail problem("Cannot find project.json in the configured directory.") }
+    if !(st.kind is .File) || st.len>4_194_304 { fail problem("Expected a regular project.json file up to 4 MiB.") }
+    let raw=std.sys.Fs.read_text(path) catch { _ => fail problem("Unable to read project.json as UTF-8.") }
+    let project=std.json.decode<Timeline>(raw) catch { _ => fail problem("Invalid Take One project.json.") }
+    if project.version!=1u32 { fail problem("Only Take One timeline version 1 is supported.") }
+    project
+}
+
+priv fn as_cues(p:Timeline) -> str {
+    let cues:Vec<Cue> = []
+    for clip in p.clips {
+        if clip.controls.lookup("Line1") is .Some(a) {
+            let b=clip.controls.lookup("Line2") ?? ""
+            let text=if b.len()==0 { a.clone() } else { "$a $b" }
+            cues.push(Cue { id:clip.id.clone(), track:clip.track.clone(), start:clip.start,
+                end:clip.start+clip.length, text:move text, highlight:clip.controls.lookup("Highlight") ?? "" })
+        }
+    }
+    std.json.encode<Vec<Cue>>(cues)
+}
+
+priv fn existing(p:Timeline,id:str) -> u64 fails { Problem } {
+    if id.len()==0 || id.len()>256 || !printable(id) || id.starts_with("-") || id=="video" {
+        fail problem("Invalid clip ID.")
+    }
+    for i in 0..p.clips.len() { if p.clips[i].id==id { return i } }
+    fail problem("Unknown clip ID. Check timeline.")
+}
+
+priv fn seconds(x:f64) -> str fails { Problem } {
+    if !(x>=0.0 && x<=86400.0) { fail problem("Time out of range.") }
+    if x==0.0 { return "0" }
+    std.json.encode<f64>(x)
+}
+
+priv fn run(c:Config, move args:Vec<str>) -> str needs { std.sys.Process } fails { Problem } {
+    if c.editor.len()==0 { fail problem("This server is read-only.") }
+    // The live editor also delimits socket arguments with ASCII 31.
+    for arg in args { if !printable(arg) { fail problem("Control characters are not allowed.") } }
+    args.push("--project")
+    args.push(c.project.clone())
+    let cmd=std.sys.command(c.editor)
+    cmd.args=move args
+    cmd.cwd=std.path.parent(c.editor) ?? "/"
+    cmd.timeout_ns=540_000_000_000u64
+    let answer=std.sys.Process.run(cmd) catch {
+        std.sys.IoError { .. } => fail problem("Could not launch the configured Bloodline editor.")
+        std.sys.Nonzero { output } => {
+            if output.timed_out { fail problem("The editor timed out. Check the project before retrying.") }
+            let diagnostic=if output.stderr.len()>0 {output.stderr.clone()} else {output.stdout.clone()}
+            if diagnostic.len()==0 || diagnostic.len()>4096 { fail problem("The editor failed. Check the project in Take One.") }
+            fail problem(diagnostic.trim())
+        }
+    }
+    if answer.stdout.len()>8192 { return "The command finished. Check timeline for current state." }
+    answer.stdout.trim().clone()
+}
+
+priv fn no_args(call:mcp.Tool.Call) fails { Problem } {
+    if call.arguments_raw!="{}" { fail problem("This tool accepts no arguments.") }
+}
+
+// A closed editor writes project.json atomically before acknowledging an edit.
+// A running editor replies over the project's socket before its autosave.
+// Flush that socket only if the old file still occupies the path.
+priv fn edit(c:Config, move args:Vec<str>) -> str needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    let path="${c.project}/project.json"
+    let before=std.sys.Fs.lstat(path) catch { _ => fail problem("Cannot inspect the timeline before editing.") }
+    let reply=run(c,move args)?
+    let after=std.sys.Fs.lstat(path) catch { _ => fail problem("Edit sent. Check the timeline before proceeding.") }
+    if before.inode==after.inode {
+        let _=run(c,["save"]) catch { _ => fail problem("Edit sent but the editor did not confirm saving. Inspect the timeline before retrying.") }
+    }
+    reply
+}
+
+priv fn output_path(c:Config, extension:str) -> str needs { std.sys.Clock, std.sys.Fs } fails { Problem } {
+    let path="${c.project}/Take-One-${std.sys.Clock.now()}.$extension"
+    try {
+        let _=std.sys.Fs.lstat(path)?
+    } catch {
+        std.sys.IoError { kind,.. } => {
+            if kind is .NotFound { return path }
+            fail problem("Cannot inspect export location.")
+        }
+    }
+    fail problem("Export already exists. Choose a new time.")
+}
+
+priv fn verify(path:str,answer:str) -> str needs { std.sys.Fs } fails { Problem } {
+    let f=std.sys.Fs.lstat(path) catch { _ => fail problem("The renderer did not produce the expected file.") }
+    if !(f.kind is .File) || f.len==0 { fail problem("The output is missing or empty.") }
+    if answer.contains("MISTAKE in ") || answer.contains("Placeholder:") { fail problem(answer) }
+    "$path\n${f.len} bytes"
+}
+
+priv fn dispatch(c:Config, call:mcp.Tool.Call) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Problem, std.json.Bad } {
+    let p=read_project(c.project)?
+    let name=call.name
+    if name=="timeline" { no_args(call)?; return std.json.encode<Timeline>(p) }
+    if name=="captions" { no_args(call)?; return as_cues(p) }
+    if c.editor.len()==0 { fail problem("This server is read-only.") }
+    if name=="check_project" {
+        no_args(call)?
+        return run(c,["check"])?
+    }
+    if name=="add_voiceover" {
+        let a=call.decode<Voice>()?
+        if a.at>=86400.0 { fail problem("Start must be below 86400 seconds.") }
+        return edit(c,["add",recording(c,a.file)?,"--at",seconds(a.at)?,"--track","back"])?
+    }
+    if name=="mute_clip" {
+        let a=call.decode<Mute>()?
+        let _=existing(p,a.id)?
+        return edit(c,["set",a.id.clone(),if a.muted {"muted=true"} else {"muted=false"}])?
+    }
+    if name=="reframe_clip" {
+        let a=call.decode<Crop>()?
+        let clip=p.clips[existing(p,a.id)?]
+        if clip.src.ends_with(".blood") || !(a.scale>=0.1 && a.scale<=8.0 && a.x>=-7680.0 && a.x<=7680.0 && a.y>=-7680.0 && a.y<=7680.0) {
+            fail problem("Select a media clip. Use scale 0.1–8 and offsets within 7680 pixels.")
+        }
+        return edit(c,["set",a.id.clone(),"scale=${a.scale}","x=${a.x}","y=${a.y}"])?
+    }
+    if name=="move_clip" {
+        let arg=call.decode<Position>()?
+        let _=existing(p,arg.id)?
+        if arg.at>=86400.0 { fail problem("Start must be below 86400 seconds.") }
+        return edit(c,["move",arg.id.clone(),"--at",seconds(arg.at)?])?
+    }
+    if name=="trim_clip" {
+        let arg=call.decode<Range>()?
+        let clip=p.clips[existing(p,arg.id)?]
+        if arg.start<clip.start || arg.end>clip.start+clip.length+0.000001 || arg.end-arg.start<0.01 {
+            fail problem("Keep at least 0.01 seconds within the existing clip.")
+        }
+        return edit(c,["trim",arg.id.clone(),"--start",seconds(arg.start)?,"--end",seconds(arg.end)?])?
+    }
+    if name=="set_caption" {
+        let arg=call.decode<Caption>()?
+        let clip=p.clips[existing(p,arg.id)?]
+        if !clip.controls.contains("Line1") || !clip.src.ends_with(".blood") { fail problem("Select a caption block.") }
+        if arg.text.trim().len()==0 || characters(arg.text)>180 || characters(arg.highlight)>80 {
+            fail problem("Use a short, non-empty caption.")
+        }
+        let args:Vec<str> = ["set",arg.id.clone(),"Line1=${arg.text}"]
+        if clip.controls.contains("Line2") { args.push("Line2=") }
+        if clip.controls.contains("Timings") { args.push("Timings=") }
+        if clip.controls.contains("Highlight") {
+            if arg.highlight.len()>0 && arg.text.split(arg.highlight).len()!=2 {
+                fail problem("Highlight must be a unique part of the new text.")
+            }
+            args.push("Highlight=${arg.highlight}")
+        } else if arg.highlight.len()>0 { fail problem("This caption template has no Highlight field.") }
+        return edit(c,move args)?
+    }
+    if name=="render_still" {
+        let a=call.decode<Frame>()?
+        let path=output_path(c,"png")?
+        return verify(path,run(c,["still",path.clone(),"--at",seconds(a.at)?])?)?
+    }
+    if name=="export_video" {
+        no_args(call)?
+        let path=output_path(c,"mp4")?
+        return verify(path,run(c,["export",path.clone()])?)?
+    }
+    fail problem("Unknown tool.")
+}

@@ -1,0 +1,46 @@
+namespace opener
+
+pub fn draw(mut p: bl.Pen) {
+    let title = p.words("Title", "Engineering demo")
+    let second = p.words("Line2", "")
+    let handle = p.words("Handle", "TAKE ONE")
+    let mint = p.color("Accent", 0x6bf2c2)
+    let side = std.num.min<f32>(p.w, p.h)
+    let cx = p.w * 0.5
+    let cy = p.h * 0.5
+    let rise = bl.out(p.ramp(0.06, 0.40))
+    let reveal = bl.out(p.ramp(0.14, 0.42))
+    let tail = bl.ease(p.leave(0.22))
+    p.shade(top: bl.rgb(0x0b1c30), bottom: bl.rgb(0x050b17))
+
+    // The headline and byline stay inside the safe area after an edit.
+    let size = side * 0.119
+    let small = side * 0.042
+    for _ in 0..4u32 {
+        let w1 = p.wide(title, size: size, weight: .Bold)
+        let w2 = p.wide(second, size: size, weight: .Bold)
+        let widest = std.num.max<f32>(w1, w2)
+        if widest > p.w * 0.78 { size = size * p.w * 0.78 / widest }
+        let byline = p.wide(handle, size: small, weight: .Mono)
+        if byline > p.w * 0.76 { small = small * p.w * 0.76 / byline }
+    }
+    let offset = if second.len() > 0 { size * 0.62 } else { 0.0 }
+    let y = cy + side * (0.01 + 0.036 * (1.0 - reveal))
+    p.text(handle, x: cx, y: cy - side * 0.218, size: small, align: .Center, weight: .Mono, color: mint.fade(rise * tail))
+    p.text(title, x: cx, y: y - offset, size: size, align: .Center, weight: .Bold, color: bl.WHITE.fade(reveal * tail))
+    p.text(second, x: cx, y: y + offset, size: size, align: .Center, weight: .Bold, color: bl.WHITE.fade(reveal * tail))
+
+    // A calibrated ruler with one moving playhead.
+    let sweep = bl.ease(p.ramp(0.10, p.long * 0.85))
+    let axis = cy + side * 0.228
+    for i in 0..33u32 {
+        let u = i.to_f32() / 32.0
+        let x = cx + (u - 0.5) * side * 0.56
+        let h = side * (if i % 8 == 0 { 0.026 } else { 0.012 })
+        let opacity = if u <= sweep { 0.86 } else { 0.22 }
+        p.box(x: x, y: axis - h * 0.5, w: side * 0.002, h: h, color: mint.fade(opacity * rise * tail))
+    }
+    let tip = cx + (sweep - 0.5) * side * 0.56
+    p.glow(x: tip, y: axis, r: side * 0.047, color: mint.fade(0.55 * rise * tail))
+    p.circle(x: tip, y: axis, r: side * 0.008, color: mint.fade(rise * tail))
+}

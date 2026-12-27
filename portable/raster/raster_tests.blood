@@ -1,0 +1,75 @@
+namespace raster
+
+test "straight RGBA starts clear, clips fills and composites translucent layers" {
+    let p = bl.pen([0.0f32,1.0,3.0,2.0],[])
+    p.box(x:-1.0,y:0.0,w:3.0,h:1.0,color:bl.rgb(0xff0000).fade(0.5))
+    p.box(x:1.0,y:0.0,w:2.0,h:1.0,color:bl.rgb(0x0000ff).fade(0.5))
+    let px = render(p)?
+    assert px.len() == 24
+    assert px[0] == 255u8 && px[1] == 0u8 && px[2] == 0u8 && px[3] == 128u8
+    assert px[4] == 85u8 && px[5] == 0u8 && px[6] == 170u8 && px[7] == 192u8
+    assert px[10] == 255u8 && px[11] == 128u8
+    for i in 12..24u64 { assert px[i] == 0u8 }
+}
+
+test "clipped strokes, circles and outlines leave their holes visible" {
+    let p = bl.pen([0.0f32,1.0,15.0,15.0],[])
+    p.box(x:0.0,y:0.0,w:15.0,h:15.0,round:3.0,edge:1.0,color:bl.rgb(0x00ff00))
+    p.circle(x:7.5,y:7.5,r:4.5,edge:1.0,color:bl.rgb(0xff0000))
+    p.line(x:-6.0,y:12.5,to_x:21.0,to_y:12.5,wide:1.0,color:bl.rgb(0x0000ff))
+    let px = render(p)?
+    assert px[(7*15+7)*4+3] == 0u8
+    assert px[(7*15+3)*4] == 255u8
+    assert px[7*4+1] == 255u8
+    assert px[3] == 0u8
+    for x in 0..15u64 { assert px[(12*15+x)*4+2] == 255u8 }
+}
+
+test "triangle winding is immaterial and zero area triangles leave no marks" {
+    let a = bl.pen([0.0f32,1.0,16.0,16.0],[])
+    let b = bl.pen([0.0f32,1.0,16.0,16.0],[])
+    a.triangle(0.0,0.0,16.0,0.0,0.0,16.0,bl.WHITE)
+    b.triangle(0.0,0.0,0.0,16.0,16.0,0.0,bl.WHITE)
+    b.triangle(-3.0,5.0,8.0,5.0,17.0,5.0,bl.BLACK)
+    let x = render(a)?
+    let y = render(b)?
+    assert x[0] == 255u8 && x[1023] == 0u8
+    for i in 0..x.len() { assert x[i] == y[i] }
+}
+
+test "shade samples row centers and glow has compact support" {
+    let p = bl.pen([0.0f32,1.0,4.0,2.0],[])
+    p.shade(top:bl.BLACK,bottom:bl.WHITE)
+    p.glow(x:1.5,y:0.5,r:1.0,color:bl.rgb(0xff0000))
+    let a = render(p)?
+    assert a[0] == 64u8 && a[16] == 191u8
+    assert a[4] == 255u8 && a[5] == 0u8
+}
+
+test "glyphs use ASCII, spacing, alignment and case folding" {
+    let p = bl.pen([0.0f32,1.0,15.0,9.0],[])
+    let q = bl.pen([0.0f32,1.0,15.0,9.0],[])
+    p.text("Id",x:7.5,y:4.5,size:9.0,align:.Center)
+    q.text("ID",x:13.0,y:4.5,size:9.0,align:.Right)
+    let a = render(p)?
+    let b = render(q)?
+    assert width("ID",9.0,0.0) == 11.0
+    assert a[(15+2)*4+3] == 255u8 && a[(15+1)*4+3] == 0u8
+    for i in 0..a.len() { assert a[i] == b[i] }
+    let all = bl.pen([0.0f32,1.0,640.0,12.0],[])
+    for k in 32..127u32 { all.text(std.text.from_scalar(k),x:(k-32).to_f32()*6.0,y:5.0,size:9.0) }
+    let _ = render(all)?
+}
+
+test "bad canvas sizes, non-ASCII, invalid strings and unsupported media fail explicitly" {
+    let bad = bl.pen([0.0f32,1.0,0.0,20.0],[])
+    assert (try render(bad)) is .Err(_)
+    let p = bl.pen([0.0f32,1.0,4.0,4.0],[])
+    p.video("media/a.mp4",2.0,opacity:1.0)
+    assert (try render(p)) is .Err(_)
+    let q = bl.pen([0.0f32,1.0,4.0,4.0],[])
+    q.text("é",size:12.0)
+    assert (try render(q)) is .Err(_)
+    q.words.clear()
+    assert (try render(q)) is .Err(_)
+}

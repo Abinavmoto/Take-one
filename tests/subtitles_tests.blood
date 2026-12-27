@@ -1,0 +1,51 @@
+namespace bloodline
+
+test "SRT accepts BOM, CRLF, dots, commas and cue numbers" {
+    let a = parse_srt("\u{feff}1\r\n00:00:01,005 --> 00:00:02,123\r\nLine one\r\nLine two\r\n\r\n00:00:02.123 --> 00:01:03.5\nவணக்கம்")?
+    assert a.len() == 2
+    assert a[0].start == 1.005
+    assert a[0].end == a[1].start
+    assert a[1].end == 63.5
+    assert a[0].first == "Line one"
+    assert a[0].second == "Line two"
+    assert a[1].first == "வணக்கம்"
+    assert a[1].timings == ""
+}
+
+test "SRT wraps only on spaces and preserves literal text" {
+    let s = "கேமரா கவனிக்காத சில விநாடிகள் இதுதான்"
+    let a = parse_srt("00:00:03,000 --> 00:00:04,000\n$s")?
+    assert a[0].second.len() > 0
+    assert "${a[0].first} ${a[0].second}" == s
+    let b = parse_srt("00:00:01,000 --> 00:00:02,000\n$$100 \"hello\"")?
+    assert b[0].first == "$$100 \"hello\""
+}
+
+test "SRT rejects malformed and conflicting cues" {
+    for bad in ["", "1", "00:61:03,000 --> 00:01:04,000\na", "00:00:01,000 --> 00:00:01,000\na", "1\n00:00:01,000 --> 00:00:02,000\na\n\n2\n00:00:01,900 --> 00:00:03,000\nb", "00:00:01,000 --> 00:00:02,000\n", "00:00:01,000 --> 00:00:02,000\na\n00:00:03,000 --> 00:00:04,000\nb"] {
+        assert (try parse_srt(bad)) is .Err(_)
+    }
+}
+
+test "Bloodcast accepts uncaptioned or hidden takes" {
+    for empty in ["{}", r#"{"captions":null}"#, r#"{"captions":{"hidden":true,"phrases":[{"words":[{"text":"hi","start":1,"end":2}]}]}}"#] {
+        let got = parse_cast_words(empty)?
+        assert got.len() == 0
+    }
+}
+
+test "Bloodcast times are local to each caption" {
+    let got = parse_cast_words(r#"{"take":{"source":true},"tracks":[{"gain":1}],"captions":{"phrases":[{"words":[{"text":"The","start":4,"end":4.4},{"text":" test","start":4.5,"end":5.1}]}],"style":{}}}"#)?
+    assert got.len() == 1
+    assert got[0].first == "The test"
+    assert got[0].timings == "0:0.4,0.5:1.1"
+    assert got[0].start == 4.0 && got[0].end == 5.1
+}
+
+test "Bloodcast paginates longer phrases" {
+    let got = parse_cast_words(r#"{"captions":{"phrases":[{"words":[{"text":"one","start":1,"end":2},{"text":"two","start":2,"end":3},{"text":"three","start":3,"end":4},{"text":"four","start":4,"end":5},{"text":"five","start":5,"end":6},{"text":"six","start":6,"end":7},{"text":"seven","start":7,"end":8},{"text":"eight","start":8,"end":9}]}]}}"#)?
+    assert got.len() == 2
+    assert got[0].second.len() > 0
+    assert got[1].timings == "0:1"
+    assert got[1].first == "eight"
+}

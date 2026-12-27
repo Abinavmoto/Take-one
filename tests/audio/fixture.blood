@@ -1,0 +1,11 @@
+/// Test seam replacing AVFoundation's file reader with already decoded stereo PCM.
+/// The actual mixer, narration planner, project and effects are unmodified.
+namespace bloodline
+
+pub struct File { src: str, samples: Vec<f32>, heard: u64 = 1 }
+pub struct Library { files: Vec<File> }
+
+pub fn Library.get(l: Library, src: str) -> Option<u64> {
+    for i in 0..l.files.len() { if l.files[i].src == src { return .Some(i) } }
+    .None
+}

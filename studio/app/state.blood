@@ -1,0 +1,423 @@
+/// What the window knows, and what a press or a command does to it.
+namespace bloodline
+
+/// Everything in the window sends one of these.
+pub enum Msg {
+    /// A block is dragged: moved, or made longer or shorter if it was taken by an end.
+    Block { id: str, ev: ui.DragEvent }
+    /// The playhead is dragged along the ruler.
+    Scrub { ev: ui.DragEvent }
+    /// The clip is dragged in the picture itself.
+    Place { ev: ui.DragEvent, per: f32 }
+    Scroll { dx: f32, dy: f32, zoom: bool, x: f32 }
+    Choose { id: str }
+    ToggleTrack { id: str, audio: bool }
+    AssetAction { src: str, replace: bool }
+    BloodAction { src: str, what: str }
+    Reveal { src: str }
+    Retry { task: str }
+    Do { what: Act }
+    Tall { ev: ui.DragEvent }
+    Panel { ev: ui.DragEvent }
+    Shell { kind: ui.InputKind, mods: ui.Mods }
+    /// The tab with this number, from the left.
+    Tab { i: u64 }
+    CloseTab { i: u64 }
+}
+
+@derive(Copy, Eq)
+pub enum Act { Play, First, Last, Back, On, BackMore, OnMore, Split, Delete, CloseGap, Twice, Undo, Redo, In, Out, Fit, New, Capture, AddTake, Voice, Subtitles, SaveCC, EditTitle, Export, Nothing, Snap, Guides, Allow, Catalog, Folder, Terminal, NewTab, CopyTab, EndTab, NextTab, TabBefore }
+
+/// What the window asks of the part that can reach files and other programs.
+pub enum Wish { Allow, New, Capture, AddTake, Voice, Subtitles, SaveCC, EditTitle, Export, Seek, Folder, CopyBlock { id: str, split: bool }, BloodAction { src: str, what: str }, Reveal { src: str }, UseAsset { src: str, replace: bool }, Retry { task: str }, Tab { i: u64 }, CloseTab { i: u64 }, OpenTab, CopyTab }
+
+@derive(Copy, Eq)
+pub enum Part { All, Start, End }
+
+/// A block in somebody's hand.
+pub struct Held { id: str, part: Part, start: f64, length: f64, track: str, row: u64, moved: bool = false, snap: Option<f64> = .None, stuck: str = "" }
+
+@derive(Copy)
+pub struct Flash { ns: u64, code: bool }
+
+pub struct FileNote { src: str, bad: str }
+
+pub struct Ui {
+    e: Edit = Edit {}
+    dir: str = ""
+    name: str = ""
+    now: u64 = 0
+    w: f32 = 1440.0
+    h: f32 = 900.0
+    /// Where the playhead is, in seconds.
+    at: f64 = 0.0
+    playing: bool = false
+    /// The clip or the track that's chosen.
+    pick: str = ""
+    /// Points for each second, and the second at the left end.
+    zoom: f64 = 90.0
+    left: f64 = 0.0
+    down: f32 = 0.0
+    tall: f32 = 330.0
+    tall0: f32 = 330.0
+    term: Terminal = Terminal {}
+    held: Option<Held> = .None
+    /// Where the picture was when it was taken.
+    hold0: f64 = 0.0
+    hold1: f64 = 0.0
+    snap: bool = true
+    /// Composition guides belong to the preview alone. Saving and rendering ignore them.
+    guides: bool = false
+    /// The whole video is in sight, and stays so while it gets longer. Until somebody zooms or scrolls.
+    fits: bool = true
+    flashes: Map<str, Flash> = Map.new<str, Flash>()
+    scripts: Vec<Script> = []
+    files: Vec<FileNote> = []
+    catalog: bool = false
+    assets: Vec<Asset> = []
+    /// What tasks haven't delivered yet, for blocks that show it or wait for it.
+    pending: Vec<Ghost> = []
+    peak: f32 = 0.0
+    levels: Map<str, f32> = Map.new<str, f32>()
+    /// A line of news, and since when.
+    said: str = ""
+    said_ns: u64 = 0
+    bad: bool = false
+    /// The relative MP4 path being rendered by Bloodcast in this tab.
+    incoming_take: str = ""
+    /// How far an export is, from 0 to 1.
+    exporting: Option<f64> = .None
+    wishes: Vec<Wish> = []
+    /// Is this an open editor, or a command that works on the file alone?
+    open: bool = false
+    /// project.json as it was last read or written, when that was, and which revision it has.
+    text: str = ""
+    stamp: i64 = 0i64
+    saved: u64 = 0
+    /// Since it began to play: frames that were shown, frames that came too late for that, and the slowest one, in milliseconds.
+    shown: u64 = 0
+    missed: u64 = 0
+    slowest: f64 = 0.0
+    /// May films run? They're whole programs, so a project from somewhere else has to ask first.
+    allowed: bool = false
+    /// What's kept about this project outside of it.
+    work: str = ""
+    /// What's wrong with project.json, if somebody broke it.
+    broken: str = ""
+    /// All tabs of the window, and the name of the one in front if it isn't this one.
+    tabs: Vec<TabInfo> = []
+    behind: str = ""
+}
+
+pub const HEAD: f32 = 148.0
+pub const TABS: f32 = 36.0
+pub const BAR: f32 = 48.0
+pub const TOOLS: f32 = 38.0
+pub const RULER: f32 = 26.0
+pub const GAP: f32 = 5.0
+
+pub fn Ui.tell(mut u: Ui, said: str, bad: bool) { u.said = said.clone(); u.said_ns = u.now; u.bad = bad }
+
+pub fn Ui.is_wrong(u: Ui, src: str) -> bool { for s in u.scripts { if s.src == src { return s.state is .Wrong } }; false }
+
+/// Does what `f` does, and tells about it if it can't be done.
+priv fn Ui.done(mut u: Ui, oops: Option<str>) { if oops is .Some(why) { u.tell(why, true) } }
+
+pub fn Ui.flash(mut u: Ui, id: str, code: bool) { u.flashes.insert(id.clone(), Flash { ns: u.now, code }) }
+
+/// How high a track is. Those that only have sound are lower.
+pub fn row_h(p: Project, track: str) -> f32 {
+    let some = false
+    for c in p.clips { if c.track == track { if !only_sound(c.src) { return 62.0 }; some = true } }
+    if some { 48.0 } else { 62.0 }
+}
+
+pub fn Ui.lanes_w(u: Ui) -> f32 { std.num.max<f32>(u.w - HEAD, 100.0) }
+/// Keep the chosen height when the terminal temporarily takes space away from the tracks.
+priv fn Ui.timeline_limit(u: Ui) -> f32 { std.num.max<f32>(170.0, u.h - u.panel_h() - 180.0 - TABS) }
+pub fn Ui.timeline_h(u: Ui) -> f32 { std.num.min<f32>(u.tall, u.timeline_limit()) }
+pub fn Ui.lanes_h(u: Ui) -> f32 { std.num.max<f32>(u.timeline_h() - TOOLS - RULER, 40.0) }
+pub fn Ui.x_of(u: Ui, t: f64) -> f64 { (t - u.left) * u.zoom }
+
+// ── What a press does ────────────────────────────────────────────────────────────────────────
+
+pub fn Ui.on(mut u: Ui, move m: Msg) {
+    // From the press to the release, everything is one step back.
+    let grip: Option<ui.DragKind> = match m { .Block { ev, .. } => .Some(ev.kind), .Place { ev, .. } => .Some(ev.kind), _ => .None }
+    if grip is .Some(k) { if k is .Start { u.e.holding = true; u.e.tag = "" } }
+    defer { if grip is .Some(k) { if k is .End | .Cancel { u.e.holding = false; u.e.tag = "" } } }
+    match move m {
+        .Block { id, ev } => u.drag(id, ev)
+        .Scrub { ev } => {
+            let t = u.left + ((ev.x - ev.rect.x).to_f64()) / u.zoom
+            u.at = u.e.p.frame_at(std.num.clamp<f64>(t, 0.0, std.num.max<f64>(u.e.p.long(), 0.0)))
+            u.wishes.push(.Seek)
+        }
+        .Place { ev, per } => {
+            let .Some(i) = u.e.p.clip(u.pick) else { return }
+            if ev.kind is .Start { u.hold0 = u.e.p.clips[i].x; u.hold1 = u.e.p.clips[i].y; return }
+            if ev.dx == 0.0 && ev.dy == 0.0 { return }
+            let p = u.e.p.clone()
+            p.clips[i].x = std.f64.round(u.hold0 + (ev.dx * per).to_f64())
+            p.clips[i].y = std.f64.round(u.hold1 + (ev.dy * per).to_f64())
+            u.commit(move p, "drag place")
+        }
+        .Scroll { dx, dy, zoom, x } => {
+            if zoom || dx != 0.0 { u.fits = false }
+            if zoom {
+                let t = u.left + x.to_f64() / u.zoom
+                u.zoom = std.num.clamp<f64>(u.zoom * std.f64.exp(0.0 - dy.to_f64() * 0.01), 2.0, 2400.0)
+                u.left = std.num.max<f64>(t - x.to_f64() / u.zoom, 0.0)
+            } else {
+                u.left = std.num.clamp<f64>(u.left + dx.to_f64() / u.zoom, 0.0, u.e.p.long() + 2.0)
+                let all: f32 = 0.0
+                for t in u.e.p.tracks { all += row_h(u.e.p, t.id) + GAP }
+                u.down = std.num.clamp<f32>(u.down + dy, 0.0, std.num.max<f32>(all + 20.0 - u.lanes_h(), 0.0))
+            }
+        }
+        .Reveal { src } => u.wishes.push(.Reveal { src: src.clone() })
+        .Retry { task } => u.wishes.push(.Retry { task: task.clone() })
+        .BloodAction { src, what } => u.wishes.push(.BloodAction { src: src.clone(), what: what.clone() })
+        .AssetAction { src, replace } => u.wishes.push(.UseAsset { src: src.clone(), replace })
+        .Choose { id } => u.pick = id.clone()
+        .ToggleTrack { id, audio } => {
+            let .Some(i) = u.e.p.track(id) else { return }
+            let p = u.e.p.clone()
+            if audio { p.tracks[i].muted = !p.tracks[i].muted }
+            else { p.tracks[i].hidden = !p.tracks[i].hidden }
+            u.commit(move p, "")
+        }
+        .Tab { i } => u.wishes.push(.Tab { i })
+        .CloseTab { i } => u.wishes.push(.CloseTab { i })
+        .Do { what } => u.act(what)
+        .Shell { kind, mods } => u.term.input(move kind, mods)
+        .Panel { ev } => {
+            if ev.kind is .Start { u.term.before = u.panel_h(); return }
+            u.term.height = std.num.clamp<f32>(u.term.before - ev.dy, 120.0, u.panel_limit())
+        }
+        .Tall { ev } => {
+            if ev.kind is .Start { u.tall0 = u.timeline_h(); return }
+            u.tall = std.num.clamp<f32>(u.tall0 - ev.dy, 170.0, if u.term.open { u.timeline_limit() } else { std.num.max<f32>(u.h - 260.0 - TABS, 180.0) })
+        }
+    }
+}
+
+pub fn Ui.commit(mut u: Ui, move p: Project, tag: str) {
+    let why: Option<str> = try { u.e.commit(move p, tag, u.now)?; .None } catch { Oops { said } => .Some(said.clone()) }
+    u.done(why)
+}
+
+pub fn Ui.act(mut u: Ui, what: Act) {
+    let step = 1.0 / u.e.p.fps.to_f64()
+    match what {
+        .Play => { u.playing = !u.playing; if u.playing && u.at >= u.e.p.long() - step * 0.5 { u.at = 0.0 }; u.wishes.push(.Seek) }
+        .First => { u.at = 0.0; u.wishes.push(.Seek) }
+        .Last => { u.at = std.num.max<f64>(u.e.p.long() - step, 0.0); u.wishes.push(.Seek) }
+        .Back => u.step(0.0 - step)
+        .On => u.step(step)
+        .BackMore => u.step(-1.0)
+        .OnMore => u.step(1.0)
+        .Split => {
+            // The chosen clip if the playhead is over it, otherwise everything below the playhead on any track.
+            let all: Vec<str> = []
+            for c in u.e.p.clips { if u.at > c.start + 0.001 && u.at < c.start + c.length - 0.001 && (c.id == u.pick || !u.under(u.pick)) { all.push(c.id.clone()) } }
+            if all.len() == 0 { u.tell("Put the playhead over a clip to cut it there.", true); return }
+            for id in all { u.wishes.push(.CopyBlock { id: id.clone(), split: true }) }
+        }
+        .Delete | .CloseGap => {
+            if !u.e.p.clip(u.pick).is_some() {
+                if u.e.p.track(u.pick) is .Some(i) {
+                    let p = u.e.p.clone()
+                    for c in p.clips { if c.track == u.pick { u.tell("There are still clips on ${u.pick}.", true); return } }
+                    try { let _ = p.tracks.remove(i)? } catch { _ => () }
+                    u.commit(move p, "")
+                    u.pick = ""
+                }
+                return
+            }
+            let id = u.pick.clone()
+            let why: Option<str> = try { if what is .Delete { u.e.remove(id, u.now)? } else { u.e.close_gap(id, u.now)? }; .None } catch { Oops { said } => .Some(said.clone()) }
+            u.done(why)
+            u.pick = ""
+        }
+        .Twice => { if u.e.p.clip(u.pick).is_some() { u.wishes.push(.CopyBlock { id: u.pick.clone(), split: false }) } }
+        .Undo => { if !u.e.back() { u.tell("There's nothing to undo.", false) } }
+        .Redo => { if !u.e.again() { u.tell("There's nothing to do again.", false) } }
+        .In => u.zoom_by(1.4)
+        .Out => u.zoom_by(1.0 / 1.4)
+        .Fit => { u.fits = true; u.left = 0.0; u.zoom = std.num.clamp<f64>((u.lanes_w().to_f64() - 40.0) / std.num.max<f64>(u.e.p.long(), 1.0), 2.0, 2400.0) }
+        .New => u.wishes.push(.New)
+        .EditTitle => u.wishes.push(.EditTitle)
+        .Capture => u.wishes.push(.Capture)
+        .AddTake => u.wishes.push(.AddTake)
+        .Voice => u.wishes.push(.Voice)
+        .Subtitles => u.wishes.push(.Subtitles)
+        .SaveCC => u.wishes.push(.SaveCC)
+        .Export => u.wishes.push(.Export)
+        .Nothing => {
+            // Escape while a block is in somebody's hand puts it back.
+            if u.held is .Some(h) { if h.moved { let _ = u.e.back() }; u.held = .None; u.e.holding = false; return }
+            u.pick = ""
+        }
+        .Snap => u.snap = !u.snap
+        .Guides => {
+            u.guides = !u.guides
+            if u.guides { u.tell("Preview guides on. Exports stay clean.", false) }
+            else { u.tell("Preview guides off.", false) }
+        }
+        .Catalog => u.catalog = !u.catalog
+        .Folder => u.wishes.push(.Folder)
+        .Terminal => {
+            u.term.open = !u.term.open
+            u.term.want_focus = u.term.open
+            u.term.active = false
+        }
+        .Allow => u.wishes.push(.Allow)
+        .NewTab => u.wishes.push(.OpenTab)
+        .CopyTab => u.wishes.push(.CopyTab)
+        .EndTab => u.wishes.push(.CloseTab { i: u.tab() })
+        .NextTab => { if u.tabs.len() > 1 { u.wishes.push(.Tab { i: (u.tab() + 1) % u.tabs.len() }) } }
+        .TabBefore => { if u.tabs.len() > 1 { u.wishes.push(.Tab { i: (u.tab() + u.tabs.len() - 1) % u.tabs.len() }) } }
+    }
+}
+
+/// Which tab this is, from the left.
+priv fn Ui.tab(u: Ui) -> u64 { for i in 0..u.tabs.len() { if u.tabs[i].front { return i } }; 0 }
+
+priv fn Ui.under(u: Ui, id: str) -> bool { if u.e.p.clip(id) is .Some(i) { u.at > u.e.p.clips[i].start && u.at < u.e.p.clips[i].start + u.e.p.clips[i].length } else { false } }
+priv fn Ui.step(mut u: Ui, by: f64) { u.at = u.e.p.frame_at(std.num.clamp<f64>(u.at + by, 0.0, u.e.p.long())); u.wishes.push(.Seek) }
+priv fn Ui.zoom_by(mut u: Ui, by: f64) {
+    u.fits = false
+    // The playhead stays where it is, if it can be seen.
+    let x = u.x_of(u.at)
+    let hold = if x >= 0.0 && x <= u.lanes_w().to_f64() { x } else { u.lanes_w().to_f64() * 0.5 }
+    let t = u.left + hold / u.zoom
+    u.zoom = std.num.clamp<f64>(u.zoom * by, 2.0, 2400.0)
+    u.left = std.num.max<f64>(t - hold / u.zoom, 0.0)
+}
+
+// ── Dragging a block ─────────────────────────────────────────────────────────────────────────
+
+priv fn Ui.drag(mut u: Ui, id: str, ev: ui.DragEvent) {
+    let .Some(i) = u.e.p.clip(id) else { return }
+    if ev.kind is .Start {
+        u.pick = id.clone()
+        let c = u.e.p.clips[i]
+        let x0 = u.x_of(c.start)
+        let x1 = u.x_of(c.start + c.length)
+        let grip = std.num.min<f64>(9.0, (x1 - x0) * 0.25)
+        let x = ev.start_x.to_f64() - HEAD.to_f64()
+        let part: Part = if x < x0 + grip { .Start } else if x > x1 - grip { .End } else { .All }
+        let row = u.e.p.track(c.track) ?? 0
+        u.held = .Some(Held { id: id.clone(), part, start: c.start, length: c.length, track: c.track.clone(), row })
+        return
+    }
+    let .Some(held) = u.held else { return }
+    let h = held.clone()
+    if h.id != id { return }
+    if ev.kind is .Cancel || ev.kind is .End {
+        u.held = .None
+        if ev.kind is .Cancel && h.moved { let _ = u.e.back() }
+        else if h.stuck.len() > 0 { u.tell(h.stuck, true) }
+        return
+    }
+    if !h.moved && ev.dx.abs() < 3.0 && ev.dy.abs() < 3.0 { return }
+    h.moved = true
+    h.stuck = ""
+    let by = ev.dx.to_f64() / u.zoom
+    let why: Option<str> = .None
+    if h.part is .All {
+        let start = std.num.max<f64>(h.start + by, 0.0)
+        let (to, line) = u.snapped(start, h.length, id)
+        h.snap = line
+        let track = u.track_at(h, ev.dy)
+        let at = u.e.p.frame_at(to)
+        // Where others are in the way, it goes to the nearest place that's free.
+        let best: Option<f64> = if u.e.p.room(track, at, h.length, id) { .Some(at) } else { u.nearest(track, at, h.length, id) }
+        if best is .Some(b) {
+            if b != at { h.snap = .None }
+            why = try { u.e.move_to(id, b, track, "drag", u.now)?; .None } catch { Oops { said } => .Some(said.clone()) }
+        }
+    } else if h.part is .Start {
+        let (to, line) = u.snapped_edge(std.num.max<f64>(h.start + by, 0.0), id)
+        h.snap = line
+        let end = h.start + h.length
+        why = try { u.e.trim(id, u.held_in(id, to, end, true), end, "drag", u.now)?; .None } catch { Oops { said } => .Some(said.clone()) }
+    } else {
+        let (to, line) = u.snapped_edge(h.start + h.length + by, id)
+        h.snap = line
+        why = try { u.e.trim(id, h.start, u.held_in(id, to, h.start, false), "drag", u.now)?; .None } catch { Oops { said } => .Some(said.clone()) }
+    }
+    if why is .Some(w) { h.stuck = w.clone() }
+    u.held = .Some(move h)
+}
+
+/// An end of a clip goes no further than its neighbour, its file and its other end let it.
+priv fn Ui.held_in(u: Ui, id: str, to: f64, other: f64, start: bool) -> f64 {
+    let .Some(i) = u.e.p.clip(id) else { return to }
+    let c = u.e.p.clips[i]
+    let least = 2.0 / u.e.p.fps.to_f64()
+    let t = to
+    if start {
+        t = std.num.min<f64>(t, other - least)
+        for o in u.e.p.clips { if o.track == c.track && o.id != id && o.start < other - 0.001 && o.start + o.length > t { t = o.start + o.length } }
+        if u.e.longs.contains(c.src) { t = std.num.max<f64>(t, c.start - c.from / c.speed) }
+    } else {
+        t = std.num.max<f64>(t, other + least)
+        for o in u.e.p.clips { if o.track == c.track && o.id != id && o.start > other - 0.001 && o.start < t { t = o.start } }
+        if u.e.longs.lookup(c.src) is .Some(long) { t = std.num.min<f64>(t, c.start + (long - c.from) / c.speed) }
+    }
+    let f = u.e.p.fps.to_f64()
+    // Whole frames, and on the side that's allowed.
+    if start { std.f64.ceil(t * f - 0.01) / f } else { std.f64.floor(t * f + 0.01) / f }
+}
+
+/// The track under the pointer, for a block that began on `h.row` and was pulled down by `dy`.
+priv fn Ui.track_at(u: Ui, h: Held, dy: f32) -> str {
+    let p = u.e.p
+    let y: f32 = 0.0
+    for i in 0..p.tracks.len() { if p.tracks[i].id == h.track { break }; y += row_h(p, p.tracks[i].id) + GAP }
+    y += row_h(p, h.track) * 0.5 + dy
+    let top: f32 = 0.0
+    for i in 0..p.tracks.len() {
+        top += row_h(p, p.tracks[i].id) + GAP
+        if y < top { return p.tracks[i].id.clone() }
+    }
+    if p.tracks.len() > 0 { p.tracks[p.tracks.len() - 1].id.clone() } else { h.track.clone() }
+}
+
+/// Moves a time to the end of a clip or to the playhead, if one is within a few points. Then also where that is.
+priv fn Ui.snapped_edge(u: Ui, t: f64, id: str) -> (f64, Option<f64>) {
+    if !u.snap { return (t, .None) }
+    let near = 8.0 / u.zoom
+    let best = t
+    let line: Option<f64> = .None
+    let far = near
+    if (t - u.at).abs() < far { far = (t - u.at).abs(); best = u.at; line = .Some(u.at) }
+    if t.abs() < far { far = t.abs(); best = 0.0; line = .Some(0.0) }
+    for c in u.e.p.clips {
+        if c.id == id { continue }
+        for x in [c.start, c.start + c.length] { if (t - x).abs() < far { far = (t - x).abs(); best = x; line = .Some(x) } }
+    }
+    (best, line)
+}
+priv fn Ui.snapped(u: Ui, start: f64, length: f64, id: str) -> (f64, Option<f64>) {
+    let (a, l0) = u.snapped_edge(start, id)
+    let (b, l1) = u.snapped_edge(start + length, id)
+    if l0.is_some() && (!l1.is_some() || (a - start).abs() <= (b - start - length).abs()) { return (a, l0) }
+    if l1.is_some() { return (std.num.max<f64>(b - length, 0.0), l1) }
+    (start, .None)
+}
+
+priv fn Ui.nearest(u: Ui, track: str, at: f64, length: f64, id: str) -> Option<f64> {
+    let best: Option<f64> = .None
+    let far: f64 = 1000000.0
+    for c in u.e.p.clips {
+        if c.track != track || c.id == id { continue }
+        for x in [c.start + c.length, c.start - length] {
+            if x < -0.0001 || !u.e.p.room(track, x, length, id) { continue }
+            if (x - at).abs() < far { far = (x - at).abs(); best = .Some(std.num.max<f64>(x, 0.0)) }
+        }
+    }
+    best
+}

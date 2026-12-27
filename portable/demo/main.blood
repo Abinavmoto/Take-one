@@ -1,0 +1,126 @@
+namespace takefilm
+
+priv struct Problem { message:str }
+priv fn problem(s:str) -> Problem { Problem { message:s.clone() } }
+priv const HELP:str="Usage: take-one-render output.mov [--vertical] [--seconds 1..60] [--title TEXT] [--image still.png] [--voice stereo.wav]"
+
+// Read only a bounded, local regular file.
+priv fn input(path:str) -> Vec<u8> needs { std.sys.Fs } fails { Problem } {
+    let f=std.sys.Fs.lstat(path) catch { _ => fail problem("Cannot inspect input file.") }
+    if !(f.kind is .File) || f.len>33_554_432 { fail problem("Use regular files up to 32 MiB.") }
+    std.sys.Fs.read(path) catch { _ => fail problem("Cannot read file.") }
+}
+priv fn tag(raw:[u8],pos:u64,s:str) -> bool {
+    if pos+s.len()>raw.len() { return false }
+    for i in 0..s.len() { if raw[pos+i]!=s.byte(i) { return false } }
+    true
+}
+priv fn voice(raw:[u8],n:u64) -> Vec<u8> fails { Problem } {
+    if !tag(raw,0,"RIFF") || !tag(raw,8,"WAVE") { fail problem("Expected a RIFF WAV.") }
+    let ok=false
+    let i=12u64
+    while i+8<=raw.len() {
+        let size=std.bytes.load_u32_le(raw,i+4).to_u64()
+        let p=i+8
+        if p+size>raw.len() { fail problem("Truncated WAV chunk.") }
+        if tag(raw,i,"fmt ") {
+            ok=size>=16 && std.bytes.load_u16_le(raw,p)==1 && std.bytes.load_u16_le(raw,p+2)==2 && std.bytes.load_u32_le(raw,p+4)==48000 && std.bytes.load_u16_le(raw,p+12)==4 && std.bytes.load_u16_le(raw,p+14)==16
+        }
+        if tag(raw,i,"data") && ok {
+            if size==0 || size%4!=0 || size>n { fail problem("Empty, incomplete or overlong WAV. Increase --seconds to fit your take.") }
+            let pcm=raw[p..p+size].to_vec()
+            while pcm.len()<n { pcm.push(0u8) }
+            return move pcm
+        }
+        i=p+size+(size%2)
+    }
+    fail problem("Use a 48 kHz stereo PCM16 WAV.")
+}
+
+// Center-crop and push in under a transparent Blood title layer.
+priv fn composite(mut pixels:Vec<u8>,img:image.Image,w:u32,h:u32,t:f32) {
+    let iw=img.w.to_f32()
+    let ih=img.h.to_f32()
+    let scale=std.num.min<f32>(iw/w.to_f32(),ih/h.to_f32())/(1.0+bl.ease(t)*0.23)
+    let left=(iw-w.to_f32()*scale)*0.5
+    let top=(ih-h.to_f32()*scale)*0.5
+    for y in 0..h {
+        let sy=std.num.min<u32>((top+(y.to_f32()+0.5)*scale).to_u32(),img.h-1)
+        for x in 0..w {
+            let sx=std.num.min<u32>((left+(x.to_f32()+0.5)*scale).to_u32(),img.w-1)
+            let i=(y.to_u64()*w.to_u64()+x.to_u64())*4
+            let j=(sy.to_u64()*img.w.to_u64()+sx.to_u64())*4
+            let a=pixels[i+3].to_u32()
+            let b=img.pixels[j+3].to_u32()
+            for k in 0..3u64 {
+                let bg=img.pixels[j+k].to_u32()*b/255
+                pixels[i+k]=((pixels[i+k].to_u32()*a+bg*(255-a)+127)/255).to_u8()
+            }
+            pixels[i+3]=255
+        }
+    }
+}
+priv fn run(args:[str]) needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
+    if args.len()<1 || !args[0].ends_with(".mov") { fail problem(HELP) }
+    let dest=args[0]
+    if std.sys.Fs.exists(dest) catch { _ => true } { fail problem("Output exists or is inaccessible. Choose a fresh path.") }
+    let tall=false
+    let secs=6u32
+    let label=""
+    let file=""
+    let audio=""
+    let i=1u64
+    while i<args.len() {
+        if args[i]=="--vertical" { tall=true; i+=1; continue }
+        if i+1>=args.len() { fail problem(HELP) }
+        let val=args[i+1]
+        if val.len()==0 { fail problem(HELP) }
+        if args[i]=="--seconds" {
+            if val.len()>2 { fail problem(HELP) }
+            secs=0
+            for k in 0..val.len() {
+                if val.byte(k)<48 || val.byte(k)>57 { fail problem(HELP) }
+                secs=secs*10+val.byte(k).to_u32()-48
+            }
+            if secs==0 || secs>60 { fail problem(HELP) }
+        } else if args[i]=="--title" {
+            if val.len()>30 { fail problem("Use a title of at most 30 characters.") }
+            for k in 0..val.len() { if val.byte(k)<32 || val.byte(k)>126 { fail problem("Use printable ASCII for the portable font.") } }
+            label=val.clone()
+        } else if args[i]=="--image" { file=val.clone() }
+        else if args[i]=="--voice" { audio=val.clone() }
+        else { fail problem(HELP) }
+        i+=2
+    }
+    let photo=file.len()>0
+    if label.len()==0 { label=if photo {"TAKE ONE"} else {"THE SLIDER CRANK"} }
+    let (w,h)=if tall {(360u32,640u32)} else {(640u32,360u32)}
+    let fps=24u32
+    let pcm:Vec<u8> = if audio.len()>0 { voice(input(audio)?,secs.to_u64()*192000)? } else { [] }
+    let img=if photo {
+        let raw=input(file)?
+        image.decode(raw.view_of(),image.Caps { max_pixels:16_000_000 }) catch { _ => fail problem("Unsupported image. Use a PNG or JPEG of 16 MP or less.") }
+    } else { image.Image { w:0,h:0,pixels:[] } }
+    let m=movie.Mov {width:w,height:h,fps}
+    for frame in 0..secs*fps {
+        let t=frame.to_f32()/fps.to_f32()
+        let pen=bl.pen([t,secs.to_f32(),w.to_f32(),h.to_f32()],[])
+        draw(mut pen,label,photo)
+        let rgba=raster.render(pen) catch { raster.Error {detail} => fail problem(detail) }
+        if photo { composite(mut rgba,img,w,h,t/secs.to_f32()) }
+        let jpeg=image.jpeg_encode(image.Image {w,h,pixels:move rgba},90) catch { _ => fail problem("JPEG encoding failed.") }
+        if !m.add(jpeg.view_of()) { fail problem("Invalid frame or 256 MiB movie limit reached.") }
+    }
+    let bytes=m.finish(pcm.view_of())
+    if bytes.len()==0 { fail problem("Could not finalize the movie. Check sound length or reduce duration.") }
+    if std.sys.Fs.exists(dest) catch { _ => true } { fail problem("Output already exists.") }
+    std.sys.Fs.write_atomic(dest,bytes.view_of()) catch { _ => fail problem("Failed to save the movie.") }
+    std.sys.Stdio.eprintln("Wrote $dest ($w x $h, 24 fps)")
+}
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args=std.os.args()
+        if args.len()==1 && args[0]=="--help" { std.sys.Stdio.eprintln(HELP); return 0u8 }
+        try { run(args.view_of())?; 0u8 } catch { Problem {message} => { std.sys.Stdio.eprintln(message); 1u8 } }
+    }
+}

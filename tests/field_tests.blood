@@ -1,0 +1,42 @@
+namespace field
+
+priv fn has_label(p:bl.Pen, label:str) -> bool {
+    for shape in p.shapes {
+        if shape.kind==bl.TEXT {
+            let at=shape.at.to_u64()
+            let value=std.text.from_utf8_slice(p.words[at..at+shape.len.to_u64()]) ?? ""
+            if value==label {return true}
+        }
+    }
+    false
+}
+
+test "the machine demo needs no images or video and keeps the annotation inside both layouts" {
+    for tall in [true,false] {
+        let w=if tall {1080.0f32} else {1280.0f32}
+        let h=if tall {1920.0f32} else {720.0f32}
+        for i in 0..540u32 {
+            let p=bl.pen([i.to_f32()/30.0,18.0,w,h],[])
+            draw(mut p)
+            assert p.shapes.len()>=100 && p.shapes.len()<bl.MOST
+            for shape in p.shapes {
+                assert shape.kind!=bl.VIDEO && shape.kind!=bl.IMAGE
+                if shape.kind==bl.TEXT {
+                    assert shape.x>=0.0 && shape.x<=w && shape.y>=0.0 && shape.y<h*0.70
+                }
+            }
+        }
+    }
+}
+
+test "a gap removes the report and a later projection is visibly distinct from a detection" {
+    for t in [0.0f32,4.0,6.09,6.1,8.94,8.95,11.0,13.4,15.69,15.7,17.96] {
+        let p=bl.pen([t,18.0,1080.0,1920.0],[])
+        draw(mut p)
+        let gap=t>=6.1 && t<8.95
+        let prediction=t>=13.4 && t<15.7
+        assert has_label(p,"Box missing")==gap
+        assert has_label(p,"PREDICTED")==prediction
+        assert has_label(p,"ID 2")==(!prediction && !gap)
+    }
+}

@@ -1,0 +1,27 @@
+namespace status
+
+pub fn draw(mut p:bl.Pen) {
+    let signature=p.words("Signature","TAKE ONE")
+    let mint=p.color("Accent",0x77f2c6)
+    let tall=p.h>p.w
+    let u=std.num.min<f32>(p.w,p.h)
+    let side=p.w*0.065
+    let y=if tall {p.h*0.633} else {p.h*0.824}
+    let key=p.t>=6.1 && p.t<8.95
+    let pred=p.t>=13.4 && p.t<15.7
+    let color=if key || pred {bl.rgb(0xffb471)} else {mint}
+    let text=if key {"NO REPORT"} else if pred {"ESTIMATE"} else if p.t>=15.7 {"MATCH"} else {"DETECTED"}
+    p.circle(x:side+u*0.009,y:y,r:u*0.008,color:color)
+    p.text(text,x:side+u*0.033,y:y,size:u*0.030,weight:.Mono,color:color)
+    let y2=if tall {p.h*0.895} else {p.h*0.918}
+    let label=if key {"GAP"} else if pred {"PROJECTION"} else {"TRACK"}
+    p.text(label,x:p.w-side,y:y,size:u*0.030,weight:.Mono,align:.Right,color:bl.rgb(0x9bb0bd))
+    let size=std.num.min<f32>(0.027*u,0.20*p.w*30.0/std.num.max<f32>(1.0,p.wide(signature,size:30.0,weight:.Mono)))
+    p.text(signature,x:side,y:y2,size:size,color:bl.rgb(0xe9eced),weight:.Mono)
+    let x=p.w*0.30
+    let width=p.w-side-x
+    p.box(x:x,y:y2-1.5,w:width,h:3.0,color:bl.rgb(0x344759))
+    let progress=p.ramp(0.0,18.0)
+    p.box(x:x,y:y2-2.0,w:width*progress,h:4.0,color:color)
+    p.circle(x:x+width*progress,y:y2,r:u*0.006,color:color)
+}

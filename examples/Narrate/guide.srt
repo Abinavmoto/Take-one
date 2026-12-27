@@ -1,0 +1,39 @@
+1
+00:00:00,000 --> 00:00:02,300
+See that truck
+on the right?
+
+2
+00:00:02,300 --> 00:00:04,500
+The tracker gives
+it ID two.
+
+3
+00:00:04,500 --> 00:00:06,100
+Watch the box
+around it.
+
+4
+00:00:06,100 --> 00:00:08,950
+The box disappears.
+The truck keeps moving.
+
+5
+00:00:08,950 --> 00:00:11,000
+Same truck.
+Same ID.
+
+6
+00:00:11,000 --> 00:00:13,400
+The tracker remembers
+past positions.
+
+7
+00:00:13,400 --> 00:00:15,700
+It predicts where
+the truck will be.
+
+8
+00:00:15,700 --> 00:00:18,000
+When the box returns,
+it checks the fit.

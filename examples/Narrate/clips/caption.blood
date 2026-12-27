@@ -1,0 +1,86 @@
+namespace caption
+
+// A cue is one block. Every word keeps the same position as the highlight moves.
+// A bad timing list falls back to ordinary subtitles, including after a text edit.
+priv fn focus(t: f32, timings: str, count: u64) -> (bool, u64) {
+    if timings.len() == 0 || count == 0 || count > 80 { return (false, count) }
+    let spans = timings.split(",")
+    if spans.len() != count { return (false, count) }
+    let prior: f32 = 0.0
+    let active = count
+    for i in 0..count {
+        let pair = spans[i].split(":")
+        if pair.len() != 2 { return (false, count) }
+        let a = (std.num.parse_f64(pair[0].trim()) ?? -1.0).to_f32()
+        let b = (std.num.parse_f64(pair[1].trim()) ?? -1.0).to_f32()
+        if !(a >= prior && b > a && b <= 86400.0) { return (false, count) }
+        if t >= a && t < b { active = i }
+        prior = b
+    }
+    (true, active)
+}
+
+// Never break up a word into bytes or letters. Keep combining marks with the base.
+priv fn tokens(line: str) -> Vec<str> {
+    let parts: Vec<str> = []
+    for word in line.split(" ") {
+        if word.len() > 0 { parts.push(word.clone()) }
+    }
+    parts
+}
+
+priv fn row(mut p: bl.Pen, line: str, words: [str], start: u64, timed: bool,
+    active: u64, size: f32, y: f32, accent: bl.Color) {
+    if line.len() == 0 { return }
+    let cx = p.w * 0.5
+    if !timed {
+        p.text(line, x: cx, y: y, size: size, align: .Center, weight: .Bold)
+        return
+    }
+    let x = cx - p.wide(line, size: size, weight: .Bold) * 0.5
+    let gap = p.wide(" ", size: size, weight: .Bold)
+    for i in 0..words.len() {
+        let ink = if i + start == active { accent } else { bl.WHITE }
+        p.text(words[i], x: x, y: y, size: size, weight: .Bold, color: ink)
+        x += p.wide(words[i], size: size, weight: .Bold) + gap
+    }
+}
+
+pub fn draw(mut p: bl.Pen) {
+    let a = tokens(p.words("Line1", ""))
+    let b = tokens(p.words("Line2", ""))
+    let mint = p.color("Accent", 0x6bf2c2)
+    let tall = p.h > p.w
+    let height = bl.clamp01(p.number("Height", if tall { 0.79 } else { 0.82 }, 0.0, 1.0))
+    let factor = std.num.clamp<f32>(p.number("Size", 1.0, 0.5, 1.5), 0.5, 1.5)
+    let plate = p.toggle("Plate", true)
+    let timings = p.words("Timings", "")
+    if a.len() + b.len() == 0 { return }
+    let first = std.text.join(a, " ")
+    let second = std.text.join(b, " ")
+    let (timed, active) = focus(p.t, timings, a.len() + b.len())
+    let side = std.num.min<f32>(p.w, p.h)
+    let size = side * (if tall { 0.064 } else { 0.057 }) * factor
+    let limit = p.w * (if tall { 0.78 } else { 0.84 })
+    let width: f32 = 0.0
+    for _ in 0..6u32 {
+        let w1 = p.wide(first, size: size, weight: .Bold)
+        let w2 = p.wide(second, size: size, weight: .Bold)
+        width = std.num.max<f32>(w1, w2)
+        if width <= limit { break }
+        size *= limit * 0.98 / width
+    }
+
+    let two = a.len() > 0 && b.len() > 0
+    let offset = if two { size * 0.62 } else { 0.0 }
+    let half = size * 0.80 + offset
+    let inset = half + side * 0.025
+    let center = std.num.clamp<f32>(height * p.h, inset, p.h - inset)
+    if plate {
+        let wide = width + size * 0.96
+        p.box(x: (p.w - wide) * 0.5, y: center - half, w: wide, h: half * 2.0,
+              round: size * 0.32, color: bl.rgb(0x091321).fade(0.90))
+    }
+    row(mut p, first, a.view_of(), 0, timed, active, size, center - offset, mint)
+    row(mut p, second, b.view_of(), a.len(), timed, active, size, center + offset, mint)
+}

@@ -1,0 +1,145 @@
+/// Read timed text as data. Caption words never become Blood source.
+namespace bloodline
+
+pub struct Subtitle {
+    start: f64
+    end: f64
+    first: str
+    second: str = ""
+    /// Start:end pairs in seconds relative to the cue. Empty for phrase-only timing.
+    timings: str = ""
+}
+
+priv fn sub_digits(s: str) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() { if s.byte(i) < '0' || s.byte(i) > '9' { return false } }
+    true
+}
+
+priv fn sub_stamp(raw: str) -> f64 fails { Oops } {
+    let s = raw.trim().replace(",", ".")
+    let parts = s.split(":")
+    if parts.len() != 3 || !sub_digits(parts[0]) || !sub_digits(parts[1]) {
+        fail oops("Use HH:MM:SS,mmm for each subtitle time.")
+    }
+    let sec = parts[2].split(".")
+    if sec.len() != 2 || !sub_digits(sec[0]) || !sub_digits(sec[1]) || sec[1].len() > 3 {
+        fail oops("Use HH:MM:SS,mmm for each subtitle time.")
+    }
+    let h = std.num.parse_u64(parts[0]) ?? 99u64
+    let m = std.num.parse_u64(parts[1]) ?? 99u64
+    let n = std.num.parse_u64(sec[0]) ?? 99u64
+    let frac = std.num.parse_u64(sec[1]) ?? 0u64
+    if h >= 24 || m >= 60 || n >= 60 { fail oops("Subtitle time out of range.") }
+    let ms = frac * (if sec[1].len() == 1 { 100u64 } else if sec[1].len() == 2 { 10u64 } else { 1u64 })
+    (h * 3600000 + m * 60000 + n * 1000 + ms).to_f64() / 1000.0
+}
+
+/// Find a space near the midpoint, counting Unicode scalars instead of bytes.
+pub fn sub_wrap(s: str) -> (str, str) {
+    let n = 0u64
+    for i in 0..s.len() { if s.byte(i) & 0xc0u8 != 0x80u8 { n += 1 } }
+    if n <= 25 { return (s.clone(), "") }
+    let (k, split_at, distance) = (0u64, 0u64, n)
+    for i in 0..s.len() {
+        if s.byte(i) == ' ' {
+            let d = if k < n / 2 { n / 2 - k } else { k - n / 2 }
+            if d < distance { distance = d; split_at = i }
+        }
+        if s.byte(i) & 0xc0u8 != 0x80u8 { k += 1 }
+    }
+    if split_at == 0 { return (s.clone(), "") }
+    (s[0..split_at].trim().clone(), s[split_at + 1..s.len()].trim().clone())
+}
+
+priv fn sub_validate(at: f64, until: f64, prev: f64, n: u64) fails { Oops } {
+    if !(at >= 0.0 && until < 86400.0 && until - at >= 0.0099999) {
+        fail oops("Caption $n needs a positive duration of at least 10 ms within a day.")
+    }
+    if at < prev { fail oops("Caption $n overlaps the previous cue or is out of order.") }
+}
+
+pub fn parse_srt(text: str) -> Vec<Subtitle> fails { Oops } {
+    if text.len() > 4000000 || text.contains("\u{0}") { fail oops("Use a UTF-8 SRT file up to 4 MB.") }
+    let lines = text.replace("\r\n", "\n").replace("\r", "\n").replace("\u{feff}", "").split("\n")
+    let result: Vec<Subtitle> = []
+    let prev = 0.0f64
+    let i = 0u64
+    while i < lines.len() {
+        if lines[i].trim().len() == 0 { i += 1; continue }
+        let n = result.len() + 1
+        if sub_digits(lines[i].trim()) { i += 1 }
+        if i == lines.len() { fail oops("Caption $n is missing a time range.") }
+        let times = lines[i].split("-->")
+        if times.len() != 2 { fail oops("Expected start --> end at caption $n.") }
+        let at = sub_stamp(times[0])?
+        let until = sub_stamp(times[1])?
+        sub_validate(at, until, prev, n)?
+        prev = until
+        i += 1
+        let first = ""
+        let second = ""
+        while i < lines.len() && lines[i].trim().len() > 0 {
+            let line = lines[i].trim()
+            if line.contains("-->") { fail oops("Separate subtitle cues with a blank line.") }
+            if first.len() == 0 { first = line.clone() }
+            else { if second.len() > 0 { second.push(" ") }; second.push(line) }
+            i += 1
+        }
+        if first.len() == 0 { fail oops("Caption $n has no text.") }
+        if second.len() == 0 {
+            let (a, b) = sub_wrap(first)
+            first = move a
+            second = move b
+        }
+        result.push(Subtitle { start: at, end: until, first: move first, second: move second })
+    }
+    if result.len() == 0 { fail oops("No subtitles found.") }
+    result
+}
+
+@derive(std.Json)
+priv struct CastSubWord { start: f64, end: f64, text: str }
+@derive(std.Json)
+priv struct CastSubPhrase { words: Vec<CastSubWord> }
+@derive(std.Json)
+priv struct CastSubList { phrases: Vec<CastSubPhrase> = [], hidden: bool = false }
+@derive(std.Json)
+priv struct CastSubFile { captions: Option<CastSubList> = .None }
+
+pub fn parse_cast_words(text: str) -> Vec<Subtitle> fails { Oops } {
+    let data = std.json.decode<CastSubFile>(text) catch { _ => fail oops("Cannot read Bloodcast word timings from cast.json.") }
+    let .Some(captions) = data.captions else { return [] }
+    if captions.hidden { return [] }
+    let out: Vec<Subtitle> = []
+    let prev = 0.0f64
+    for phrase in captions.phrases {
+        let i = 0u64
+        while i < phrase.words.len() {
+            let at = phrase.words[i].start
+            let text_line = ""
+            let times = ""
+            let stop = std.num.min<u64>(i + 7, phrase.words.len())
+            let until = phrase.words[stop - 1].end
+            sub_validate(at, until, prev, out.len() + 1)?
+            while i < stop {
+                let w = phrase.words[i]
+                if !(w.start >= prev && w.end >= w.start && w.end <= until) || w.text.trim().len() == 0 || w.text.contains("\u{0}") {
+                    fail oops("Check the word timings and text in Bloodcast.")
+                }
+                let interval = "${short(w.start - at)}:${short(w.end - at)}"
+                for word in w.text.replace("\t", " ").replace("\n", " ").replace("\r", " ").split(" ") {
+                    if word.len() == 0 { continue }
+                    if text_line.len() > 0 { text_line.push(" "); times.push(",") }
+                    text_line.push(word)
+                    times.push(interval)
+                }
+                prev = w.end
+                i += 1
+            }
+            let (a, b) = sub_wrap(text_line)
+            out.push(Subtitle { start: at, end: until, first: move a, second: move b, timings: move times })
+        }
+    }
+    out
+}

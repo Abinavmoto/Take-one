@@ -1,0 +1,126 @@
+/// Small adapter for the existing file picker. Only the template bundled with
+/// this app is copied as code. Input text goes into per-clip string controls.
+namespace bloodline
+
+priv fn narration_read(path: str) -> str needs { std.sys.Fs } fails { Oops } {
+    let stat = std.sys.Fs.lstat(path) catch { _ => fail oops("Cannot find the caption file.") }
+    if stat.kind != std.sys.FileKind.File || stat.len > 64000000 { fail oops("Select a regular UTF-8 file smaller than 64 MB.") }
+    std.sys.Fs.read_text(path) catch { _ => fail oops("Cannot read the captions. Save them as UTF-8 text.") }
+}
+
+priv fn narration_src(dir: str, base: str, ext: str) -> str needs { Mac } {
+    let name = "$base.$ext"
+    let n = 2u64
+    while Mac.stamp("$dir/$name") != 0i64 {
+        name = "$base-$n.$ext"
+        n += 1
+    }
+    name
+}
+
+priv fn Tab.voice_load(mut t: Tab, voice: bool, paths: str) -> str needs { Mac, std.sys.Fs } fails { Oops } {
+    let audio = ""
+    let captions = ""
+    let cast = ""
+    for path in paths.split("\n") {
+        if path.len() == 0 { continue }
+        let low = lower(path)
+        if low.ends_with(".cast") && cast.len() == 0 { cast = "$path/cast.json" }
+        else if file_name(path) == "cast.json" && cast.len() == 0 { cast = path.clone() }
+        else if voice && kind_of(path) is .Sound && audio.len() == 0 { audio = path.clone() }
+        else if (low.ends_with(".srt") || low.ends_with(".txt")) && captions.len() == 0 { captions = path.clone() }
+        else { fail oops(if voice { "Choose audio with optional SRT or TXT, or select cast.json alone." } else { "Select an SRT, a plain text script or cast.json." }) }
+    }
+    if cast.len() > 0 && (audio.len() > 0 || captions.len() > 0) { fail oops("Select cast.json alone. To add a separate script choose mic.m4a and your script together.") }
+    let p = t.u.e.p.clone()
+    let dir = t.u.dir.clone()
+    let at = p.frame_at(t.u.at)
+    let offset = 0.0f64
+    let cards: Vec<Subtitle> = []
+    if cast.len() > 0 {
+        let json = narration_read(cast)?
+        if voice {
+            offset = microphone_offset(json)?
+            let parent = std.path.parent(cast) catch { _ => fail oops("Choose cast.json from a saved take.") }
+            audio = "$parent/mic.m4a"
+        }
+        cards = parse_cast_words(json)?
+        if !voice && cards.len() == 0 { fail oops("No visible word timings in this take. Select a caption script or SRT instead.") }
+    }
+    let sound = ""
+    let stem_id = ""
+    let duration = 0.0f64
+    if voice {
+        if audio.len() == 0 { fail oops("Select the audio with your script or use CC for captions only.") }
+        let stat = std.sys.Fs.lstat(audio) catch { _ => fail oops("Missing recording. Choose the saved audio file.") }
+        if stat.kind != std.sys.FileKind.File { fail oops("Choose a regular audio file.") }
+        let info = Mac.media(audio)
+        if info <= 0 || (info & 0x20000000000i64) == 0i64 { fail oops("This file has no readable audio track.") }
+        duration = (info & 0xffffffffffi64).to_f64() / 1000.0
+        let ext = lower(audio).split(".")
+        // Two different Bloodcast takes can both be named mic.m4a and have
+        // identical lengths. Never reuse a voice recording based on file size.
+        sound = narration_src(dir, "media/narration", ext[ext.len() - 1])
+        stem_id = place_voice(mut p, sound, at, duration, offset)?
+    }
+    if captions.len() > 0 {
+        let text = narration_read(captions)?
+        if lower(captions).ends_with(".txt") {
+            let span = if voice { duration } else { p.long() - at }
+            cards = time_cards(text, span, p.fps)?
+        } else { cards = parse_srt(text)? }
+    }
+    if cards.len() == 0 && !voice { fail oops("No captions found.") }
+    let script = narration_src(dir, "clips/caption", "blood")
+    let first = place_subtitles(mut p, script, at, cards)?
+    p.check()?
+    if cards.len() > 0 {
+        let code = read_text("${t.home.root}/templates/caption.blood") ?? fail oops("Missing studio/templates/caption.blood. Keep the app with its studio folder.")
+        try {
+            std.sys.Fs.make_dir_all("$dir/clips")?
+            std.sys.Fs.write_atomic("$dir/$script", std.bytes.of_str(code))?
+        } catch { std.sys.IoError { .. } => fail oops("Could not save the overlay template.") }
+    }
+    if voice {
+        try {
+            std.sys.Fs.make_dir_all("$dir/media")?
+            let _ = std.sys.Fs.copy_file(audio, "$dir/$sound")?
+        } catch { std.sys.IoError { .. } => fail oops("Could not copy the narration. Check space and file permissions.") }
+        t.u.e.longs.insert(sound.clone(), duration)
+    }
+    t.u.e.commit(move p, "", t.u.now)?
+    t.u.pick = if voice { stem_id.clone() } else { first.clone() }
+    t.u.at = if voice { at } else { at + cards[0].start }
+    t.drawn = -1i64
+    t.u.act(.Fit)
+    let note = if cast.len() > 0 { " · original recording time" } else if lower(captions).ends_with(".txt") { " · estimated timing" } else { "" }
+    let status = if voice { if cards.len() > 0 { "Voice + ${cards.len()} captions" } else { "Voice-over" } } else { "${cards.len()} captions" }
+    "$status added$note. ⌘Z to undo."
+}
+
+pub fn Tab.voice_pick(mut t: Tab, voice: bool) needs { Mac, std.sys.Fs } {
+    if t.u.exporting.is_some() || t.u.incoming_take.len() > 0 { t.u.tell("Wait for the current import or export to finish.", true); return }
+    t.u.playing = false
+    t.u.wishes.push(.Seek)
+    let buf = Vec.filled<u8>(16384, 0u8)
+    let n = Mac.pick(mut buf, 0u32)
+    if n == 0 { return }
+    let paths = std.text.from_utf8_slice(buf[0..n]) ?? ""
+    try {
+        let message = t.voice_load(voice, paths)?
+        t.u.tell(message, false)
+    } catch { Oops { said } => t.u.tell(said, true) }
+}
+
+/// If a subtitle is selected, save its track. Leave all previous files intact.
+pub fn Tab.save_cc(mut t: Tab) needs { Mac, std.sys.Fs } {
+    let lane = "Captions"
+    if t.u.e.p.clip(t.u.pick) is .Some(i) {
+        let c = t.u.e.p.clips[i]
+        if c.controls.contains("Line1") { lane = c.track.clone() }
+    } else if t.u.e.p.track(t.u.pick).is_some() && t.u.pick.starts_with("Captions") { lane = t.u.pick.clone() }
+    let text = srt_text(t.u.e.p, lane) catch { Oops { said } => { t.u.tell(said, true); return } }
+    let dest = narration_src(t.u.dir, "captions", "srt")
+    std.sys.Fs.write_atomic("${t.u.dir}/$dest", std.bytes.of_str(text)) catch { _ => { t.u.tell("Could not save subtitles.", true); return } }
+    t.u.tell("Saved $lane to $dest in the project folder.", false)
+}

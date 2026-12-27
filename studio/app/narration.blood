@@ -1,0 +1,156 @@
+/// The part of narration that is independent of the recorder, player and OS.
+namespace bloodline
+
+@derive(std.Json)
+priv struct NarrationFile { file: str, offset: f64 = 0.0, enabled: bool = true }
+@derive(std.Json)
+priv struct TakeTracks { tracks: Vec<NarrationFile> = [] }
+
+/// Bloodcast's word times and track offsets refer to the original screen clock.
+/// A narrator can record on any screen. Never load a path supplied by the JSON.
+pub fn microphone_offset(json: str) -> f64 fails { Oops } {
+    let meta = std.json.decode<TakeTracks>(json) catch { _ => fail oops("Select the cast.json of a saved Bloodcast recording.") }
+    for track in meta.tracks {
+        if track.file == "mic.m4a" {
+            if !track.enabled { fail oops("The microphone is disabled in this take. Enable it in Bloodcast or explicitly select mic.m4a.") }
+            if !(track.offset > -86400.0 && track.offset < 86400.0) { fail oops("Invalid mic offset.") }
+            return track.offset
+        }
+    }
+    fail oops("No mic.m4a track in this recording. Enable the microphone in Bloodcast before recording.")
+}
+
+/// A written script provides cards, not a transcript. Divide the available time
+/// by the number of words per line. Each card remains editable on the timeline.
+pub fn time_cards(text: str, duration: f64, fps: u32) -> Vec<Subtitle> fails { Oops } {
+    if text.len() > 1000000 || text.contains("\u{0}") { fail oops("Use a short plain UTF-8 script.") }
+    if !(duration > 0.0 && duration < 86400.0) || fps == 0u32 { fail oops("Place the playhead before the end, or choose your audio and text together.") }
+    let rows: Vec<str> = []
+    let counts: Vec<u64> = []
+    let total = 0u64
+    for raw in text.replace("\r", "\n").replace("\u{feff}", "").split("\n") {
+        let line = raw.trim().replace("\t", " ")
+        if line.len() == 0 { continue }
+        if line.len() > 600 { fail oops("Use one short caption per line. Split line ${rows.len() + 1}.") }
+        let w = 0u64
+        for part in line.split(" ") { if part.len() > 0 { w += 1 } }
+        if w == 0 { continue }
+        if w > 14 { fail oops("Use at most 14 words on line ${rows.len() + 1}.") }
+        total += w
+        counts.push(w)
+        rows.push(move line)
+    }
+    if total == 0 { fail oops("The script is empty.") }
+    let cues: Vec<Subtitle> = []
+    let frames = std.f64.floor(duration * fps.to_f64() + 0.000001).to_u64()
+    let n = 0u64
+    let from = 0u64
+    for i in 0..rows.len() {
+        n += counts[i]
+        let to = (frames * n + total / 2) / total
+        if to <= from { fail oops("Too many words for this length. Shorten the script or use a longer take.") }
+        let (a, b) = sub_wrap(rows[i])
+        // A rhythmic preview for scripts that have no recorded word markers.
+        // Quantize each change to a frame. Skip highlighting if it cannot fit.
+        let times = ""
+        if to - from >= counts[i] {
+            for j in 0..counts[i] {
+                let x = (to - from) * j / counts[i]
+                let y = (to - from) * (j + 1) / counts[i]
+                if j > 0 { times.push(",") }
+                times.push("${short(x.to_f64() / fps.to_f64())}:${short(y.to_f64() / fps.to_f64())}")
+            }
+        }
+        cues.push(Subtitle { start: from.to_f64() / fps.to_f64(), end: to.to_f64() / fps.to_f64(), first: move a, second: move b, timings: move times })
+        from = to
+    }
+    cues
+}
+
+priv fn voice_lane(mut p: Project, label: str, at: f64, length: f64, front: bool) -> str {
+    if p.track(label).is_some() && p.room(label, at, length, "") { return label.clone() }
+    let name = p.free_id(label)
+    let track = Track { id: name.clone() }
+    if front { try { p.tracks.insert(0, move track)? } catch { _ => () } }
+    else { p.tracks.push(move track) }
+    name
+}
+
+pub fn place_voice(mut p: Project, src: str, at: f64, duration: f64, offset: f64) -> str fails { Oops } {
+    if !(kind_of(src) is .Sound) { fail oops("Choose an audio file for the voice-over.") }
+    let start = at + std.num.max<f64>(0.0, offset)
+    let from = std.num.max<f64>(0.0, -offset)
+    let length = duration - from
+    if !(length >= 0.01 && start >= 0.0 && start + length < 86400.0) { fail oops("The voice-over has no usable audio at that offset.") }
+    let track = voice_lane(mut p, "Narration", start, length, false)
+    let id = p.free_id("voice")
+    let fx: Vec<Effect> = [filled(Effect { kind: "highpass" }), filled(Effect { kind: "compressor" }), filled(Effect { kind: "limiter" })]
+    p.clips.push(Clip { id: id.clone(), track: move track, src: src.clone(), start, from, length, effects: move fx })
+    id
+}
+
+pub fn place_subtitles(mut p: Project, src: str, at: f64, cards: Vec<Subtitle>) -> str fails { Oops } {
+    if cards.len() == 0 { return "" }
+    if cards.len() > 1200 { fail oops("Import up to 1200 captions per batch.") }
+    let end = cards[cards.len() - 1].end
+    if !(at >= 0.0 && at + end < 86400.0) { fail oops("Captions would run outside the timeline.") }
+    let before = p.clips.len()
+    let lane = voice_lane(mut p, "Captions", at + cards[0].start, end - cards[0].start, true)
+    let previous = 0.0f64
+    for i in 0..cards.len() {
+        let c = cards[i]
+        if c.start < previous || c.end - c.start < 0.0099999 { fail oops("Caption ${i+1} has invalid timing.") }
+        if c.first.len() + c.second.len() > 1024 || c.timings.len() > 2048 { fail oops("Shorten caption ${i+1}.") }
+        previous = c.end
+        let length = std.num.max<f64>(0.01, c.end - c.start)
+        let id = p.free_id("cc-${i + 1}")
+        let controls = Map.new<str, str>()
+        controls.insert("Line1", c.first.clone())
+        controls.insert("Line2", c.second.clone())
+        if c.timings.len() > 0 { controls.insert("Timings", c.timings.clone()) }
+        p.clips.push(Clip { id: move id, track: lane.clone(), src: src.clone(), start: at + c.start, length, controls: move controls })
+    }
+    p.clips[before].id.clone()
+}
+
+priv fn srt_timestamp(ms: u64) -> str {
+    let d = ms % 1000
+    let frac = if d < 10 { "00$d" } else if d < 100 { "0$d" } else { "$d" }
+    let h = ms / 3600000
+    let m = ms / 60000 % 60
+    let s = ms / 1000 % 60
+    "${if h < 10 { "0" } else { "" }}$h:${if m < 10 { "0" } else { "" }}$m:${if s < 10 { "0" } else { "" }}$s,$frac"
+}
+
+/// Export a single caption lane using current timeline positions, including
+/// corrections, trims and moves. Styles stay with the visual overlay.
+pub fn srt_text(p: Project, lane: str) -> str fails { Oops } {
+    let order: Vec<u64> = []
+    for i in 0..p.clips.len() {
+        let c = p.clips[i]
+        if c.track == lane && is_script(c.src) && c.controls.contains("Line1") { order.push(i) }
+    }
+    if order.len() == 0 { fail oops("No captions on $lane.") }
+    order.sort_by { (a: u64, b: u64) -> std.Ordering => p.clips[a].start.to_bits().cmp(p.clips[b].start.to_bits()) }
+    let out = ""
+    let last = 0u64
+    let n = 0u64
+    for i in order {
+        let c = p.clips[i]
+        let first = (c.controls.lookup("Line1") ?? "").trim().clone()
+        let second = (c.controls.lookup("Line2") ?? "").trim().clone()
+        if first.len() + second.len() == 0 { continue }
+        let start = std.f64.round(c.start * 1000.0).to_u64()
+        let end = std.f64.round((c.start + c.length) * 1000.0).to_u64()
+        if start < last || end >= 86400000 { fail oops("Check the timing of ${c.id} before exporting.") }
+        if first.contains("\n") || second.contains("\n") || first.contains("\r") || second.contains("\r") { fail oops("Use one line per field in ${c.id}.") }
+        last = end
+        n += 1
+        out.push("$n\n${srt_timestamp(start)} --> ${srt_timestamp(end)}\n")
+        if first.len() > 0 { out.push("$first\n") }
+        if second.len() > 0 { out.push("$second\n") }
+        out.push("\n")
+    }
+    if n == 0 { fail oops("The caption text is empty.") }
+    out
+}

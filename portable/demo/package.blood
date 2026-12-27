@@ -1,0 +1,5 @@
+Package {
+    name: "takefilm", entry: "takefilm.main",
+    caps: [.Fs,.Stdio,.Env],
+    deps: [Dep{name:"bl",caps:[]}, Dep{name:"raster",caps:[]}, Dep{name:"movie",caps:[]}, Dep{name:"image",caps:[]}]
+}

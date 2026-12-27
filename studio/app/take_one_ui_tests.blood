@@ -1,0 +1,19 @@
+namespace bloodline
+
+test "Take One guides are local and track toggles undo independently" {
+    let u = Ui {}
+    u.e.p.tracks = [Track { id: "Captions" }, Track { id: "Narration" }]
+    let before = u.e.p.clone()
+    u.act(.Guides)
+    assert u.guides && u.e.p == before && u.e.rev == 0
+    u.on(.ToggleTrack { id: "Narration", audio: true })
+    assert u.e.p.tracks[1].muted && !u.e.p.tracks[1].hidden
+    u.on(.ToggleTrack { id: "Captions", audio: false })
+    assert u.e.p.tracks[0].hidden && !u.e.p.tracks[0].muted
+    u.act(.Undo)
+    assert u.e.p.tracks[1].muted && !u.e.p.tracks[0].hidden
+    u.act(.Undo)
+    assert u.e.p == before
+    u.on(.ToggleTrack { id: "Removed", audio: false })
+    assert u.e.p == before
+}

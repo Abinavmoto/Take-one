@@ -1,0 +1,627 @@
+/// The editor at work: one loop that listens to people, to agents and to the disk, and shows what comes of it.
+namespace bloodline
+
+/// Where things are for one project.
+pub struct Home { dir: str, root: str, work: str, door: str, name: str }
+
+/// Finds the folder with this program's other parts, and a place outside the project for what can be made again.
+pub fn home_of(dir: str) -> Home needs { std.sys.Fs, Mac, std.sys.Env } {
+    let room: Vec<u8> = Vec.filled<u8>(4096, 0u8)
+    let n = Mac.self_path(mut room)
+    let me: str = std.text.from_utf8_slice(room[0..n]) ?? ""
+    // It can be called through a link. An app lies somewhere else, so ./build writes into it where this folder is.
+    me = real_of(me) ?? me.clone()
+    let root = me.clone()
+    for _ in 0..6 { root = std.path.parent(root) catch { _ => break }; if Mac.stamp("$root/bl/bl.blood") != 0i64 { break } }
+    if read_text("${std.path.parent(std.path.parent(me) ?? "/") ?? "/"}/Resources/root") is .Some(at) { root = at.trim().clone() }
+    let hash: u64 = 14695981039346656037
+    for i in 0..dir.len() { hash = (hash ^ dir.byte(i).to_u64()).wrapping_mul(1099511628211) }
+    let caches = "${caches_dir()}/$hash"
+    Home { dir: dir.clone(), root, work: caches, door: "$caches/door", name: file_name(dir) }
+}
+
+/// Tests have a place of their own, and leave nothing behind.
+pub fn caches_dir() -> str needs { std.sys.Env } { std.sys.Env.var("BLOODLINE_CACHES") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/Library/Caches/TakeOne" }
+
+pub fn real_of(path: str) -> Option<str> needs { Mac } {
+    let room: Vec<u8> = Vec.filled<u8>(4096, 0u8)
+    let n = Mac.real(path, mut room)
+    if n == 0 { return .None }
+    try { .Some(std.text.from_utf8_slice(room[0..n])?) } catch { _ => .None }
+}
+
+pub fn read_text(path: str) -> Option<str> needs { std.sys.Fs } { try { .Some(std.sys.Fs.read_text(path)?) } catch { _ => .None } }
+
+/// Opens the project in a folder.
+pub fn load(home: Home, now: u64) -> Ui needs { std.sys.Fs, Mac } fails { Oops } {
+    let .Some(text) = read_text("${home.dir}/project.json") else { fail oops("There's no project.json in ${home.dir}. Make a project with: bloodline create <folder>") }
+    let p = read_project(text)?
+    Ui { allowed: Mac.stamp("${home.work}/films-allowed") != 0i64, work: home.work.clone(), e: Edit { p: move p }, dir: home.dir.clone(), name: home.name.clone(), now, text, stamp: Mac.stamp("${home.dir}/project.json"), saved: 0 }
+}
+
+/// Somebody said that this project's films may run. It's remembered for this folder on this computer.
+pub fn Ui.allow(mut u: Ui) needs { std.sys.Fs } {
+    if u.allowed { return }
+    u.allowed = true
+    std.sys.Fs.make_dir_all(u.work) catch { _ => () }
+    std.sys.write_text("${u.work}/films-allowed", "") catch { _ => () }
+}
+
+pub fn Ui.save(mut u: Ui) needs { std.sys.Fs, Mac } fails { Oops } {
+    let text = write_project(u.e.p)
+    let path = "${u.dir}/project.json"
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) catch { std.sys.IoError { .. } => fail oops("Can't write $path.") }
+    u.text = move text
+    u.stamp = Mac.stamp(path)
+    u.saved = u.e.rev
+}
+
+/// Takes over what somebody else wrote into project.json.
+pub fn Ui.watch(mut u: Ui) needs { std.sys.Fs, Mac } {
+    let path = "${u.dir}/project.json"
+    let now = Mac.stamp(path)
+    if now == u.stamp || now == 0i64 { return }
+    u.stamp = now
+    let .Some(text) = read_text(path) else { return }
+    if text == u.text { u.broken = ""; return }
+    let why: Option<str> = try {
+        let p = read_project(text)?
+        u.e.commit(move p, "", u.now)?
+        u.text = text.clone()
+        u.saved = u.e.rev
+        u.outside()
+        .None
+    } catch { Oops { said } => .Some(said.clone()) }
+    u.broken = why ?? ""
+    if u.broken.len() > 0 { u.tell("project.json: ${u.broken}", true) }
+}
+
+/// Somebody other than the person at this window changed something. The blocks say so.
+pub fn Ui.outside(mut u: Ui) {
+    if u.e.touched.len() == 0 { return }
+    let ids = u.e.touched.clone()
+    for id in ids { u.flash(id, false) }
+    u.tell(if ids.len() == 1 { "${ids[0]} changed." } else { "${ids.len()} clips changed." }, false)
+}
+
+/// What only the tab in front can do.
+priv const IN_FRONT: [str; 4] = ["play", "shot", "where", "poke"]
+
+/// Opens the window with this project in it. `others`: tabs that come back from last time. `shared`: whatever is opened
+/// later comes to this window, which holds seat 0 already.
+pub fn edit(home: Home, others: Session, shared: bool, quiet: bool, hidden: bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, Mac, ui.WindowHost, ui.MacUnsafeHost, bloodshot.Host } fails { Oops, bloodshot.Error } {
+    // One that was just closed needs a moment.
+    let tabs: Vec<Tab> = [Tab.open(home, 1u32, 100u32)?]
+    let place: Option<u64> = .None
+    for dir in others.dirs {
+        if tabs.len() == MOST_TABS || Mac.stamp("$dir/project.json") == 0i64 { continue }
+        // The project that was asked for keeps the place it had. A new one comes last.
+        if dir == home.dir { place = .Some(tabs.len() - 1); continue }
+        let seat = free_seat(tabs)
+        try { tabs.push(Tab.open(home_of(dir), seat, 1u32)?) } catch { Oops { said } => tabs[0].u.tell(said, true) }
+    }
+    let front = place ?? tabs.len() - 1
+    try { let first = tabs.remove(0)?; tabs.insert(front, move first)? } catch { _ => () }
+    let desks: Vec<Desk> = Vec.new_linear<Desk>()
+    defer Vec.drain_with(move desks) { move d => d.close() }
+    tabs[front].front = true
+    tabs[front].wake(mut desks)?
+    let mode: ui.SurfaceMode = if hidden { .Headless {} } else { .Standard { min_w_pt: 900.0, min_h_pt: 560.0, tabbed: true } }
+    let sh = ui.Window.open(tabs[front].u.w, tabs[front].u.h, "${tabs[front].home.name}: Take One", ui.tokens.Theme.Dark, mode)
+    if !sh.is_open() { fail oops("The window doesn't open.") }
+    defer sh.close()
+    let scene = ui.Scene.open<Msg>(256, tabs[front].u.w, tabs[front].u.h)
+    let ev: Vec<ui.engine.HostEvent> = Vec.filled<ui.engine.HostEvent>(64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let _ = Mac.sound_open(if quiet { 1u32 } else { 0u32 })
+    if !hidden { Mac.drop_open() }
+    let m = Mixer {}
+    let block: Vec<f32> = Vec.filled<f32>(BLOCK * 2, 0.0)
+    let ask: Vec<u8> = Vec.filled<u8>(65536, 0u8)
+    let catalog_buf = Vec.filled<u8>(1048576, 0u8)
+    let b = Board {}
+    // The seat of the tab that should come to the front, and of those that should close.
+    let goal = 0u32
+    let closing: Vec<u32> = []
+    let changed = true
+    loop {
+        let now = std.sys.Clock.now()
+        let news = false
+
+        // Whoever opens something from outside.
+        Mac.seat(0u32)
+        for _ in 0..8 {
+            let r = Mac.ask(mut ask)
+            if r < 0i64 { break }
+            let who = (r >> 32).to_u32()
+            let w = words_of((std.text.from_utf8_slice(ask[0..(r & 0xffffffffi64).to_u64()]) ?? "").split("\u{1f}"))
+            let verb = w.at(0)
+            if verb == "come" && !hidden { Mac.come() }
+            let answer: str = try {
+                if verb == "tabs" { "0${tab_list(tabs, w.named.contains("json"))}" }
+                else if verb == "open" {
+                    let (seat, fresh) = open_tab(mut tabs, w.at(1), 1u32)?
+                    let behind = w.named.contains("background")
+                    if fresh { changed = true }
+                    if !behind { goal = seat; if !hidden { Mac.come() } }
+                    "0${file_name(w.at(1))} is ${if fresh { "open in a new tab" } else { "open in its tab" }}${if behind { ", behind ${tabs[front].home.name}" } else { "" }}."
+                } else { "0" }
+            } catch { Oops { said } => "1$said" }
+            Mac.seat(0u32)
+            Mac.reply(who, answer)
+        }
+
+        // Agents. Each project has a door of its own, so they needn't know about tabs.
+        for i in 0..tabs.len() {
+            Mac.seat(tabs[i].seat)
+            for _ in 0..8 {
+                let r = Mac.ask(mut ask)
+                if r < 0i64 { break }
+                let who = (r >> 32).to_u32()
+                let w = words_of((std.text.from_utf8_slice(ask[0..(r & 0xffffffffi64).to_u64()]) ?? "").split("\u{1f}"))
+                news = true
+                tabs[i].u.now = now
+                tabs[i].served_ns = 0
+                let verb = w.at(0)
+                if verb == "close" { closing.push(tabs[i].seat); Mac.reply(who, "0Closed."); continue }
+                let answer: str = try {
+                    if verb != "save" { tabs[i].wake(mut desks)? }
+                    let ready = false
+                    if tabs[i].desk is .Some(k) { ready = desks[k].s.settled() }
+                    // Controls are only known once their script has drawn something.
+                    if verb == "check" || verb == "still" || (verb == "set" && (i != front || !ready) && tabs[i].u.names_a_control(w)) { tabs[i].waiting.push(Waiting { who, w: move w }); continue }
+                    for x in IN_FRONT { if verb == x && i != front { fail oops("${tabs[i].home.name} is in a tab behind ${tabs[front].home.name}. Bring it to the front with: bloodline open ${tabs[i].home.dir}") } }
+                    if verb == "state" { tabs[i].u.behind = if i == front { "" } else { tabs[front].home.name.clone() }; "0${tabs[i].u.state(w.option("json").len() > 0)}" }
+                    else if verb == "shot" {
+                        let to = if w.all.len() > 1 { w.at(1) } else { "${tabs[i].home.work}/shot.png" }
+                        if !sh.screenshot(to) { fail oops("The window can't be written to $to.") }
+                        "0$to"
+                    }
+                    else if verb == "save" { if tabs[i].u.broken.len() > 0 { fail oops("project.json: ${tabs[i].u.broken}") }; if tabs[i].u.e.rev != tabs[i].u.saved { tabs[i].u.save()? }; "0" }
+                    else if verb == "where" { "0${where_label(scene, w.at(1))?}" }
+                    else if verb == "poke" { poke(mut scene, mut tabs[i].u, w)?; "0" }
+                    else {
+                        let said = tabs[i].u.command(w)?
+                        tabs[i].u.outside()
+                        "0$said"
+                    }
+                } catch { Oops { said } => "1$said", bloodshot.Error { detail, .. } => "1$detail" }
+                Mac.reply(who, answer)
+            }
+        }
+
+        // The tabs behind have their turn about ten times a second, and more often if somebody waits for one.
+        let hurry = false
+        for i in 0..tabs.len() {
+            let open = false
+            if tabs[i].desk is .Some(k) { open = tabs[i].waiting.len() > 0 || !desks[k].s.settled() }
+            if i == front { continue }
+            if tabs[i].shell() { hurry = true }
+            if !open && now < tabs[i].served_ns + 100000000 { continue }
+            if open { hurry = true }
+            let _ = tabs[i].tend(mut desks, hidden, mut ask, mut catalog_buf)
+        }
+        rest_one(mut tabs, mut desks, now)
+
+        if tabs[front].tend(mut desks, hidden, mut ask, mut catalog_buf) { news = true }
+
+        // What presses asked for.
+        for x in move std.mem.take(mut tabs[front].u.wishes) {
+            news = true
+            match move x {
+                .Tab { i } => { if i < tabs.len() { goal = tabs[i].seat } }
+                .CloseTab { i } => {
+                    if i >= tabs.len() { continue }
+                    if tabs[i].u.incoming_take.len() > 0 { tabs[front].u.tell("Wait for the take to finish importing.", true); continue }
+                    if tabs[i].u.exporting.is_some() { tabs[front].u.tell("${tabs[i].home.name} is still exporting.", true); continue }
+                    closing.push(tabs[i].seat)
+                }
+                .OpenTab => { if !hidden { Mac.pick_open() } }
+                .CopyTab => {
+                    try {
+                        tabs[front].u.save()?
+                        let dir = copy_project(tabs[front].home, next_name(tabs[front].home.dir))?
+                        let (seat, _) = open_tab(mut tabs, dir, 1u32)?
+                        goal = seat
+                        changed = true
+                    } catch { Oops { said } => tabs[front].u.tell(said, true) }
+                }
+                other => tabs[front].grant(move other, hidden)
+            }
+        }
+        if !hidden {
+            let n = Mac.picked(mut ask)
+            if n > 0 {
+                try {
+                    let dir = std.text.from_utf8_slice(ask[0..n]) ?? ""
+                    let (seat, fresh) = open_tab(mut tabs, if Mac.stamp("$dir/project.json") == 0i64 { create(dir)? } else { dir.clone() }, 1u32)?
+                    goal = seat
+                    if fresh { changed = true }
+                } catch { Oops { said } => tabs[front].u.tell(said, true) }
+                news = true
+            }
+            let at: Vec<f32> = [0.0, 0.0]
+            n = Mac.dropped(mut ask, mut at)
+            if n > 0 { tabs[front].u.drop_files(std.text.from_utf8_slice(ask[0..n]) ?? "", at[0], at[1]); news = true }
+        }
+
+        // Another tab, unless something is in somebody's hand.
+        if goal != 0u32 && !tabs[front].u.e.holding {
+            if tab_at(tabs, goal) is .Some(to) {
+                if to != front {
+                    let why: Option<str> = try { go_to(mut tabs, mut desks, front, to)?; .None } catch { bloodshot.Error { detail, .. } => .Some(detail.clone()) }
+                    if why is .Some(s) { tabs[front].u.tell(s, true) } else { front = to; changed = true; let _ = tabs[front].tend(mut desks, hidden, mut ask, mut catalog_buf) }
+                    news = true
+                }
+            }
+            goal = 0u32
+        }
+        for seat in std.mem.take(mut closing) {
+            let .Some(i) = tab_at(tabs, seat) else { continue }
+            // The window goes with the last one.
+            if tabs.len() == 1 { scene.quit = true; break }
+            let why: Option<str> = try {
+                if tabs[i].u.e.rev != tabs[i].u.saved { tabs[i].u.save()? }
+                if i == front { let to = if i + 1 < tabs.len() { i + 1 } else { i - 1 }; go_to(mut tabs, mut desks, front, to)?; front = to }
+                .None
+            } catch { Oops { said } => .Some(said.clone()), bloodshot.Error { detail, .. } => .Some(detail.clone()) }
+            if why is .Some(s) { tabs[front].u.tell(s, true); continue }
+            rest(mut tabs, mut desks, i)
+            Mac.seat(seat)
+            Mac.term_close()
+            Mac.job_stop(0u32); Mac.job_stop(1u32)
+            Mac.unlisten()
+            try { let _ = tabs.remove(i)? } catch { _ => () }
+            if front > i { front -= 1 }
+            changed = true
+            news = true
+        }
+        if changed {
+            changed = false
+            let _ = sh.set_title("${tabs[front].home.name}: Take One")
+            let dirs: Vec<str> = []
+            for t in tabs { dirs.push(t.home.dir.clone()) }
+            if shared { Session { front: tabs[front].home.dir.clone(), dirs: move dirs }.save() }
+        }
+        let row: Vec<TabInfo> = []
+        for i in 0..tabs.len() { let x = tabs[i].info.clone(); x.front = i == front; row.push(move x) }
+        if row != tabs[front].u.tabs { tabs[front].u.tabs = move row; news = true }
+
+        let .Some(desk) = tabs[front].desk else { fail oops("There's nothing to draw with.") }
+        Mac.seat(tabs[front].seat)
+        if tabs[front].play(desks[desk], mut m, mut block) { news = true }
+        if tabs[front].u.fits && !tabs[front].u.e.holding && tabs[front].u.x_of(tabs[front].u.e.p.long()) > tabs[front].u.lanes_w().to_f64() { tabs[front].u.act(.Fit); news = true }
+        let vp = scene.slab.v.vp(); tabs[front].u.w = vp.w; tabs[front].u.h = vp.h
+        if tabs[front].paint(mut desks[desk], mut sh, mut b) { news = true }
+
+        let moving = tabs[front].u.flashing()
+        if tabs[front].u.said.len() > 0 && tabs[front].u.now - tabs[front].u.said_ns > 9000000000 { tabs[front].u.said = ""; news = true }
+        if news || moving { scene.invalidate() }
+        // While something is going on it looks around more often.
+        // While it plays it waits for the next frame, and not at all if that one is due.
+        let early = (tabs[front].u.frame().to_f64() + 1.0) / tabs[front].u.e.p.fps.to_f64() * RATE - Mac.sound_now().to_f64()
+        let wait: u64 = if tabs[front].u.playing { std.num.clamp<f64>(early / RATE * 1000.0, 0.0, 2.0).to_u64() } else if moving || hurry || tabs[front].waiting.len() > 0 { 2 } else if desks[desk].settled() { 8 } else { 1 }
+        let on = sh.poll_inputs_with(wait, mut ev, mut scene, mut tabs[front].u, ui.OutlineText {}, { u, mut v => draw(u, mut v) }, { mut u, move m, move c => u.on(move m); c })
+        if !on { break }
+        let kind = scene.step_host_with(tabs[front].u, mut sh) { u, mut v => draw(u, mut v) }
+        if !(kind is .Idle) || sh.has_pending_submit() { let _ = sh.present(mut scene, kind, scene.wants_frame()) }
+        // Wait until the new input button has a route in the presented scene.
+        if tabs[front].u.term.want_focus {
+            let id = ui.key("window").child("terminal").child("screen").child("input")
+            if scene.control(id).is_some() {
+                tabs[front].u.term.want_focus = false
+                scene.input_with(mut tabs[front].u, .Focus { id }, { u, mut v => draw(u, mut v) }, { mut u, move m, move c => u.on(move m); c })
+            }
+        }
+    }
+    Mac.sound_end()
+    let trouble: str = ""
+    for i in 0..tabs.len() {
+        Mac.seat(tabs[i].seat)
+        Mac.term_close()
+        Mac.job_stop(0u32); Mac.job_stop(1u32)
+        if tabs[i].u.e.rev != tabs[i].u.saved { try { tabs[i].u.save()? } catch { Oops { said } => trouble = said.clone() } }
+    }
+    if trouble.len() > 0 { fail oops(trouble) }
+}
+
+/// The tab with this project, which is opened if there is none yet: its seat, and whether it's new.
+priv fn open_tab(mut tabs: Vec<Tab>, dir: str, tries: u32) -> (u32, bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, Mac } fails { Oops } {
+    if tab_of(tabs, dir) is .Some(i) { return (tabs[i].seat, false) }
+    if tabs.len() >= MOST_TABS { fail oops("There are $MOST_TABS tabs already. Close one first.") }
+    let seat = free_seat(tabs)
+    tabs.push(Tab.open(home_of(dir), seat, tries)?)
+    (seat, true)
+}
+
+/// Is a block still flashing?
+priv fn Ui.flashing(u: Ui) -> bool {
+    for id in u.flashes.keys_view() { if u.flashes.lookup(id) is .Some(f) { if u.now - f.ns < 3000000000 { return true } } }
+    false
+}
+
+/// What a press asks for that needs files or other programs.
+priv fn Tab.grant(mut t: Tab, move x: Wish, hidden: bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, Mac } {
+    Mac.seat(t.seat)
+    match move x {
+        .Seek => { if t.going { t.going = false; Mac.sound_end() } }
+        .Reveal { src } => { if !hidden { Mac.reveal("${t.u.dir}/$src", 1u32) } }
+        .Retry { task } => {
+            try { retry_task(t.u.dir, t.home.root, task)?; t.u.tell("Trying again.", false) } catch { Oops { said } => t.u.tell(said, true) }
+            if t.u.refresh_pending() { t.drawn = -1i64 }
+        }
+        .Folder => {
+            let folder = "${t.u.dir}/library"
+            std.sys.Fs.make_dir_all(folder) catch { _ => { t.u.tell("Unable to open the library.", true); return } }
+            if !hidden { Mac.reveal(folder, 0u32) }
+        }
+        .CopyBlock { id, split } => {
+            try { t.u.pick = t.u.copy_block(id, if split { t.u.at } else { -1.0 }, "", split)? } catch { Oops { said } => t.u.tell(said, true) }
+        }
+        .BloodAction { src, what } => {
+            try {
+                if what == "live" { let _ = t.u.command(words_of(["add", src.clone(), "--live"]))? }
+                else {
+                    let path = if what == "source" { asset_file(t.u.dir, src, 0u32)? } else { t.u.asset_edit(what, t.u.pick)? }
+                    if !hidden && (what == "source" || what == "override") { Mac.edit_source("${t.u.dir}/$path") }
+                    t.u.tell(path, false)
+                }
+            } catch { Oops { said } => t.u.tell(said, true) }
+        }
+        .UseAsset { src, replace } => {
+            let cmd = if replace { Words { all: ["set", t.u.pick.clone(), "src=$src"] } } else { Words { all: ["add", src.clone()] } }
+            try { let _ = t.u.command(cmd)? } catch { Oops { said } => t.u.tell(said, true) }
+        }
+        .Allow => t.u.allow()
+        .New => {
+            let why: Option<str> = try { let _ = t.u.command(words_of(["new", "scene"]))?; .None } catch { Oops { said } => .Some(said.clone()) }
+            if why is .Some(s) { t.u.tell(s, true) }
+            else if t.u.e.p.clip(t.u.pick) is .Some(i) { t.u.tell("${t.u.e.p.clips[i].src} is there. Every time it's saved, the block reloads.", false) }
+        }
+        .EditTitle => { if !hidden { t.edit_title() } }
+        .Voice => { if !hidden { t.voice_pick(true) } }
+        .Subtitles => { if !hidden { t.voice_pick(false) } }
+        .SaveCC => { if !hidden { t.save_cc() } }
+        .Capture => {
+            if !hidden { t.launch_cast() }
+        }
+        .AddTake => {
+            if !hidden { t.import_take() }
+        }
+        .Export => {
+            if t.u.incoming_take.len() > 0 { t.u.tell("The recording is still importing.", true); return }
+            if t.u.exporting.is_some() { return }
+            let why: Option<str> = try { t.u.save()?; .None } catch { Oops { said } => .Some(said.clone()) }
+            if why is .Some(s) { t.u.tell(s, true); return }
+            if Mac.job_start(1u32, t.u.dir, "${t.home.root}/target/bloodline\nexport\n--project\n${t.u.dir}\n--progress\n${t.home.work}/progress") == 1i32 { t.u.exporting = .Some(0.0) }
+            else { t.u.tell("The export doesn't start.", true) }
+        }
+        _ => ()
+    }
+}
+
+/// Files that somebody dropped on the window. On the timeline they go where they were dropped, and anywhere else to the playhead.
+priv fn Ui.drop_files(mut u: Ui, names: str, x: f32, y: f32) needs { Mac, std.sys.Fs } {
+    let bottom = u.h - u.panel_h()
+    let lane = y > bottom - u.timeline_h() + TOOLS && y < bottom && x > HEAD
+    bring_all(mut u, names, if lane { std.num.max<f64>(u.left + (x - HEAD).to_f64() / u.zoom, 0.0) } else { u.at }, "")
+}
+
+/// Gives the window the picture that it shows in place `slot`.
+pub fn show_picture(mut sh: ui.Window, slot: u32, px: [u8], w: u32, h: u32) needs { Mac, ui.WindowHost, ui.MacUnsafeHost } {
+    let .Some(s) = ui.ExternalSlot.new(slot) else { return }
+    let at = Mac.surface(px, w, h)
+    if at != 0 && sh.bind_external(s, .Surface, at, false) { return }
+    let _ = sh.upload_external(s, px, w.to_u64(), h.to_u64(), .Bgra8)
+}
+
+/// Puts files that somebody dropped on the timeline, one after the other.
+priv fn bring_all(mut u: Ui, names: str, at: f64, track: str) needs { Mac, std.sys.Fs } {
+    let t = at
+    for name in names.split("\n") {
+        let why: Option<str> = try {
+            let _ = u.command(Words { all: ["add", name.clone()], named: named_at(t, track) })?
+            if u.e.p.clip(u.pick) is .Some(i) { t = u.e.p.clips[i].start + u.e.p.clips[i].length }
+            .None
+        } catch { Oops { said } => .Some(said.clone()) }
+        if why is .Some(s) { u.tell(s, true) }
+    }
+}
+priv fn named_at(t: f64, track: str) -> Map<str, str> {
+    let m: Map<str, str> = Map.new<str, str>()
+    m.insert("at", short(t))
+    if track.len() > 0 { m.insert("track", track.clone()) }
+    m
+}
+
+/// Writes a frame as a picture, or several side by side, and answers where it is.
+pub fn still(mut d: Desk, u: Ui, w: Words, home: Home) -> str needs { std.sys.Fs, Mac, ui.WindowHost, bloodshot.Host } fails { Oops, bloodshot.Error } {
+    let p = u.e.p
+    let long = p.long()
+    let times: Vec<f64> = []
+    if w.option("at").len() == 0 { times.push(u.at) }
+    else { for x in w.option("at").split(",") {
+        let t = read_time(x.trim(), u.at, p.fps)?
+        if t > long + 0.0005 || t < 0.0 { fail oops("There's nothing at ${short(t)}: the video goes from 0 to ${short(long)}.") }
+        // The end of the video is its last frame.
+        times.push(std.num.max<f64>(std.num.min<f64>(p.frame_at(t), long - 1.0 / p.fps.to_f64()), 0.0))
+    } }
+    let to = if w.all.len() > 1 { w.at(1) } else { "${home.work}/still.png" }
+    if !to.ends_with(".png") { fail oops("A still is a .png, not $to.") }
+    let path = if to.starts_with("/") { to.clone() } else { "${u.dir}/$to" }
+    // One frame keeps its size. Several share a picture that isn't too large to look at.
+    let across: u64 = 1
+    while across * across < times.len() { across += 1 }
+    let down = (times.len() + across - 1) / across
+    let wide = if times.len() == 1 { p.width.to_u64() } else { 1920 }
+    if w.option("width").len() > 0 { wide = std.num.parse_u64(w.option("width")) catch { _ => fail oops("The width is a number of pixels, not ${w.option("width")}.") } }
+    let gap: u64 = if times.len() == 1 { 0 } else { 8 }
+    wide = std.num.clamp<u64>(wide, 64, 8192)
+    let tw = (wide - gap * (across - 1)) / across
+    let th = std.num.max<u64>(tw * p.height.to_u64() / p.width.to_u64(), 1)
+    if Mac.sheet(wide.to_u32(), (th * down + gap * (down - 1)).to_u32()) != 1i32 { fail oops("There's no room for that picture.") }
+    for i in 0..times.len() {
+        d.draw(p, times[i])?
+        Mac.sheet_add(d.px, p.width, p.height, ((tw + gap) * (i % across)).to_u32(), ((th + gap) * (i / across)).to_u32(), tw.to_u32(), th.to_u32())
+    }
+    if Mac.sheet_write(path) != 1i32 { fail oops("Can't write $path.") }
+    let o = path.clone()
+    if times.len() > 1 { o.push(": from left to right and then down, the video at"); for t in times { o.push(" ${short(t)}") } }
+    // Whoever looks at the picture should know if it isn't what the code says.
+    for g in u.pending { if uses(p, g.src) { o.push("\nPlaceholder: ${g.label}, ${lower(g.says())} (${g.src})") } }
+    for s in d.states(p) { if s.state is .Wrong && !u.ghost(s.src).is_some() { o.push("\nMISTAKE in ${s.src}: ${s.said}${if s.said.ends_with(".") { "" } else { "." }}${if s.runs { " The picture shows the version before." } else { "" }}") } }
+    o
+}
+
+/// Where the button or the field is that VoiceOver calls this: left, top, width and height.
+priv fn where_label(scene: ui.Scene<Msg>, label: str) -> str fails { Oops } {
+    let d = scene.slab.v.decl
+    for i in 0..d.id.len() {
+        let (at, len) = (d.text_at[i].to_u64(), d.text_len[i].to_u64())
+        for m in d.marks { if m.node.to_u64() == i { if m.field_label is .Some((a, n)) { at = a.to_u64(); len = n.to_u64() } } }
+        if len == 0 || d.kind[i] is .Text || (std.text.from_utf8_slice(d.bytes[at..at + len]) ?? "") != label { continue }
+        if scene.rect_of(d.id[i]) is .Some(r) { return "${r.x} ${r.y} ${r.w} ${r.h}" }
+    }
+    fail oops("Nothing here is called $label.")
+}
+
+/// Presses in the window that come from a test: `poke down 100 200`, `poke move 120 200`, `poke up 120 200`, `poke key space`.
+priv fn poke(mut scene: ui.Scene<Msg>, mut u: Ui, w: Words) fails { Oops } {
+    let what = w.at(1)
+    let x = (std.num.parse_f64(w.at(2)) ?? 0.0).to_f32()
+    let y = (std.num.parse_f64(w.at(3)) ?? 0.0).to_f32()
+    let e: ui.Input = if what == "down" { .Down { x, y } } else if what == "move" { .Move { x, y } } else if what == "up" { .Up { x, y } }
+        else if what == "wheel" { .Wheel { x, y, dx: (std.num.parse_f64(w.at(4)) ?? 0.0).to_f32(), dy: (std.num.parse_f64(w.at(5)) ?? 0.0).to_f32() } }
+        else if what == "text" { .Commit { text: w.at(2) } }
+        else if what == "key" {
+            let k = w.at(2)
+            .Key { key: if k == "space" { .Space } else if k == "up" { .Up } else if k == "down" { .Down } else if k == "left" { .Left } else if k == "right" { .Right } else if k == "back" { .Backspace } else if k == "home" { .Home } else if k == "end" { .End } else if k == "enter" { .Enter } else if k == "escape" { .Escape } else if k == "tab" { .Tab } else { .Char { ch: k.byte(0).to_u32() } }
+                mods: ui.Mods { ctrl: w.at(3) == "ctrl", cmd: w.at(3) == "cmd" || w.at(4) == "cmd", shift: w.at(3) == "shift" || w.at(4) == "shift" } }
+        } else { fail oops("Poke what?") }
+    scene.input_with(mut u, e, { u, mut v => draw(u, mut v) }, { mut u, move m, move c => u.on(move m); c })
+}
+
+/// Renders the whole video with its sound into a file.
+pub fn export(home: Home, w: Words) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, Mac, ui.WindowHost, bloodshot.Host } fails { Oops, bloodshot.Error } {
+    // An open editor writes a change down a moment after it was made. The movie shouldn't miss that moment.
+    let answer: Vec<u8> = Vec.filled<u8>(4096, 0u8)
+    let said_n = Mac.send(home.door, "save", mut answer)
+    if said_n > 1i64 && answer[0] == '1' { fail oops(std.text.from_utf8_slice(answer[1..said_n.to_u64()]) ?? "") }
+    let u = load(home, std.sys.Clock.now())?
+    u.collect_assets()
+    let long = u.e.p.long()
+    if long <= 0.0 { fail oops("There's nothing on the timeline yet.") }
+    let to = if w.all.len() > 1 { w.at(1) } else { "${home.dir}/${home.name}-${std.sys.Clock.now()}.mp4" }
+    let path = if to.starts_with("/") { to.clone() } else { "${home.dir}/$to" }
+    if Mac.stamp(path) != 0i64 { fail oops("Already exists: $path. Choose a new file.") }
+    let d = Desk.open(home.dir, u.e.p, "${home.work}/side", "${home.work}/films", home.root)?
+    defer d.close()
+    d.meet(mut u.e)
+    settle(mut d, mut u, true)
+    if !d.settled() || !d.f.done() || d.lib.busy() {
+        fail oops("The timeline is still loading. Wait for media and scripts to be ready before exporting.")
+    }
+    d.prove(u.e.p)
+    u.scripts = d.states(u.e.p)
+    let (good, said) = u.mistakes()
+    if !good { fail oops(said) }
+    let fps = u.e.p.fps.to_f64()
+    let frames = std.f64.ceil(long * fps - 0.001).to_u64()
+
+    // The sound first: it's mixed much faster than it plays.
+    let m = Mixer {}
+    m.seek(u.e.p, d.lib, 0)
+    let total = (frames.to_f64() / fps * RATE).to_u64()
+    let samples: Vec<f32> = Vec.with_capacity(total * 2 + BLOCK * 2)
+    let block: Vec<f32> = Vec.filled<f32>(BLOCK * 2, 0.0)
+    while samples.len() < total * 2 { m.block(u.e.p, d.lib, mut block); for x in block { samples.push(x) } }
+    while samples.len() > total * 2 { let _ = samples.pop() catch { _ => 0.0f32 } }
+    let wav = "${home.work}/side/sound.wav"
+    let heard = "${loudness(samples.view_of(), m.top)}${if m.top > 1.0 { ", which is too loud and crackles" } else { "" }}"
+    bloodshot.write_wav_i16(wav, audio.Buffer { sample_rate: 48000u32, samples: move samples })?
+
+    // The native writer receives one exact-length PCM mix. Auto can fall back to
+    // launching an external encoder on failure, including for unattended exports.
+    let enc = bloodshot.Encoder.open(path, d.scene.spec, [bloodshot.AudioClip.single(wav)], bloodshot.RenderOptions {
+        backend: bloodshot.Backend.AvFoundation, format: bloodshot.Format.Mp4H264,
+        check_lufs: false, video_dur_ns: (frames.to_f64() / fps * 1000000000.0).to_u64()
+    })?
+    let progress = w.option("progress")
+    let bad: str = ""
+    for n in 0..frames {
+        try { d.draw(u.e.p, n.to_f64() / fps)?; enc.write_frame(d.px)? } catch { bloodshot.Error { detail, .. } => {
+            bad = "Frame $n failed. $detail"
+            break
+        } }
+        if progress.len() > 0 && n % 10 == 0 { std.sys.write_text(progress, short(n.to_f64() / frames.to_f64())) catch { _ => () } }
+    }
+    // A script can open its first video after the preflight. Validate those
+    // late sources and all script states before committing the output.
+    if bad.len() == 0 {
+        for s in d.states(u.e.p) { if s.state is .Wrong { bad = "${s.src}: ${s.said}"; break } }
+    }
+    if bad.len() == 0 {
+        for f in d.lib.files { if f.bad.len() > 0 { bad = f.bad.clone(); break } }
+    }
+    if bad.len() > 0 {
+        enc.abort()
+        fail oops("The export stopped: $bad")
+    }
+    enc.close()?
+    "Exported to $path.\nIts sound: $heard."
+}
+
+/// `-16.2 LUFS, loudest moment -1 dB`. Whoever can't hear it can read it.
+priv fn loudness(samples: [f32], top: f32) -> str {
+    if top < 0.00002 { return "silent" }
+    let peak = 20.0 * std.f64.log10(top.to_f64())
+    let o: str = "${one(audio.measure_lufs(samples, 48000u32).integrated_lufs.to_f64())} LUFS, loudest moment ${one(peak)} dB"
+    o
+}
+priv fn one(x: f64) -> str { short(std.f64.round(x * 10.0) / 10.0) }
+
+/// How loud each track and the whole video are.
+pub fn levels(home: Home) -> str needs { std.sys.Fs, std.sys.Clock, Mac, ui.WindowHost, bloodshot.Host } fails { Oops, bloodshot.Error } {
+    let u = load(home, std.sys.Clock.now())?
+    u.collect_assets()
+    let lib = Library.open(home.dir)
+    defer lib.close()
+    for c in u.e.p.clips { if !is_script(c.src) && !(kind_of(c.src) is .Film) { let _ = lib.find(c.src) } }
+    while lib.busy() { let _ = lib.tick(); Mac.nap(1u32) }
+    let m = Mixer {}
+    m.seek(u.e.p, lib, 0)
+    m.tap = true
+    let block: Vec<f32> = Vec.filled<f32>(BLOCK * 2, 0.0)
+    let all: Vec<f32> = []
+    while all.len().to_f64() < u.e.p.long() * RATE * 2.0 { m.block(u.e.p, lib, mut block); for x in block { all.push(x) } }
+    let o: str = ""
+    for t in u.e.p.tracks {
+        let heard: Vec<f32> = m.taps.lookup(t.id) ?? []
+        let top: f32 = 0.0
+        for x in heard { if x.abs() > top { top = x.abs() } }
+        if top > 0.0 { o.push("${t.id}: ${loudness(heard.view_of(), top)}\n") }
+    }
+    o.push("Whole video: ${loudness(all.view_of(), m.top)}")
+    if m.top > 1.0 { o.push(", which is too loud and crackles\nTurn something down, or keep it below 0 dB with: bloodline fx video add limiter") }
+    o
+}
+
+/// Waits until every script and every sound is there. `whole`: every film as well, and not just a draft of it.
+pub fn settle(mut d: Desk, mut u: Ui, whole: bool) needs { std.sys.Fs, std.sys.Clock, Mac, bloodshot.Host } {
+    let until = std.sys.Clock.now() + 120000000000
+    d.f.allowed = u.allowed
+    loop {
+        // A film may take as long as it likes.
+        if d.f.busy.is_some() { until = std.sys.Clock.now() + 120000000000 }
+        let _ = d.tick(mut u.e)
+        let _ = d.lib.tick()
+        if d.lib.fresh() { d.meet(mut u.e) }
+        if d.settled() && (!whole || d.f.done()) && !d.lib.busy() || std.sys.Clock.now() > until { break }
+        Mac.nap(1u32)
+    }
+    u.scripts = d.states(u.e.p)
+    let _ = u.refresh_pending()
+    d.ghosts = u.pending.clone()
+    u.files = []
+    for f in d.lib.files { if f.bad.len() > 0 { u.files.push(FileNote { src: f.src.clone(), bad: f.bad.clone() }) } }
+    if d.s.trouble.len() > 0 { u.files.push(FileNote { src: "", bad: d.s.trouble.clone() }) }
+}

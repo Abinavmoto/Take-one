@@ -19,18 +19,26 @@
 *.log
 *.pyc
 __pycache__/
-# Creator media belongs in local projects. Public samples are named explicitly.
-/projects/
-/recordings/
-/renders/
-/output/
-/examples/*/cache/
-/examples/*/exports/
+# Creator media and local settings stay out of public source.
+projects/
+recordings/
+renders/
+output/
+engines/
+*.icns
 *.wav
 *.mov
 *.m4a
 *.mp4
 *.avi
-!examples/*/media/recording.mp4
-!examples/*/media/intro.mp4
-!docs/assets/demo.mp4
+*.mkv
+*.aac
+*.mp3
+*.webm
+*.flac
+*.log
+*.aiff
+*.srt.bak
+examples/*/media/
+examples/*/cache/
+examples/*/exports/

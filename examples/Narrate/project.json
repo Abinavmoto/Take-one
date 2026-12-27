@@ -1,0 +1,164 @@
+{
+  "version": 1,
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "tracks": [
+    {
+      "id": "Captions"
+    },
+    {
+      "id": "graphics"
+    },
+    {
+      "id": "timeline"
+    },
+    {
+      "id": "Narration"
+    }
+  ],
+  "clips": [
+    {
+      "id": "recording",
+      "track": "timeline",
+      "src": "clips/field.blood",
+      "start": 0,
+      "length": 18
+    },
+    {
+      "id": "frame",
+      "track": "graphics",
+      "src": "clips/status.blood",
+      "start": 0,
+      "length": 18
+    },
+    {
+      "id": "cc-1",
+      "track": "Captions",
+      "src": "clips/caption.blood",
+      "start": 0,
+      "length": 2.3,
+      "controls": {
+        "Line1": "See that truck",
+        "Line2": "on the right?",
+        "Timings": "0:0.3833,0.3833:0.7667,0.7667:1.15,1.15:1.5333,1.5333:1.9167,1.9167:2.3",
+        "Height": "0.747",
+        "Size": "1.17",
+        "Accent": "#77f2c6",
+        "Plate": "false"
+      }
+    },
+    {
+      "id": "cc-2",
+      "track": "Captions",
+      "src": "clips/caption.blood",
+      "start": 2.3,
+      "length": 2.2,
+      "controls": {
+        "Line1": "The tracker gives",
+        "Line2": "it ID two.",
+        "Timings": "0:0.3667,0.3667:0.7333,0.7333:1.1,1.1:1.4667,1.4667:1.8333,1.8333:2.2",
+        "Height": "0.747",
+        "Size": "1.17",
+        "Accent": "#77f2c6",
+        "Plate": "false"
+      }
+    },
+    {
+      "id": "cc-3",
+      "track": "Captions",
+      "src": "clips/caption.blood",
+      "start": 4.5,
+      "length": 1.6,
+      "controls": {
+        "Line1": "Watch the box",
+        "Line2": "around it.",
+        "Timings": "0:0.32,0.32:0.64,0.64:0.96,0.96:1.28,1.28:1.6",
+        "Height": "0.747",
+        "Size": "1.17",
+        "Accent": "#77f2c6",
+        "Plate": "false"
+      }
+    },
+    {
+      "id": "cc-4",
+      "track": "Captions",
+      "src": "clips/caption.blood",
+      "start": 6.1,
+      "length": 2.85,
+      "controls": {
+        "Line1": "The box disappears.",
+        "Line2": "The truck keeps moving.",
+        "Timings": "0:0.4071,0.4071:0.8143,0.8143:1.2214,1.2214:1.6286,1.6286:2.0357,2.0357:2.4429,2.4429:2.85",
+        "Height": "0.747",
+        "Size": "1.17",
+        "Accent": "#ffb471",
+        "Plate": "false"
+      }
+    },
+    {
+      "id": "cc-5",
+      "track": "Captions",
+      "src": "clips/caption.blood",
+      "start": 8.95,
+      "length": 2.05,
+      "controls": {
+        "Line1": "Same truck.",
+        "Line2": "Same ID.",
+        "Timings": "0:0.5125,0.5125:1.025,1.025:1.5375,1.5375:2.05",
+        "Height": "0.747",
+        "Size": "1.17",
+        "Accent": "#77f2c6",
+        "Plate": "false"
+      }
+    },
+    {
+      "id": "cc-6",
+      "track": "Captions",
+      "src": "clips/caption.blood",
+      "start": 11,
+      "length": 2.4,
+      "controls": {
+        "Line1": "The tracker remembers",
+        "Line2": "past positions.",
+        "Timings": "0:0.48,0.48:0.96,0.96:1.44,1.44:1.92,1.92:2.4",
+        "Height": "0.747",
+        "Size": "1.17",
+        "Accent": "#77f2c6",
+        "Plate": "false"
+      }
+    },
+    {
+      "id": "cc-7",
+      "track": "Captions",
+      "src": "clips/caption.blood",
+      "start": 13.4,
+      "length": 2.3,
+      "controls": {
+        "Line1": "It predicts where",
+        "Line2": "the truck will be.",
+        "Timings": "0:0.3286,0.3286:0.6571,0.6571:0.9857,0.9857:1.3143,1.3143:1.6429,1.6429:1.9714,1.9714:2.3",
+        "Height": "0.747",
+        "Size": "1.17",
+        "Accent": "#ffb471",
+        "Plate": "false"
+      }
+    },
+    {
+      "id": "cc-8",
+      "track": "Captions",
+      "src": "clips/caption.blood",
+      "start": 15.7,
+      "length": 2.3,
+      "controls": {
+        "Line1": "When the box returns,",
+        "Line2": "it checks the fit.",
+        "Timings": "0:0.2875,0.2875:0.575,0.575:0.8625,0.8625:1.15,1.15:1.4375,1.4375:1.725,1.725:2.0125,2.0125:2.3",
+        "Height": "0.747",
+        "Size": "1.17",
+        "Accent": "#77f2c6",
+        "Plate": "false"
+      }
+    }
+  ]
+}

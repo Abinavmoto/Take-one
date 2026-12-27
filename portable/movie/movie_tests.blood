@@ -1,0 +1,56 @@
+namespace movie
+
+// Header-only unit fixture. The muxer checks framing and size, while pixel
+// encoding and entropy validation belong to the JPEG package.
+priv fn packet() -> Vec<u8> {
+    [255u8,216,255,192,0,11,8,0,8,0,16,1,1,17,0,255,218,0,8,1,1,0,0,63,0,19,255,217]
+}
+priv fn box_at(b:[u8], tag:str) -> u64 {
+    for i in 4..b.len()-3 {
+        if b[i]==tag.byte(0) && b[i+1]==tag.byte(1) && b[i+2]==tag.byte(2) && b[i+3]==tag.byte(3) {
+            return i-4
+        }
+    }
+    b.len()
+}
+test "QuickTime sample offsets, frame ticks and no sound track by default" {
+    let m = Mov {width:16,height:8,fps:24}
+    let picture = packet()
+    assert m.add(picture.view_of())
+    assert m.add(picture.view_of())
+    let bytes = m.finish([])
+    let out = bytes.view_of()
+    assert box_at(out,"mdat")==20
+    assert box_at(out,"moov")==28+2*picture.len()
+    assert std.bytes.load_u32_be(out,box_at(out,"stco")+16)==28
+    assert std.bytes.load_u32_be(out,box_at(out,"stts")+16)==2
+    assert std.bytes.load_u32_be(out,box_at(out,"stts")+20)==2000
+    assert box_at(out,"sowt")==out.len()
+}
+test "Stereo PCM must match the video duration exactly" {
+    let picture = packet()
+    let m = Mov {width:16,height:8,fps:30}
+    assert m.add(picture.view_of())
+    let pcm: Vec<u8> = Vec.filled<u8>(1600*4,0)
+    let bytes = m.finish(pcm.view_of())
+    assert box_at(bytes.view_of(),"sowt") < bytes.len()
+    assert box_at(bytes.view_of(),"moov")==28+picture.len()+pcm.len()
+    let short = Mov {width:16,height:8,fps:30}
+    assert short.add(picture.view_of())
+    let invalid = short.finish(pcm.view_of()[0..6396])
+    assert invalid.len()==0
+}
+test "Bad input cannot silently shorten a clip" {
+    let picture = packet()
+    let m = Mov {width:16,height:8,fps:24}
+    assert m.add(picture.view_of())
+    assert !m.add(picture.view_of()[0..20])
+    assert m.finish([]).len()==0
+    let turned = Mov {width:8,height:16,fps:24}
+    assert !turned.add(picture.view_of())
+    let uneven = Mov {width:16,height:8,fps:29}
+    assert !uneven.add(picture.view_of())
+    let long = Mov {width:16,height:8,fps:1}
+    for _ in 0..60 { assert long.add(picture.view_of()) }
+    assert !long.add(picture.view_of())
+}

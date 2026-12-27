@@ -1,0 +1,97 @@
+namespace takefilm
+
+// Crank and horizontal slider, at a constant half-revolution per second.
+// The rod length stays fixed, so the slider speed varies through each stroke.
+priv fn pin(mut p: bl.Pen, x:f32, y:f32, r:f32) {
+    p.circle(x:x,y:y,r:r,color:bl.rgb(0xd3d6d7))
+    p.circle(x:x,y:y,r:r*0.72,color:bl.rgb(0x39434e))
+    p.circle(x:x,y:y,r:r*0.37,color:bl.rgb(0xb3c2cd))
+}
+priv fn draw(mut p:bl.Pen,title:str,photo:bool) {
+    let tall=p.h>p.w
+    let t=p.t
+    let e=bl.rgb(0xff593d)
+    let warm=bl.rgb(0xfff4df)
+    let base=bl.rgb(0x101416)
+    let ice=bl.rgb(0x7ce2da)
+    let u=if tall {0.725f32} else {1.08f32}
+    let pad=if tall {20.0f32} else {31.0f32}
+    let top=if tall {60.0f32} else {30.0f32}
+    let bot=p.h-top
+    if !photo {
+        p.fill(base)
+        let cy=if tall {292.0f32} else {177.0f32}
+        let cx=p.w*0.5-116.0*u
+        for i in 0..26u32 {
+            let x=pad+i.to_f32()*(p.w-2.0*pad)/25.0
+            p.line(x:x,y:cy-104.0,to_x:x,to_y:cy+104.0,wide:1.0,color:warm.fade(0.055))
+        }
+        for i in 0..10u32 {
+            let y=cy-104.0+i.to_f32()*23.0
+            p.line(x:pad,y:y,to_x:p.w-pad,to_y:y,wide:1.0,color:warm.fade(0.07))
+        }
+        let a=bl.TAU*t*0.5
+        let r=65.0*u
+        let l=222.0*u
+        let dx=r*bl.cos(a)
+        let dy=r*bl.sin(a)
+        let sx=cx+dx+std.f32.sqrt(l*l-dy*dy)
+        let ax=cx+dx
+        let ay=cy+dy
+        let rail=cx+l-r-55.0*u
+        for sign in [-1.0f32,1.0] {
+            p.box(x:rail,y:cy+sign*40.0*u-4.0*u,w:240.0*u,h:8.0*u,round:2.0,color:bl.rgb(0x65737c))
+            p.box(x:rail,y:cy+sign*40.0*u-2.0*u,w:240.0*u,h:1.7*u,color:bl.rgb(0xbec8cc))
+        }
+        p.circle(x:cx,y:cy,r:r+25.0*u,edge:1.0,color:warm.fade(0.3))
+        p.circle(x:cx,y:cy,r:r+13.0*u,edge:7.0*u,color:e.fade(0.8))
+        for i in 0..36u32 {
+            let k=a+i.to_f32()*bl.TAU/36.0
+            let x=bl.cos(k)
+            let y=bl.sin(k)
+            p.line(x:cx+x*81.0*u,y:cy+y*81.0*u,to_x:cx+x*86.0*u,to_y:cy+y*86.0*u,wide:1.3*u,color:mutecolor())
+            if i%6u32==0u32 {
+                p.line(x:cx,y:cy,to_x:cx+r*x*1.12,to_y:cy+r*y*1.12,wide:7.0*u,color:bl.rgb(0x643730))
+            }
+        }
+        p.line(x:cx,y:cy,to_x:ax,to_y:ay,wide:22.0*u,color:e)
+        pin(mut p,cx,cy,16.0*u)
+        p.box(x:sx-38.0*u,y:cy-35.0*u,w:76.0*u,h:70.0*u,round:6.0*u,color:ice)
+        for i in 0..3u32 {
+            p.box(x:sx+(17.0+i.to_f32()*6.0)*u,y:cy-35.0*u,w:3.0*u,h:70.0*u,color:base.fade(0.75))
+        }
+        p.line(x:ax,y:ay,to_x:sx,to_y:cy,wide:19.0*u,color:bl.rgb(0x83919b))
+        p.line(x:ax,y:ay,to_x:sx,to_y:cy,wide:9.0*u,color:bl.rgb(0x303943))
+        pin(mut p,ax,ay,14.0*u)
+        pin(mut p,sx,cy,15.0*u)
+        let ly=if tall {432.0f32} else {301.0f32}
+        p.text("ROTATION",x:cx,y:ly,size:13.0,align:.Center,color:e)
+        p.text("LINEAR MOTION",x:cx+l,y:ly,size:13.0,align:.Center,color:ice)
+        if tall {
+            let w=p.w-2.0*pad
+            let y=501.0f32
+            p.line(x:pad,y:y,to_x:p.w-pad,to_y:y,wide:1.0,color:warm.fade(0.3))
+            let px=pad
+            let py=y
+            for i in 0..121u32 {
+                let b=a-(120.0-i.to_f32())*bl.TAU/120.0
+                let q=r*bl.sin(b)
+                let x=pad+i.to_f32()*w/120.0
+                let z=y-(r*bl.cos(b)+std.f32.sqrt(l*l-q*q)-l)*0.65
+                if i>0u32 { p.line(x:px,y:py,to_x:x,to_y:z,wide:2.0,color:ice) }
+                px=x;py=z
+            }
+            p.circle(x:px,y:py,r:4.0,color:warm)
+        }
+    } else {
+        p.box(x:0.0,y:0.0,w:p.w,h:top+36.0,color:base.fade(0.8))
+        p.box(x:0.0,y:bot-24.0,w:p.w,h:p.h-bot+24.0,color:base.fade(0.8))
+    }
+    let sz=std.num.min<f32>(if tall {21.0} else {24.0},(p.w-2.0*pad)/raster.width(title,1.0,0.0))
+    p.box(x:pad,y:top+23.0,w:35.0,h:3.0,color:e)
+    p.text(title,x:pad,y:top,size:sz,color:warm)
+    p.text("TAKE ONE",x:pad,y:bot,size:12.0,color:warm)
+    p.box(x:pad+90.0,y:bot-1.0,w:p.w-2.0*pad-90.0,h:3.0,color:mutecolor().fade(0.38))
+    p.box(x:pad+90.0,y:bot-1.0,w:(p.w-2.0*pad-90.0)*t/p.long,h:3.0,color:e)
+}
+priv fn mutecolor() -> bl.Color { bl.rgb(0x9aa8ab) }

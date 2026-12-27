@@ -1,0 +1,8 @@
+See that truck on the right?
+The tracker gives it ID two.
+Watch the box around it.
+The box disappears. The truck keeps moving.
+Same truck. Same ID.
+The tracker remembers past positions.
+It predicts where the truck will be.
+When the box returns, it checks the fit.

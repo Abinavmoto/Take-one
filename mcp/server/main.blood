@@ -1,0 +1,59 @@
+namespace takeone
+
+priv struct Config { project: str, editor: str }
+priv struct Problem { message: str }
+priv fn problem(s: str) -> Problem { Problem { message:s.clone() } }
+
+priv fn printable(s: str) -> bool {
+    for i in 0..s.len() {
+        if s.byte(i)<32u8 || s.byte(i)==127u8 { return false }
+    }
+    true
+}
+
+priv fn settings() -> Config needs { std.sys.Env, std.sys.Fs } fails { Problem } {
+    let args=std.os.args()
+    if !(args.len()==2 || args.len()==4) || args[0]!="--project" || (args.len()==4 && args[2]!="--trusted") {
+        fail problem("Usage: take-one-mcp --project /absolute/project [--trusted /absolute/bloodline]")
+    }
+    let dir=args[1]
+    let exe=if args.len()==4 { args[3].clone() } else { "" }
+    if !dir.starts_with("/") || !printable(dir) || dir=="/" || (args.len()==4 && (!exe.starts_with("/") || !printable(exe))) {
+        fail problem("Supply absolute paths without control characters.")
+    }
+    let resolved=std.sys.Fs.resolve(dir) catch { _ => fail problem("The selected project folder cannot be resolved.") }
+    if resolved=="/" || !printable(resolved) { fail problem("Select a local project directory.") }
+    let _=read_project(resolved)?
+    if args.len()==4 {
+        let meta=std.sys.Fs.lstat(exe) catch { _ => fail problem("The editor executable is missing. Run Setup.command.") }
+        if !(meta.kind is .File) || (meta.mode & 0o111u16)==0u16 { fail problem("The editor path must be an executable regular file.") }
+    }
+    Config { project:move resolved, editor:move exe }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let config=settings()?
+            let catalog=tools(config.editor.len()>0)?
+            let opts=mcp.Session.Config.new("take-one", "0.1.0")
+            opts.max_message_bytes=65536
+            let session=mcp.Session.new(move opts, move catalog)?
+            let runner=mcp.stdio.Runner.new()
+            while runner.next(mut session)? is .Some(event) {
+                if event is .CallTool(call) {
+                    let result=try { mcp.Tool.Result.text(dispatch(config,call)?) } catch {
+                        Problem { message } => mcp.Tool.Result.error(message)
+                        std.json.Bad { .. } => mcp.Tool.Result.error("Arguments do not match the tool schema.")
+                    }
+                    let _=session.reply_tool(call.id,move result)
+                }
+            }
+            0u8
+        } catch {
+            Problem { message } => { std.sys.Stdio.eprintln(message); 2u8 }
+            mcp.Error { message, .. } => { std.sys.Stdio.eprintln(message); 1u8 }
+            mcp.stdio.Error { message, .. } => { std.sys.Stdio.eprintln(message); 1u8 }
+        }
+    }
+}

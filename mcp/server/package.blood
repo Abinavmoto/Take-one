@@ -1,0 +1,6 @@
+Package {
+    name: "takeone"
+    entry: "takeone.main"
+    caps: [.Fs, .Stdio, .Env, .Process, .Clock]
+    deps: [Dep { name: "mcp" }, Dep { name: "mcp.stdio", caps: [.Stdio] }]
+}
