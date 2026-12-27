@@ -8,6 +8,7 @@ import {exportPanel} from './render.js'
 import {playbackFrame} from './media.js'
 import {gpuStatus,initializeGPU} from './gpu.js'
 import {designPanel,enableDesign} from './designer.js'
+import {openDirector} from './director.js'
 import {designLesson} from './lesson.js'
 import {transcribePanel} from './transcribe.js'
 import {recordPanel,autoPanel} from './record-panel.js'
@@ -22,6 +23,16 @@ let saving,toast,version=0,playing=false,loop=false,request,origin,initial,block
 const undo=[],redo=[]
 const api={
   get p(){return p},get f(){return f},get selected(){return clip(p,id)},get lane(){return track(p,id)},
+  applyDraft(next){
+    const current={...p};delete current.previous
+    commit(()=>{
+      p={...next,previous:current};f=0
+      id=all(p).find(c=>c.kind!=='text')?.id
+      $('zoom').value=1
+    })
+    close();hidePanels()
+    notify('Draft ready. Undo or use File → Restore previous edit to go back.')
+  },record:voice=>recordPanel(api,voice),
   commit,snapshot,put,select,seek,pause,modal,title,close,notify,refresh,esc,layer,
   editDesign:()=>designPanel(api,true),timeline:()=>timeline(api),redraw:()=>{update();persist()}
 }
@@ -212,11 +223,15 @@ function saveAs(blob,ext){
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 function fileMenu(){
-  title('Project',`<div class="menu"><button id="blank">New project</button><button id="demo">Load slider–crank example</button><button id="gear">Load 60 s gear example</button>
+  title('Project',`<div class="menu"><button id="newDraft">Create with AI</button>${p.previous?'<button id="restoreDraft">Restore previous edit</button>':''}<button id="blank">New project</button><button id="demo">Load slider–crank example</button><button id="gear">Load 60 s gear example</button>
     <button id="voiceover">Record voice-over</button><button id="fileCC">Transcribe to captions</button><button id="srt">Download subtitles (.srt)</button>
     <button id="still">Save preview frame (.png)</button><button id="benchmark">Run 1080p benchmark</button></div>
     <p>One project is saved in this browser. Keep your original files. Clearing site data removes this edit.</p>${foot}`)
   $('back').onclick=close
+  $('newDraft').onclick=()=>openDirector(api)
+  if(p.previous)$('restoreDraft').onclick=()=>{
+    commit(()=>{p=p.previous;f=0;id=null});close()
+  }
   for(const action of ['blank','demo','gear'])$(action).onclick=()=>{
     title('Replace this project?','<p>The current timeline and its local media will be removed. This cannot be undone.</p><footer><button id="back">Cancel</button><button id="replace" class="primary">Replace</button></footer>')
     $('back').onclick=close
@@ -241,6 +256,7 @@ $('closeIns').onclick=()=>$('inspector').hidden=true
 $('toggleIns').onclick=()=>{if(narrow.matches)$('library').hidden=true;$('inspector').hidden=!$('inspector').hidden}
 $('toggleBin').onclick=()=>{if(narrow.matches)$('inspector').hidden=true;$('library').hidden=!$('library').hidden}
 $('file').onclick=fileMenu
+$('createAI').onclick=()=>openDirector(api)
 $('name').onchange=()=>commit(()=>p.name=$('name').value.trim()||'Untitled edit')
 $('undo').onclick=()=>history(undo,redo)
 $('redo').onclick=()=>history(redo,undo)
@@ -310,7 +326,7 @@ async function init(){
   const query=new URLSearchParams(location.search)
   const [ready]=await Promise.allSettled([enableDesign(),initializeGPU()])
   if(ready.status==='rejected')notify(ready.reason.message)
-  if(query.get('design')==='1'&&ready.status==='fulfilled'){
+  if(query.get('create')==='1'||query.get('record')==='1'||(query.get('design')==='1'&&ready.status==='fulfilled')){
     p=project(false);id=undefined
   }else if(query.get('lesson')==='gear'&&ready.status==='fulfilled'){
     p=designLesson();id=all(p).find(c=>c.kind==='model').id
@@ -325,7 +341,7 @@ async function init(){
     if(options.get('lesson')==='gear')id=all(p).find(c=>c.kind==='model'&&active(c,f))?.id||id
     p.tall=options.get('vertical')==='1'
     if(options.get('guides')==='1')$('guides').click()
-    if(options.get('library')==='0'){
+    if(options.get('library')==='0'&&p.tracks[0]){
       $('library').hidden=true
       id=p.tracks[0].clips.find(c=>active(c,f))?.id||id
     }
@@ -336,7 +352,9 @@ async function init(){
   $('thumb').replaceChildren(thumb)
   wireTimeline(api);refresh()
   document.body.inert=false;document.body.dataset.ready='true'
-  if(query.get('benchmark')==='1'&&ready.status==='fulfilled')exportPanel(api,true)
+  if(query.get('create')==='1')openDirector(api)
+  else if(query.get('record')==='1')recordPanel(api)
+  else if(query.get('benchmark')==='1'&&ready.status==='fulfilled')exportPanel(api,true)
   else if(query.get('design')==='1')designPanel(api)
   else if(query.get('lesson')==='gear'&&$('saveStatus').textContent==='Saved locally')
     notify('Your saved edit is open. Choose File → Load 60 s gear example to replace it.')

@@ -1,5 +1,7 @@
 <h1><img src="docs/assets/wordmark.svg" width="470" alt="Take One"></h1>
 
+[Create with AI](https://abinavmoto.github.io/Take-one/docs/studio/?create=1) · [Record](https://abinavmoto.github.io/Take-one/docs/studio/?record=1) · [Studio](https://abinavmoto.github.io/Take-one/docs/studio/) · [Workflow and examples](web/director/WORKFLOW.md)
+
 Make an engineering video locally. Open [Take One Studio](https://abinavmoto.github.io/Take-one/docs/studio/) in a desktop browser. Record screen, camera and voice, edit a multitrack timeline and export a 1080p MP4. The geometry engine, speech filters, pause classifier, compressed H.264 encoder and MP4 writer run [Blood](https://blood-lang.org/) compiled to WebAssembly.
 
 [Mac renderer installer](https://github.com/Abinavmoto/Take-one/releases/download/v0.1.0-alpha.1/Take-One-0.1.0-alpha.1-macOS-arm64-unsigned.pkg) (unsigned alpha) · [Website](https://abinavmoto.github.io/Take-one/) · [Try the studio](https://abinavmoto.github.io/Take-one/docs/studio/) · [Build for Mac](#start-on-a-mac) · [Codex MCP](mcp/README.md) · [Portable renderer](portable/README.md) · [Recording setup](CAST-SETUP.md)
@@ -81,6 +83,12 @@ Start a fresh session. Ask “Use Take One to list the clips and show the first 
 The server uses local standard input and output. The Codex client can share tool results, including captions and local paths, with the configured model. The editor works independently of Codex. Only trust projects whose scripts you have reviewed. [All eleven tools, switching projects and removal](mcp/README.md).
 
 ## Browser studio
+
+**Start from a brief.** In [Create with AI](https://abinavmoto.github.io/Take-one/docs/studio/?create=1), try “Make a 30-second explainer about an 18-tooth gear driving a 54-tooth gear. Add an exploded view and export for YouTube and X.” Choose **Build storyboard**, change a shot and open the result in Studio. Select **Export → Both** for two MP4s. Keep both downloads before closing. See the [guide](web/director/WORKFLOW.md) and [Blood Anything port](web/director/README.md).
+
+[![Editing a proposed storyboard](docs/assets/storyboard.webp)](docs/assets/storyboard.webp)
+
+The base planner uses a small local classifier, templates and shot scoring. A compatible preinstalled browser AI model can help rewrite captions and suggest sampled shots. The three procedural examples cover gear pairs, a slider–crank and a spring guide. Other subjects need supplied footage, images or meshes.
 
 Run [the editor](https://abinavmoto.github.io/Take-one/docs/studio/) on HTTPS or use `python3 -m http.server 8000 --bind 127.0.0.1` at the repository root and visit [localhost](http://127.0.0.1:8000/docs/studio/). No account, Mac installer, media server, FFmpeg or Cairo installation is required. Opening the HTML with a file URL cannot load the modules.
 

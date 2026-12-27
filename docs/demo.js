@@ -33,6 +33,14 @@ for (const button of all('[data-copy]')) {
 }
 
 const views = {
+  create: {
+    params: 'create=1', alt: 'A video brief and 3D preview of two gears',
+    line: ['Write a ', 'video brief', '. Choose a 3D example or add your own footage. Review the shots before opening the timeline.']
+  },
+  storyboard: {
+    params: 'create=1', alt: 'Shot list with duration, camera motion, caption and highlight controls',
+    line: ['Choose ', 'Build storyboard', ' to review the proposed edit. Move a shot, adjust the camera and preview both formats.']
+  },
   design: {
     params: 'design=1', alt: 'Drive gear with a six-part hierarchy and editable dimensions',
     line: ['Build a ', 'drive gear', ' in millimetres. Change the teeth, separate the parts and add the assembly to your timeline.']

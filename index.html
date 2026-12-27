@@ -8,9 +8,9 @@
   <meta name="description" content="Record screen, camera and narration. Edit on a multitrack timeline and animate 3D mechanisms. Export a 1080p MP4 locally with Blood WebAssembly.">
   <link rel="canonical" href="https://abinavmoto.github.io/Take-one/">
   <meta property="og:title" content="Take One — Video editing in Blood">
-  <meta property="og:description" content="Record a take, edit the timeline and animate a working principle. Try a 12-second engineering project in your browser.">
-  <meta property="og:image" content="https://abinavmoto.github.io/Take-one/docs/assets/design.webp">
-  <meta property="og:image:alt" content="A six-part drive gear in the Take One 3D editor">
+  <meta property="og:description" content="Describe a video, review its storyboard and export wide and vertical MP4s from the same edit.">
+  <meta property="og:image" content="https://abinavmoto.github.io/Take-one/docs/assets/create.webp">
+  <meta property="og:image:alt" content="A gearbox brief and two animated gears in Take One">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="docs/assets/mark.svg">
   <link rel="preload" href="docs/fonts/openmono-kinky-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -41,8 +41,14 @@
       <div class="wrap">
         <h1><img src="docs/assets/wordmark.svg" alt="Take One" width="915" height="182"></h1>
         <p class="lead">a <a class="stamp" href="#studio">local video editor</a> built with <a class="stamp" href="https://blood-lang.org/">Blood</a>. <br>
-          record your <a class="stamp" href="#workflow">screen</a>, camera and mic. edit on a <a class="stamp" href="#studio">timeline</a>. <br>
-          design <a class="stamp" href="docs/studio/?design=1">3D parts</a>, record voice-overs and <a class="stamp" href="#workflow">transcribe</a>.</p>
+          describe your video. review the <a class="stamp" href="#studio">storyboard</a>. <br>
+          animate <a class="stamp" href="docs/studio/?design=1">3D parts</a>. export for <a class="stamp" href="#workflow">YouTube and X</a>.</p>
+        <div class="links" aria-label="Start editing">
+          <a class="stamp" href="docs/studio/?create=1">create with AI ↗</a>
+          <a href="docs/studio/?record=1">record ↗</a>
+          <a href="docs/studio/index.html" class="open-studio">studio ↗</a>
+          <a href="https://github.com/Abinavmoto/Take-one">GitHub ↗</a>
+        </div>
         <p class="notice"><a class="stamp" href="#mac-alpha">Mac installer ↓</a> &nbsp;Blood renderer · unsigned alpha · Apple Silicon · macOS 15+</p>
         <div id="start">
           <div class="tabs" role="group" aria-label="Setup method">
@@ -59,34 +65,31 @@ open studio/target/TakeOne.app</pre>
             <button data-copy="agent" aria-live="polite">copy</button>
           </div>
         </div>
-        <div class="links">
-          <a href="docs/studio/index.html" class="open-studio">open studio ↗</a>
-          <a href="https://github.com/Abinavmoto/Take-one">GitHub ↗</a>
-          <a href="#setup">setup ↓</a>
-          <a href="#codex">Codex ↓</a>
-        </div>
+
       </div>
     </header>
     <div class="wrap sections">
       <section id="studio" aria-labelledby="studio-title">
         <div class="rail">
           <h2 id="studio-title">browser studio</h2>
-          <p id="view-detail" aria-live="polite">Build a <mark>drive gear</mark> in millimetres. Change the teeth, separate the parts and add the assembly to your timeline.</p>
-          <a class="action" id="launch" href="docs/studio/index.html?design=1">open studio ↗</a>
+          <p id="view-detail" aria-live="polite">Write a <mark>video brief</mark>. Choose a 3D example or add your own footage. Review the shots before opening the timeline.</p>
+          <a class="action" id="launch" href="docs/studio/index.html?create=1">open studio ↗</a>
         </div>
         <div class="stage">
           <div class="row">
             <div class="tabs" role="group" aria-label="Studio screenshots">
-              <button aria-pressed="true" data-view="design">design 3D</button>
+              <button aria-pressed="true" data-view="create">brief</button>
+              <button aria-pressed="false" data-view="storyboard">storyboard</button>
+              <button aria-pressed="false" data-view="design">design 3D</button>
               <button aria-pressed="false" data-view="lesson">60 s edit</button>
               <button aria-pressed="false" data-view="wide">wide <span>16:9</span></button>
               <button aria-pressed="false" data-view="tall">vertical <span>9:16</span></button>
               <button aria-pressed="false" data-view="text">captions</button>
             </div>
-            <a class="expand" href="docs/assets/design.webp" aria-label="Full size screenshot" title="Open 2880 × 1800 image"><span>full size </span>↗</a>
+            <a class="expand" href="docs/assets/create.webp" aria-label="Full size screenshot" title="Open 2880 × 1800 image"><span>full size </span>↗</a>
           </div>
-          <a id="preview" href="docs/studio/index.html?design=1" aria-label="Design a 3D assembly in the browser studio">
-            <img src="docs/assets/design.webp" alt="A drive gear, its six parts and editable dimensions in the Take One 3D editor" width="2880" height="1800" fetchpriority="high">
+          <a id="preview" href="docs/studio/index.html?create=1" aria-label="Create a first cut in the browser">
+            <img src="docs/assets/create.webp" alt="Take One showing an editable video brief and a two-gear transmission" width="2880" height="1800" fetchpriority="high">
           </a>
           <noscript><a href="docs/assets/tall.webp">Vertical screenshot</a> · <a href="docs/assets/text.webp">Caption screenshot</a></noscript>
         </div>
@@ -132,6 +135,7 @@ open studio/target/TakeOne.app</pre>
           <a class="action" href="https://github.com/Abinavmoto/Take-one#browser-studio">editing guide ↗</a>
         </div>
         <dl>
+          <dt>Create with AI</dt><dd>Start with a brief or your own script. Review the proposed shots, captions and framing. <a class="stamp" href="https://github.com/Abinavmoto/Take-one/blob/main/web/director/WORKFLOW.md">Walkthrough ↗</a></dd>
           <dt>Bloodcast</dt><dd>Record your screen, camera and microphone. Keep the mic track separate so you can redo the narration without filming again.</dd>
           <dt>Bloodline</dt><dd>Transcribe English narration with an optional local speech pack. Review each line, highlight a phrase and trim pauses across all tracks.</dd>
           <dt>Bloodshot</dt><dd>Sketch a profile, revolve it and animate an exploded view. Export a 1080p MP4 with Blood WebAssembly. <a class="stamp" href="https://github.com/Abinavmoto/Take-one/tree/main/web/design">3D walkthrough ↗</a></dd>

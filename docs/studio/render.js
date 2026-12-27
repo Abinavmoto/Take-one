@@ -64,11 +64,80 @@ export async function render(p,{short=1080,mode='blood',file=null,audioSources,s
   }
 }
 const mb=n=>(n/1e6).toFixed(1)+' MB'
+// Paired delivery uses two independent compositor passes. Keep the first
+// download available while the second runs, including cancellation or failure.
+async function renderPair({p,modal,title,close,refresh},mode,short,base){
+  const controller=new AbortController(),{signal}=controller
+  const frames=duration(p)
+  title('Rendering two movies','<progress id="progress" value="0" max="'+2*frames+'"></progress><p id="info" role="status"></p><div id="pairFiles"></div><footer><button id="cancel">Cancel export</button></footer>')
+  const get=id=>modal.querySelector('#'+id)
+  const cancel=get('cancel'),info=get('info'),bar=get('progress'),files=get('pairFiles')
+  const stop=()=>{
+    controller.abort()
+    cancel.disabled=true
+    info.textContent='Stopping export…'
+  }
+  modal.oncancel=e=>{e.preventDefault();stop()}
+  cancel.onclick=stop
+  const views=[
+    {label:'Wide 16:9',name:'wide',id:'downloadWide'},
+    {label:'Vertical 9:16',name:'vertical',id:'downloadTall'}
+  ]
+  let heading
+  try{
+    for(const [i,view] of views.entries()){
+      signal.throwIfAborted()
+      const project=structuredClone(p)
+      project.tall=i===1
+      const label=(i+1)+' of 2 · '+view.label+' · '
+      info.textContent=label+'Preparing audio and video…'
+      const result=await render(project,{short,mode,signal,progress:m=>{
+        if(signal.aborted)return
+        bar.value=i*frames+m.processed
+        info.textContent=label+(m.processed===frames?'Finalizing movie…':
+          m.processed+' / '+frames+' frames · '+mb(m.size))
+      }})
+      signal.throwIfAborted()
+      if(!result.blob||result.blob.size>512*1024**2)throw Error('This movie exceeds the 512 MiB download limit. Try Compact or export one view at a time.')
+      const link=document.createElement('a'),row=document.createElement('p')
+      const url=URL.createObjectURL(result.blob)
+      modal.addEventListener('close',()=>setTimeout(()=>URL.revokeObjectURL(url),30000),{once:true})
+      link.id=view.id
+      link.href=url
+      link.download=base+'-'+view.name+'.mp4'
+      link.textContent='Download '+view.label+' MP4'
+      row.append(link,document.createElement('br'),
+        result.width+' × '+result.height+' · '+result.frames+' frames · '+mb(result.bytes)+' · '+(result.elapsed/1000).toFixed(2)+' s render')
+      files.append(row)
+      if(i===0)cancel.textContent='Cancel vertical'
+    }
+    heading='Two movies ready'
+    info.textContent='Download both files before closing this window.'
+  }catch(e){
+    if(signal.aborted&&!files.childElementCount){close();return}
+    heading=files.childElementCount?'Wide movie ready':'Export stopped'
+    info.textContent=signal.aborted?'Vertical export cancelled. Download the wide file before closing.':
+      (files.childElementCount?'Vertical export stopped. ':'')+e.message
+  }finally{
+    modal.oncancel=null
+    if(heading){
+      bar.hidden=true
+      modal.querySelector('h2').textContent=heading
+      cancel.id='done'
+      cancel.textContent='Done'
+      cancel.disabled=false
+      cancel.onclick=close
+    }
+    refresh()
+  }
+}
+
 export function exportPanel({p,modal,title,close,refresh,esc},benchmark=false){
   let audioSources
   if(benchmark)({p,audioSources}=benchmarkScene())
   const time=duration(p)/FPS
-  const filename=(p.name||'Take One').replace(/[^\w .-]+/g,'-')+(p.tall?'-vertical':'')+'.mp4'
+  const base=(p.name||'Take One').replace(/[^\w .-]+/g,'-')
+  const filename=base+(p.tall?'-vertical':'')+'.mp4'
   title(benchmark?'1080p benchmark':'Export MP4','<label class="row">Resolution<select id="size">'+[1080,720,360].map(s=>{
     const dims=[s*16/9,s]
     return '<option value="'+s+'">'+(p.tall?dims.reverse():dims).join(' × ')+' · 30 fps</option>'
@@ -87,6 +156,20 @@ export function exportPanel({p,modal,title,close,refresh,esc},benchmark=false){
       estimate()
     }
   }
+  if(!benchmark){
+    get('size').parentElement.insertAdjacentHTML('beforebegin','<label class="row">Output<select id="exportViews"><option value="single">Current view · '+(p.tall?'9:16':'16:9')+'</option><option value="both">Both · 16:9 and 9:16</option></select></label>')
+    const output=get('exportViews'),summary=get('note').nextElementSibling
+    const original=summary.textContent
+    const labels=Array.from(get('size').options,o=>o.textContent)
+    output.value=p.delivery==='both'?'both':'single'
+    output.onchange=()=>{
+      const pair=output.value==='both'
+      Array.from(get('size').options).forEach((o,i)=>o.textContent=pair?o.value+'p · 30 fps':labels[i])
+      get('run').textContent=pair?'Render both':'Render MP4'
+      summary.textContent=pair?time.toFixed(2)+' seconds each · Two local downloads, wide first. Each MP4 must fit in 512 MiB. Check both views for framing before sharing.':original
+    }
+    output.onchange()
+  }
   const estimate=()=>{
     const time=benchmark?+get('benchLength').value:duration(p)/FPS
     const s=+get('size').value
@@ -100,6 +183,8 @@ export function exportPanel({p,modal,title,close,refresh,esc},benchmark=false){
   get('cancel').onclick=close
   get('run').onclick=async()=>{
     const mode=get('encoder').value,short=+get('size').value
+    if(!benchmark&&get('exportViews').value==='both')
+      return renderPair({p,modal,title,close,refresh},mode,short,base)
     if(benchmark)({p,audioSources}=benchmarkScene(+get('benchLength').value))
     const name=benchmark?'Drive-gear-'+mode+'-'+duration(p)/FPS+'s.mp4':filename
     let file

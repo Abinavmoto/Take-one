@@ -1,0 +1,4 @@
+Package {
+    name: "director", src: ".", entry: "director.port",
+    deps: [], caps: [], ffi: Ffi { symbols: ["rank_evidence"] }
+}

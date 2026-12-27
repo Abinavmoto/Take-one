@@ -160,7 +160,7 @@ export function recordPanel(api, voiceOnly = false) {
     try {
       const parts = await take.stop()
       errors.push(...take.warnings)
-      const clips = []
+      const clips = [],takeId=crypto.randomUUID()
       for (const {kind,blob,offset,duration:hint,sync} of parts) {
         try {
           // A few MediaRecorder implementations label an audio-only MP4
@@ -170,6 +170,7 @@ export function recordPanel(api, voiceOnly = false) {
           if (type==='audio' && Math.abs(a.audio.duration-hint)>.35) {
             errors.push(names[kind]+' length differs from the recording clock. Check sync or retry with fewer inputs.')
           }
+          Object.assign(a,{take:takeId,takeOffset:Math.round(offset*FPS),sync})
           const start = f + Math.round(offset*FPS)
           const endpoint=Math.round((offset+hint)*FPS)
           // Round the shared stop once. Independent start/duration rounding

@@ -284,7 +284,11 @@ export function draw(ctx,p,f){
         if(!img)throw Error('Missing media source for '+c.name+'.')
         const iw=img.videoWidth||img.width,ih=img.videoHeight||img.height
         const ratio=(c.fit==='cover'?Math.max:Math.min)(w/iw,h/ih)
-        ctx.drawImage(img,(w-iw*ratio)/2,(h-ih*ratio)/2,iw*ratio,ih*ratio)
+        // Keep the suggested point in view without exposing the edge of
+        // the source. The inspector's pan and zoom remain independent.
+        const [fx,fy]=c.focus||[.5,.5]
+        const place=(size,span,at)=>span<=size?(size-span)/2:clamp(size/2-at*span,size-span,0)
+        ctx.drawImage(img,place(w,iw*ratio,fx),place(h,ih*ratio,fy),iw*ratio,ih*ratio)
       }
     }finally{ctx.restore()}
   }
@@ -303,7 +307,7 @@ function store(mode,op){
   })
 }
 export function save(p){
-  const files=[...media.values()].map(({id,name,hint,blob,kind})=>({id,name,hint,blob,kind}))
+  const files=[...media.values()].map(({id,name,hint,blob,kind,take,takeOffset,sync})=>({id,name,hint,blob,kind,take,takeOffset,sync}))
   const data={p:structuredClone(p),files}
   return store('readwrite',s=>s.put(data,'edit'))
 }
@@ -314,7 +318,11 @@ export async function restore(){
   // replace the active edit, or leave live decoders and object URLs behind.
   const loaded=[]
   try{
-    for(const a of cached.files)loaded.push(await load(a.blob,a.name,a.hint||0,a.id,a.kind))
+    for(const a of cached.files){
+      const item=await load(a.blob,a.name,a.hint||0,a.id,a.kind)
+      if(a.take)Object.assign(item,{take:a.take,takeOffset:a.takeOffset,sync:a.sync})
+      loaded.push(item)
+    }
   }catch(error){
     for(const a of loaded)release(a)
     throw error

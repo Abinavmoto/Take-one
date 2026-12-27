@@ -36,7 +36,7 @@ with sync_playwright() as pw:
     click=page.click
     page.add_init_script('window.showSaveFilePicker=undefined')
     page.goto(url+'../../')
-    for name in ['lesson','wide','text','tall','design']:
+    for name in ['create','storyboard','lesson','wide','text','tall','design']:
         click('[data-view='+name+']')
         assert page.get_attribute('#preview img','src').endswith(name+'.webp')
         page.locator('#preview img').evaluate('el=>el.decode()')
