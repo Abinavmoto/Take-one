@@ -2,7 +2,7 @@
 
 A local video editor for Apple Silicon, built with [Blood](https://blood-lang.org/). Record your screen and mic with **Bloodcast**, edit footage and captions in **Bloodline**, and animate diagrams with **Bloodshot**.
 
-[Website](https://abinavmoto.github.io/Take-one/) · [Try the studio](https://abinavmoto.github.io/Take-one/docs/studio/) · [Build for Mac](#start-on-a-mac) · [Codex MCP](mcp/README.md) · [Portable renderer](portable/README.md) · [Recording setup](CAST-SETUP.md)
+[Mac renderer installer](https://github.com/Abinavmoto/Take-one/releases/download/v0.1.0-alpha.1/Take-One-0.1.0-alpha.1-macOS-arm64-unsigned.pkg) (unsigned alpha) · [Website](https://abinavmoto.github.io/Take-one/) · [Try the studio](https://abinavmoto.github.io/Take-one/docs/studio/) · [Build for Mac](#start-on-a-mac) · [Codex MCP](mcp/README.md) · [Portable renderer](portable/README.md) · [Recording setup](CAST-SETUP.md)
 
 [![Browser studio at 16:9 with the connecting rod highlighted above the timeline](docs/assets/wide.webp)](docs/assets/wide.webp)
 
@@ -11,7 +11,7 @@ A local video editor for Apple Silicon, built with [Blood](https://blood-lang.or
 
 *Browser preview · Select any image for the full 2880 × 1800 screenshot.*
 
-**Mac installer preview.** [Take One Blood for Apple Silicon](mac/README.md) builds a standalone app for narrated clips with highlighted captions and both aspect ratios. It uses a Blood movie encoder. The full source editor below is a separate build with Apple media frameworks.
+**[Take One Blood for Apple Silicon](mac/README.md)** runs on macOS 15 or later. The [first alpha](https://github.com/Abinavmoto/Take-one/releases/tag/v0.1.0-alpha.1) exports narrated animations or still photos with highlighted captions to 640 × 360 and 360 × 640 MOVs. The package is unsigned and has no Apple notarization. macOS may block downloaded copies. The full source editor below is a separate build with Apple media frameworks.
 
 **Source preview.** The desktop app needs macOS 15 or newer, Apple Silicon and Xcode Command Line Tools 16.3 or newer with C23 support. The Linux checks cover Blood source, portable rendering, the example timelines and MCP. Desktop capture, signing, playback and native MP4 export still need verification on macOS.
 

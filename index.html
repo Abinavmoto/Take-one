@@ -43,14 +43,14 @@
         <p class="lead">a <a class="stamp" href="#studio">local video editor</a> built with <a class="stamp" href="https://blood-lang.org/">Blood</a>. <br>
           record your <a class="stamp" href="#workflow">screen</a>, camera and mic. edit on a <a class="stamp" href="#studio">timeline</a>. <br>
           add <a class="stamp" href="#motion">motion graphics</a>, voice-overs and <a class="stamp" href="#motion">captions</a>.</p>
-        <p class="notice"><strong>source preview.</strong> the desktop app needs Apple Silicon and macOS 15 or later.</p>
+        <p class="notice"><a class="stamp" href="#mac-alpha">Mac installer ↓</a> &nbsp;Blood renderer · unsigned alpha · Apple Silicon · macOS 15+</p>
         <div id="start">
           <div class="tabs" role="group" aria-label="Setup method">
-            <button data-method="agent" aria-pressed="true" aria-controls="agent">agent</button>
-            <button data-method="terminal" aria-pressed="false" aria-controls="terminal">terminal</button>
+            <button data-method="agent" aria-pressed="true" aria-controls="agent">studio setup</button>
+            <button data-method="terminal" aria-pressed="false" aria-controls="terminal">studio terminal</button>
           </div>
           <div class="console">
-            <pre id="agent">Review <span>https://github.com/Abinavmoto/Take-one</span> and set it up on my Mac.</pre>
+            <pre id="agent">Review <span>https://github.com/Abinavmoto/Take-one</span> and build the full source studio on my Mac.</pre>
             <pre id="terminal" hidden>git clone https://github.com/Abinavmoto/Take-one.git
 cd Take-one
 bash Setup.command
@@ -110,9 +110,22 @@ open studio/target/TakeOne.app</pre>
           <noscript>Enable JavaScript to run the motion study.</noscript>
         </div>
       </section>
+      <section id="mac-alpha" aria-labelledby="mac-alpha-title">
+        <div class="rail">
+          <h2 id="mac-alpha-title">Take One Blood</h2>
+          <p>Mac alpha 1<br>Apple Silicon · macOS 15+</p>
+          <a class="action" href="https://github.com/Abinavmoto/Take-one/releases/download/v0.1.0-alpha.1/Take-One-0.1.0-alpha.1-macOS-arm64-unsigned.pkg">download .pkg ↓</a>
+        </div>
+        <div class="instructions">
+          <p>Make a <mark>60-second</mark> clip from a photo or the slider-crank demo. Import WAV narration, highlight caption words and export wide and vertical MOVs together at 24 fps.</p>
+          <p>Choose <strong>Use demo captions</strong>, select <strong>Both</strong> and save a new movie. The two sizes are 640 × 360 and 360 × 640. Recording, timeline editing and MP4 belong to the separate source build below.</p>
+          <p>The installer is unsigned and has no Apple notarization. macOS may block the download.</p>
+          <a class="action" href="https://github.com/Abinavmoto/Take-one/releases/tag/v0.1.0-alpha.1">release notes and checksum ↗</a>
+        </div>
+      </section>
       <section id="workflow">
         <div class="rail">
-          <h2>on your Mac</h2>
+          <h2>studio source</h2>
           <p>From the first take to a finished <mark>MP4</mark>. The footage and timeline stay on your Mac.</p>
           <a class="action" href="https://github.com/Abinavmoto/Take-one#making-your-own-video">editing guide ↗</a>
         </div>
@@ -124,14 +137,14 @@ open studio/target/TakeOne.app</pre>
       </section>
       <section id="setup">
         <div class="rail">
-          <h2>build for Mac</h2>
+          <h2>build studio</h2>
           <p>Apple Silicon<br>macOS 15 or later<br>Xcode Command Line Tools 16.3+</p>
           <a class="action" href="https://github.com/Abinavmoto/Take-one#start-on-a-mac">setup notes ↗</a>
         </div>
         <div class="instructions">
           <p>Review the setup scripts before running them. The first build downloads pinned dependencies and signs the app locally. Keep the checkout in place.</p>
           <a id="show-terminal" class="action" href="#start">show terminal commands ↑</a>
-          <p>Open a sample with <kbd>⌘T</kbd>. Press <kbd>Space</kbd> to play, <kbd>S</kbd> to split, <kbd>G</kbd> to show guides and <kbd>⌘E</kbd> to export.</p>
+          <p>Open a new tab with <kbd>⌘T</kbd>. Press <kbd>Space</kbd> to play, <kbd>S</kbd> to split, <kbd>G</kbd> to show guides and <kbd>⌘E</kbd> to export.</p>
           <p>The standalone Blood renderer writes short animations to MOV. Both rendering paths run without Cairo or FFmpeg.</p>
         </div>
       </section>
