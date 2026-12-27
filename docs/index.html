@@ -1,106 +1,125 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#11110f">
-<meta name="description" content="A local video editor for Apple Silicon. Record a demo, add your voice, style captions and export an MP4. Built in Blood with optional Codex controls.">
-<title>Take One — Local video editing for Mac</title>
-<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="site.css">
-<script src="demo.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Take One — Local video editing in Blood</title>
+  <meta name="theme-color" content="#0a0a0a">
+  <meta name="description" content="A local video editor built with Blood for Apple Silicon. Try the interactive timeline, edit captions and reframe an engineering animation for a vertical cut.">
+  <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
+  <link rel="preload" href="fonts/openmono-kinky-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="site.css">
+  <script defer src="demo.js"></script>
 </head>
-<body>
-<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
-<symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
-<symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 6V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h1"/></symbol>
-<symbol id="wave" viewBox="0 0 24 24"><path d="M3 11v2m4-7v12m5-16v20m5-14v8m4-6v4"/></symbol>
-<symbol id="movie" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></symbol>
-<symbol id="cc" viewBox="0 0 24 24"><path d="M11 9c-5-4-6 9 0 6m7-6c-5-4-6 9 0 6"/><rect x="1" y="4" width="22" height="16" rx="3"/></symbol>
-<symbol id="prev" viewBox="0 0 24 24"><path d="M5 5v14m14-14L9 12l10 7z"/></symbol>
-<symbol id="play" viewBox="0 0 24 24"><path d="M6 3v18l15-9z" fill="currentColor"/></symbol>
-<symbol id="pause" viewBox="0 0 24 24"><path d="M7 4v16m10-16v16" stroke-width="5" stroke-linecap="butt"/></symbol>
-<symbol id="git" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="19" r="2.5"/><path d="M6 7.5v9m0 0c0-7 12-2 12-8"/></symbol>
-</defs></svg>
-<header class="wrap sitebar">
-<a class="brand" href="#home" aria-label="Take One home"><img src="assets/mark.svg" alt="" width="38" height="38">Take One</a>
-<nav aria-label="Main"><a href="#workflow">Workflow</a><a href="#setup">Setup</a><a href="#codex">Codex MCP</a></nav>
-<a class="repo" href="https://github.com/Abinavmoto/Take-one"><svg><use href="#git"/></svg> GitHub <svg><use href="#out"/></svg></a>
-</header>
-<main id="home">
-<section class="hero wrap" aria-labelledby="intro">
-<div class="lead">
-<div class="kicker"><span></span> Apple Silicon &nbsp; / &nbsp; Source preview</div>
-<h1 id="intro">Your edit.<br>Your Mac<span>.</span></h1>
-<p>Record a walkthrough, add your voice and cut it into a finished video. Take One keeps the timeline, footage and render on your Mac.</p>
-<div class="cta"><a class="button" href="#setup">Build for Mac <svg><use href="#out"/></svg></a><a class="quiet" href="#codex">Use with Codex <svg><use href="#out"/></svg></a></div>
-</div>
-<div>
-<section id="demo" class="editor" aria-label="Silent interactive demo of the slider-crank mechanism">
-<div class="toolbar">
-<span class="project"><span class="led"></span>Motion study <span class="muted"> / 01</span></span>
-<div class="switch" role="group" aria-label="Preview aspect ratio">
-<button data-ratio="wide" aria-pressed="true" aria-label="Landscape, sixteen by nine"><i></i>16:9</button>
-<button data-ratio="tall" aria-pressed="false" aria-label="Portrait, nine by sixteen"><i></i>9:16</button>
-</div>
-</div>
-<div class="stage">
-<canvas id="screen" width="1200" height="675" role="img" aria-label="A rotating crank drives a piston back and forth through a connecting rod."></canvas>
-</div>
-<div class="transport">
-<div class="time"><output id="counter">00:00:00</output> <span>/ 00:12:00</span></div>
-<div class="playback">
-<button id="back" title="Previous frame" aria-label="Previous frame"><svg><use href="#prev"/></svg></button>
-<button id="run" title="Play" aria-label="Play"><svg><use href="#play"/></svg></button>
-<button id="forward" title="Next frame" aria-label="Next frame"><svg><use href="#prev"/></svg></button>
-</div>
-<div class="options"><button id="toggle" title="Toggle captions" aria-label="Captions" aria-pressed="true"><svg><use href="#cc"/></svg></button></div>
-</div>
-<div class="timeline">
-<div class="lane-icons" aria-hidden="true"><span></span><svg><use href="#cc"/></svg><svg><use href="#movie"/></svg><svg><use href="#wave"/></svg></div>
-<div class="rail">
-<div class="ticks" aria-hidden="true"><span>00s</span><span>03s</span><span>06s</span><span>09s</span><span>12s</span></div>
-<div class="strips subs" aria-hidden="true"><b>Crank</b><b>Rod</b><b>Piston</b><b>Stroke</b></div>
-<div class="strips film" aria-hidden="true"><b>Slider-crank</b><b>Close-up</b><b>Full view</b></div>
-<div class="wave"><canvas id="audio" width="1300" height="60" aria-hidden="true"></canvas></div>
-<div class="needle"></div>
-<input type="range" id="seek" min="0" max="359" value="0" step="1" aria-label="Seek through demo">
-</div>
-</div>
-</section>
-<div class="demo-label"><b>Interactive demo</b> <span>Drag the playhead or change the frame.</span></div>
-<noscript>Turn on JavaScript to play the silent mechanism demo.</noscript>
-</div>
-</section>
-<section class="workflow wrap" id="workflow" aria-label="Workflow">
-<article><div class="mini">01 <em>/</em> Bloodcast</div><h2>Record the take.</h2><p>Capture your screen, camera and microphone. Keep the mic track separate for a second read.</p></article>
-<article><div class="mini">02 <em>/</em> Bloodline</div><h2>Shape the cut.</h2><p>Trim the footage, drop in narration and set the timing of each caption. Press G to check your framing.</p></article>
-<article><div class="mini">03 <em>/</em> Bloodshot</div><h2>Show the mechanics.</h2><p>Draw labels, camera moves and motion graphics in Blood. Export an MP4 with native macOS media tools.</p></article>
-</section>
-<div class="page">
-<section class="wrap detail" id="setup">
-<div><div class="mini">01 <em>/</em> Local build</div><h2>Get Take One.</h2><p>Use an Apple Silicon Mac with macOS 15 or newer and Xcode Command Line Tools 16.3 or newer.</p></div>
-<div><h3>Build from source in Terminal</h3>
-<div class="code"><pre id="build">git clone https://github.com/Abinavmoto/Take-one.git
+<body id="top">
+  <svg width="0" height="0" class="defs" aria-hidden="true">
+    <defs>
+      <filter id="ink" x="-4%" y="-6%" width="108%" height="112%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency=".1" numOctaves="3" seed="12" result="noise"/>
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.5" xChannelSelector="R" yChannelSelector="B"/>
+      </filter>
+      <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="1"/><path d="M15 5V3H3v12h2"/></symbol>
+      <symbol id="full" viewBox="0 0 24 24"><path d="M9 3H3v6m18 0V3h-6m0 18h6v-6M3 15v6h6"/></symbol>
+    </defs>
+  </svg>
+  <header class="wrap bar">
+    <span class="version"><i></i>source preview</span>
+    <nav aria-label="Main">
+      <a href="#studio">studio</a>
+      <a href="#setup">install</a>
+      <a href="#codex">codex</a>
+      <a href="https://github.com/Abinavmoto/Take-one">GitHub ↗</a>
+    </nav>
+  </header>
+  <main>
+    <div class="mast">
+      <canvas id="signal" aria-hidden="true"></canvas>
+      <div class="wrap intro">
+        <h1><img src="assets/wordmark.svg" alt="Take One" width="910" height="182"></h1>
+        <p>a <mark>local video editor</mark> built with <a class="stamp" href="https://blood-lang.org/">Blood</a>.<br>record your screen. add a voice-over.<br>time your <mark>captions</mark>. export on your Mac.</p>
+        <div class="actions">
+          <a class="try" href="studio/index.html"><span aria-hidden="true">▶</span> try the editor</a>
+          <a class="link" href="#setup">build for Mac ↓</a>
+        </div>
+      </div>
+    </div>
+    <section class="wrap studio" id="studio" aria-label="Browser studio screenshots">
+      <div class="bar strip">
+        <div class="switch" role="group" aria-label="Screenshot">
+          <button aria-pressed="true" data-view="wide">wide <span>16:9</span></button>
+          <button aria-pressed="false" data-view="tall">vertical <span>9:16</span></button>
+          <button aria-pressed="false" data-view="text">captions</button>
+        </div>
+        <a class="expand" href="assets/wide.webp" aria-label="Open full resolution screenshot" title="Open full resolution screenshot"><span>full size</span><svg aria-hidden="true"><use href="#full"/></svg></a>
+      </div>
+      <figure>
+        <a id="preview" href="studio/index.html?frame=101" aria-label="Try the wide timeline in the browser">
+          <img src="assets/wide.webp" alt="Take One browser editor with a slider-crank animation, four timeline tracks and the caption inspector" width="2880" height="1800" fetchpriority="high">
+        </a>
+        <figcaption><span><b>browser preview</b> <span id="detail">Scrub the timeline and follow the connecting rod.</span></span>
+          <a class="link" id="launch" href="studio/index.html?frame=101">open studio ↗</a>
+        </figcaption>
+      </figure>
+      <noscript><a href="assets/tall.webp">Vertical screenshot</a> · <a href="assets/text.webp">Caption screenshot</a></noscript>
+    </section>
+    <section class="wrap band" id="workflow" aria-labelledby="process">
+      <h2 id="process">from take to cut</h2>
+      <div class="flow">
+        <article>
+          <h3>Bloodcast</h3>
+          <p>Record your screen, camera and mic on your Mac. Keep the mic separate so you can replace a read without recording the screen again.</p>
+        </article>
+        <article>
+          <h3>Bloodline</h3>
+          <p>Split a clip, move a voice-over and time each caption. Import an SRT for precise cues or use a script to estimate word highlights.</p>
+        </article>
+        <article>
+          <h3>Bloodshot</h3>
+          <p>Write a motion graphic in Blood. Animate the crank, label the rod and zoom in as the piston reaches the end of its stroke.</p>
+        </article>
+      </div>
+    </section>
+    <section class="wrap band" id="setup">
+      <div class="label">
+        <h2>build for Mac</h2>
+        <p>Apple Silicon<br>macOS 15 or later<br>Xcode Command Line Tools 16.3+</p>
+        <a href="https://github.com/Abinavmoto/Take-one#start-on-a-mac" class="link">setup notes ↗</a>
+      </div>
+      <div class="body">
+        <p>Review the scripts first. The initial build downloads pinned dependencies and signs the app locally. Keep the checkout in place.</p>
+        <div class="command">
+          <div class="bar"><b>terminal</b><button data-copy="build"><svg aria-hidden="true"><use href="#copy"/></svg><span>copy</span></button></div>
+          <pre id="build">git clone https://github.com/Abinavmoto/Take-one.git
 cd Take-one
 bash Setup.command
+bash Verify.command
 open studio/target/TakeOne.app</pre>
-<button data-copy="build"><svg><use href="#copy"/></svg><span>Copy</span></button></div>
-<p>The first build downloads pinned dependencies from GitHub. Review the setup scripts before running them. The app is signed locally and hasn’t been notarized.</p>
-<p>Keep the folder in place. Run <code>bash Verify.command</code> inside it to check export on your Mac. The editor uses Apple frameworks and needs neither Cairo nor FFmpeg.</p>
-<p>To render a slider-crank study entirely in Blood after setup, run <code>studio/target/take-one-render crank.mov</code>. This separate renderer writes short motion graphics to a MOV file.</p>
-<a class="under" href="https://github.com/Abinavmoto/Take-one#readme">Read the setup notes <svg><use href="#out"/></svg></a>
-</div></section>
-<section class="wrap detail" id="codex">
-<div><div class="mini">02 <em>/</em> Optional integration</div><h2>Bring in Codex.</h2><p>The local MCP server connects Codex to one project. Start by asking it to list clips and read caption timing.</p></div>
-<div><h3>Connect a read-only demo</h3>
-<div class="code"><pre id="register">bash mcp/connect.sh --demo</pre><button data-copy="register"><svg><use href="#copy"/></svg><span>Copy</span></button></div>
-<p>Install the Codex CLI and run this command from the Take-one folder after setup. Start a new Codex session and ask “Which captions are on the timeline?”</p>
-<p>Trusted mode adds editing and export. Only enable it for projects you trust, since they can run local code. Your Codex client may share tool results with its model.</p>
-<a class="under" href="https://github.com/Abinavmoto/Take-one/tree/main/mcp">Explore MCP tools <svg><use href="#out"/></svg></a>
-</div></section>
-</div>
-</main>
-<footer class="sitebar wrap"><a href="#home" class="brand"><img src="assets/mark.svg" alt="" width="30" height="30">Take One</a><span>Built with Blood</span><a class="repo" href="https://github.com/Abinavmoto/Take-one">Source <svg><use href="#out"/></svg></a></footer>
+        </div>
+        <p>Use <kbd>⌘T</kbd> to open a sample, <kbd>Space</kbd> to play and <kbd>S</kbd> to split. Press <kbd>⌘E</kbd> for MP4 export.</p>
+        <p class="note">The Mac app uses Apple media frameworks. The separate <a href="https://github.com/Abinavmoto/Take-one/tree/main/portable">Blood renderer</a> writes short animations to MOV. Both run locally without Cairo or FFmpeg.</p>
+      </div>
+    </section>
+    <section class="wrap band" id="codex">
+      <div class="label">
+        <h2>connect Codex</h2>
+        <p>optional · local MCP server</p>
+        <a href="https://github.com/Abinavmoto/Take-one/tree/main/mcp" class="link">MCP tools ↗</a>
+      </div>
+      <div class="body">
+        <p>After setup, install the Codex CLI and run this command in the Take-one folder. It opens a copy of the sample project for read-only access.</p>
+        <div class="command">
+          <div class="bar"><b>terminal</b><button data-copy="register"><svg aria-hidden="true"><use href="#copy"/></svg><span>copy</span></button></div>
+          <pre id="register">bash mcp/connect.sh --demo</pre>
+        </div>
+        <p>Start a new Codex session and ask <q>Which captions are on the timeline? Show me their start and end times.</q></p>
+        <p class="note">Codex can send tool results to its model. Only enable trusted editing and export for projects you’ve reviewed. Project scripts can run local code.</p>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap bar">
+    <a href="#top"><img src="assets/mark.svg" alt="" width="26" height="26">Take One ↑</a>
+    <a href="https://blood-lang.org/">Built with Blood ↗</a>
+    <a href="https://github.com/Abinavmoto/Take-one">GitHub ↗</a>
+  </footer>
 </body>
 </html>

@@ -1,10 +1,15 @@
-<img src="docs/assets/mark.svg" width="74" alt="Take One clapperboard">
+<h1><img src="docs/assets/wordmark.svg" width="470" alt="Take One"></h1>
 
-# Take One
+A local video editor for Apple Silicon, built with [Blood](https://blood-lang.org/). Record your screen and mic with **Bloodcast**, edit footage and captions in **Bloodline**, and animate diagrams with **Bloodshot**.
 
-A local video editor for Apple Silicon. Record a walkthrough, lay down a second voice take, time the captions, then export the cut on your Mac. Use the timeline directly or connect Codex to a single project.
+[Build for Mac](#start-on-a-mac) · [Browser preview](#browser-preview) · [Codex MCP](mcp/README.md) · [Portable renderer](portable/README.md) · [Recording setup](CAST-SETUP.md)
 
-[Website source](docs/index.html) · [Codex MCP](mcp/README.md) · [Portable renderer](portable/README.md) · [Recording setup](CAST-SETUP.md)
+[![Browser studio at 16:9 with the connecting rod highlighted above the timeline](docs/assets/wide.webp)](docs/assets/wide.webp)
+
+<a href="docs/assets/tall.webp"><img src="docs/assets/tall.webp" width="49%" alt="Vertical 9:16 cut with framing guides"></a>
+<a href="docs/assets/text.webp"><img src="docs/assets/text.webp" width="49%" alt="Editing the crank caption with the library hidden"></a>
+
+*Browser preview · Select any image for the full 2880 × 1800 screenshot.*
 
 **Source preview.** The desktop app needs macOS 15 or newer, Apple Silicon and Xcode Command Line Tools 16.3 or newer with C23 support. The Linux checks cover Blood source, portable rendering, the example timelines and MCP. Desktop capture, signing, playback and native MP4 export still need verification on macOS.
 
@@ -71,9 +76,15 @@ Start a fresh session. Ask “Use Take One to list the clips and show the first 
 
 The server uses local standard input and output. The Codex client can share tool results, including captions and local paths, with the configured model. The editor works independently of Codex. Only trust projects whose scripts you have reviewed. [All eleven tools, switching projects and removal](mcp/README.md).
 
-## Website
+## Browser preview
 
-Open the interactive motion study locally with `open docs/index.html`. No server, tracking script, remote font or login is needed. The page is a browser demonstration, separate from the desktop editor. For GitHub Pages the static files are in the docs folder.
+Open `docs/index.html` in a browser, or run `open docs/studio/index.html` on your Mac. The website works offline from a checkout. The slider-crank demo runs in the browser on a generated 12-second scene.
+
+- Press **Space** to play, drag the playhead or use **←** and **→** to step one frame.
+- Select **9:16** and press **G** to check the vertical framing.
+- Edit a caption and its highlighted phrase. Save a PNG of the current frame or download the four edited cues as SRT.
+
+Edits last until you reload. Recording, private projects, voice tracks and MP4 export live in the Mac app. For GitHub Pages, the static site is in `/docs` on `main`.
 
 ## Making your own video
 
@@ -114,3 +125,4 @@ Height runs from 0 to 1 down the canvas. Size runs from 0.5 to 1.5. Timings use 
 - [Bloodshot](https://github.com/anomalyco/bloodshot/tree/a365c3b051841d321032bde2e30b309873d7eafa) by Anomaly. [License notice](studio/licenses/bloodshot.txt).
 - [Bloodcast](https://github.com/alexeira/bloodcast/tree/477b2244fbf458d2e4d039312b9c8f5deb88589a) is built locally or reused if installed.
 - [Blood](https://github.com/anomalyco/blood/tree/f3fc22cb0beab5bef698feaf274a7d472deb61af) supplies the compiler, standard library and packages.
+- The website uses [OpenMono](docs/fonts/OpenMono-OFL.txt) with [Anton](docs/fonts/anton-OFL.txt) lettering in the wordmark. Both are licensed under the SIL Open Font License and sourced from [Blood’s site](https://github.com/anomalyco/blood/tree/72509333f43cbdfae3cb6d24b300289b18a35462/site/vendor/landing-base/public/fonts).

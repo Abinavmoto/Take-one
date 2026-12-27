@@ -94,8 +94,9 @@ pub fn Board.shade(mut b: Board, p: Place, h: u64) {
     let (x0, x1) = b.columns(p)
     for y in 0..std.num.min<u64>(h, p.h) {
         if p.y + y >= b.h { return }
-        let a = (190 * (h - y) / h).to_u32()
-        for x in x0..x1 { b.dot(((p.y + y) * b.w + x) * 4, paint(0x080b0f), a) }
+        // Keep the name legible on white footage. Fade only below the 20 pt label.
+        let a = (225 * std.num.min<u64>(h, (h - y) * 3) / h).to_u32()
+        for x in x0..x1 { b.dot(((p.y + y) * b.w + x) * 4, paint(0x0a0a0a), a) }
     }
 }
 
