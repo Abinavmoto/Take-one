@@ -1,0 +1,3 @@
+0 2000 Watch the *crank* rotate
+2000 4000 The *rod* pushes and pulls
+4000 6000 The slider moves *in a line*

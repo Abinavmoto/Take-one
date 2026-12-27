@@ -1,4 +1,4 @@
-name: Blood on Apple Silicon
+name: Take One Blood for Mac
 on:
   push:
     branches: [mac-blood-alpha]
@@ -6,16 +6,32 @@ on:
 permissions:
   contents: read
 jobs:
-  render:
+  package:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Build and test the Blood movie renderer
+      - name: Build the standalone Apple Silicon app and installer
+        run: bash mac/package.sh
+      - name: Install and test the packaged app on this disposable Mac
+        timeout-minutes: 8
         run: |
-          bash mac/bootstrap.sh
-          export BLOOD="$PWD/studio/target/mac-compiler/blood"
-          bash portable/build.sh --test
+          set -euo pipefail
+          (cd studio/target && shasum -a 256 -c *.pkg.sha256)
+          sudo /usr/sbin/installer -pkg "$PWD"/studio/target/*.pkg -target /
+          app="/Applications/Take One Blood.app"
+          bash mac/verify.sh "$app"
+          export TAKE_ONE_TARGET="$app/Contents/MacOS"
           python3 portable/test_export.py
+          cd "$RUNNER_TEMP"
+          "$TAKE_ONE_TARGET/TakeOne" --smoke-window
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Take-One-Blood-macOS-arm64
+          path: |
+            studio/target/*.pkg
+            studio/target/*.pkg.sha256
+          if-no-files-found: error
+          compression-level: 0

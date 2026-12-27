@@ -1,0 +1,104 @@
+namespace takefilm
+
+// One line per cue, for example "0 2000 Watch the *crank* turn".
+// Millisecond ranges are [start, end). Text is always data, never code.
+priv struct Cue {
+    start: f32
+    end: f32
+    first: str
+    focus: str
+    last: str
+}
+priv struct Cues { rows: Vec<Cue> = [] }
+
+priv fn cue_ms(line: str, i: u64, n: u64) -> (u32, u64) fails { Problem } {
+    let k = i
+    let ms = 0u32
+    while k < line.len() && line.byte(k) != ' ' {
+        let ch = line.byte(k)
+        if ch < '0' || ch > '9' || k-i >= 5 {
+            fail problem("Caption $n needs unsigned millisecond times up to five digits.")
+        }
+        ms = ms*10 + ch.to_u32()-48
+        k += 1
+    }
+    if k == i || k == line.len() {
+        fail problem("Caption $n needs a start, an end and text separated by spaces.")
+    }
+    while k < line.len() && line.byte(k) == ' ' { k += 1 }
+    (ms, k)
+}
+
+priv fn read_cues(raw: [u8], duration: u32) -> Cues fails { Problem } {
+    if raw.len() > 32768 { fail problem("Keep the caption sheet within 32 KiB.") }
+    let text = std.text.from_utf8_slice(raw) ?? fail problem("Use ASCII captions.")
+    let rows: Vec<Cue> = []
+    let prev = 0u32
+    for source in text.replace("\r\n", "\n").split("\n") {
+        let n = rows.len()+1
+        for i in 0..source.len() {
+            if source.byte(i) < 32 || source.byte(i) > 126 {
+                fail problem("Caption $n requires printable ASCII and spaces.")
+            }
+        }
+        let line = source.trim()
+        if line.len() == 0 { continue }
+        if n > 256 { fail problem("Use at most 256 captions.") }
+        let (start, next) = cue_ms(line, 0, n)?
+        let (end, at) = cue_ms(line, next, n)?
+        if start < prev || end <= start || end > duration*1000 {
+            fail problem("Caption $n must follow the previous cue and fit within the movie.")
+        }
+        let words = line[at..line.len()]
+        let left = words.len()
+        let right = words.len()
+        for i in 0..words.len() {
+            if words.byte(i) != '*' { continue }
+            if left == words.len() { left = i }
+            else if right == words.len() { right = i }
+            else { fail problem("Use only one *highlight* per caption at cue $n.") }
+        }
+        let highlighted = left < words.len()
+        if highlighted && (right == words.len() || words[left+1..right].trim().len() == 0) {
+            fail problem("Caption $n needs text between two * marks.")
+        }
+        let visible = if highlighted { words.len()-2 } else { words.len() }
+        if visible == 0 || visible > 30 {
+            fail problem("Use 1 to 30 visible characters in caption $n.")
+        }
+        rows.push(Cue {
+            start: start.to_f32()/1000.0, end: end.to_f32()/1000.0,
+            first: words[0..left].clone(),
+            focus: if highlighted { words[left+1..right].clone() } else { "" },
+            last: if highlighted { words[right+1..words.len()].clone() } else { "" }
+        })
+        prev = end
+    }
+    if rows.len() == 0 { fail problem("The caption sheet is empty.") }
+    Cues { rows: move rows }
+}
+
+// Replace the mechanism's label strip only while a cue is active. The opaque
+// background keeps the same contrast over a photo, without touching the footer.
+priv fn draw_cues(mut pen: bl.Pen, c: Cues, t: f32) {
+    for row in c.rows {
+        if t < row.start { return }
+        if t >= row.end { continue }
+        let tall = pen.h > pen.w
+        let y = if tall { 432.0f32 } else { 301.0f32 }
+        let count = row.first.len() + row.focus.len() + row.last.len()
+        // The raster face uses 5 cells per glyph plus a 1-cell gap.
+        let units = (6.0*count.to_f32()-1.0)/9.0
+        let size = std.num.min<f32>(if tall { 19.0 } else { 22.0 }, (pen.w-48.0)/units)
+        let step = size*6.0/9.0
+        let x = (pen.w-units*size)*0.5
+        let warm = bl.rgb(0xfff4df)
+        pen.box(x:0.0,y:y-16.0,w:pen.w,h:32.0,color:bl.rgb(0x101416))
+        pen.text(row.first,x:x,y:y,size:size,color:warm)
+        x += step*row.first.len().to_f32()
+        pen.text(row.focus,x:x,y:y,size:size,color:bl.rgb(0xff704f))
+        x += step*row.focus.len().to_f32()
+        pen.text(row.last,x:x,y:y,size:size,color:warm)
+        return
+    }
+}

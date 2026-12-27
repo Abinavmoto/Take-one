@@ -1,0 +1,208 @@
+namespace takemac
+
+@derive(Copy, Eq)
+priv enum Format { Wide, Tall, Both }
+
+@derive(Copy, Eq)
+priv enum Action { Idle, Image, Voice, Captions, Export, Reveal, Demo, Cancel }
+
+priv enum Msg {
+    Title { value: str }
+    Seconds { value: str }
+    SetFormat(Format)
+    Pick(Action)
+    Reset(Action)
+}
+
+priv struct State {
+    title: str = ""
+    seconds: str = "6"
+    format: Format = .Wide
+    photo: str = ""
+    voice: str = ""
+    captions: str = ""
+    last: str = ""
+    info: str = ""
+    busy: bool = false
+    action: Action = .Idle
+}
+
+priv fn update(mut s: State, move m: Msg, mut _cmds: ui.Cmds<Msg>) {
+    if s.busy {
+        if m is .Pick(.Cancel) { s.action = .Cancel }
+        return
+    }
+    match move m {
+        .Title { value } => s.title = move value
+        .Seconds { value } => s.seconds = move value
+        .SetFormat(f) => s.format = f
+        .Pick(a) => s.action = a
+        .Reset(a) => {
+            if a is .Image { s.photo = "" }
+            if a is .Voice { s.voice = "" }
+            if a is .Captions { s.captions = "" }
+        }
+    }
+    s.info = ""
+}
+
+priv fn window(_s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    sh.window(ui.app.MAIN, "Take One", 700.0, 650.0)
+}
+
+// Finder launches the executable by absolute path. Never search PATH for a helper.
+priv fn renderer() -> str needs { std.sys.Env } {
+    let raw = std.os.argv0_bytes()
+    if move raw is .Some(bytes) {
+        let app = bytes.to_str() catch { _ => return "" }
+        if !std.path.is_abs(app) { return "" }
+        let dir = std.path.parent(app) catch { _ => return "" }
+        return std.path.join(dir, "take-one-render")
+    }
+    ""
+}
+
+priv fn select_file(mut s: State, a: Action) needs { ui.desktop.Host } {
+    let opts = if a is .Image {
+        ui.desktop.OpenFileOptions { title: .Some("Choose a machine photo"), allowed_extensions: ["png", "jpg", "jpeg"] }
+    } else if a is .Voice {
+        ui.desktop.OpenFileOptions { title: .Some("Choose a mono or stereo 48 kHz WAV"), allowed_extensions: ["wav"] }
+    } else {
+        ui.desktop.OpenFileOptions { title: .Some("Choose timed captions"), allowed_extensions: ["txt"] }
+    }
+    let choice = ui.desktop.open_files(opts) catch { _ => { s.info = "Could not open the file picker."; return } }
+    if move choice is .Some(list) {
+        if list.len() != 1 { return }
+        if a is .Image { s.photo = list[0].clone() }
+        if a is .Voice { s.voice = list[0].clone() }
+        if a is .Captions { s.captions = list[0].clone() }
+    }
+}
+
+priv fn command(helper: str, s: State, out: str) -> std.sys.Command {
+    let cmd = std.sys.command(helper)
+    std.sys.arg(mut cmd, out)
+    std.sys.arg(mut cmd, "--seconds")
+    std.sys.arg(mut cmd, s.seconds)
+    if s.format is .Tall { std.sys.arg(mut cmd, "--vertical") }
+    if s.format is .Both { std.sys.arg(mut cmd, "--both") }
+    if s.title.len() > 0 { std.sys.arg(mut cmd, "--title"); std.sys.arg(mut cmd, s.title) }
+    if s.photo.len() > 0 { std.sys.arg(mut cmd, "--image"); std.sys.arg(mut cmd, s.photo) }
+    if s.voice.len() > 0 { std.sys.arg(mut cmd, "--voice"); std.sys.arg(mut cmd, s.voice) }
+    if s.captions.len() > 0 { std.sys.arg(mut cmd, "--captions"); std.sys.arg(mut cmd, s.captions) }
+    move cmd
+}
+
+// Keep servicing the event loop while the Blood renderer runs in a separate process.
+// wait_within drains stdout and stderr without blocking on a full pipe.
+priv fn render(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, helper: str, out: str)
+    needs { std.sys.Process, ui.WindowHost } {
+    let cmd = command(helper, s, out)
+    let worker = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) catch {
+        _ => { s.info = "Could not start the bundled renderer."; return }
+    }
+    worker.close_stdin()
+    s.busy = true
+    r.invalidate_all()
+    r.set_idle_wait_ms(90u64)
+    defer { s.busy = false; r.set_idle_wait_ms(500u64) }
+    while r.next(mut s, window, draw, update) {
+        let done = worker.wait_within(1_000_000u64) catch {
+            _ => { worker.abort(); s.info = "The renderer stopped unexpectedly."; return }
+        }
+        if done is .Some(_) {
+            let result = worker.close() catch { _ => { s.info = "Could not retrieve export status."; return } }
+            if result.status == (std.sys.Exit.Code { code: 0u8 }) {
+                s.last = out.clone()
+                s.info = if s.format is .Both { "Both movies saved. Look for -vertical beside the wide movie." } else { "Movie saved." }
+            } else {
+                s.info = if result.stderr.len() > 0 { result.stderr.clone() } else { "Export failed. Try a shorter clip." }
+            }
+            return
+        }
+        if s.action is .Cancel {
+            s.action = .Idle
+            break
+        }
+    }
+    worker.abort()
+    s.info = "Export cancelled. Any completed movie has been kept."
+}
+
+priv fn export_movie(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, helper: str)
+    needs { ui.desktop.Host, ui.WindowHost, std.sys.Process } {
+    if s.title.len() > 30 { s.info = "Shorten your title to 30 characters."; return }
+    for i in 0..s.title.len() {
+        if s.title.byte(i) < 32 || s.title.byte(i) > 126 { s.info = "Use printable ASCII characters in the title."; return }
+    }
+    let seconds = 0u64
+    if s.seconds.len() <= 2 {
+        for i in 0..s.seconds.len() {
+            let ch = s.seconds.byte(i)
+            if ch < 48 || ch > 57 { seconds = 0; break }
+            seconds = seconds * 10 + ch.to_u64() - 48
+        }
+    }
+    if seconds == 0 || seconds > 60 { s.info = "Enter a whole number of seconds from 1 to 60."; return }
+    let opts = ui.desktop.SaveFileOptions {
+        title: .Some("Export a new movie"), allowed_extensions: ["mov"]
+        default_name: .Some(if s.format is .Tall { "Take One-vertical.mov" } else { "Take One.mov" })
+    }
+    let dest = ui.desktop.save_file(opts) catch { _ => { s.info = "Could not open the save dialog."; return } }
+    if move dest is .Some(out) {
+        if !out.ends_with(".mov") { s.info = "Use the .mov filename extension."; return }
+        render(mut r, mut s, helper, out)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        let helper = renderer()
+        if helper.len() == 0 { std.sys.Stdio.eprintln("Open Take One from Finder or by absolute path."); return 2u8 }
+        let args = std.os.args()
+        if args.len() == 1 && args[0] == "--self-test" {
+            let cmd = std.sys.command(helper)
+            std.sys.arg(mut cmd, "--help")
+            let result = std.sys.Process.run_status(cmd) catch { _ => return 2u8 }
+            if result.status == (std.sys.Exit.Code { code: 0u8 }) { return 0u8 }
+            return 2u8
+        }
+        let smoke = args.len() == 1 && args[0] == "--smoke-window"
+        let turns = 0u64
+        let s = State {}
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer r.close()
+        if smoke { r.set_idle_wait_ms(25u64) }
+        while r.next(mut s, window, draw, update) {
+            if r.has_open_error(ui.app.MAIN) { return 2u8 }
+            if smoke {
+                if !r.is_open(ui.app.MAIN) { return 2u8 }
+                turns += 1u64
+                if turns >= 3u64 { return 0u8 }
+                r.invalidate_all()
+                continue
+            }
+            let a = s.action
+            if a is .Idle { continue }
+            s.action = .Idle
+            match a {
+                .Image => select_file(mut s, a)
+                .Voice => select_file(mut s, a)
+                .Captions => select_file(mut s, a)
+                .Demo => {
+                    let dir = std.path.parent(helper) catch { _ => return 2u8 }
+                    let contents = std.path.parent(dir) catch { _ => return 2u8 }
+                    s.captions = std.path.join(contents, "Resources/demo.txt")
+                    s.seconds = "6"
+                    s.info = "Loaded 6 seconds of captions for the slider-crank animation."
+                }
+                .Export => export_movie(mut r, mut s, helper)
+                .Reveal => { ui.desktop.reveal_file(s.last) catch { _ => s.info = "Could not locate the saved movie." } }
+                _ => {}
+            }
+            r.invalidate_all()
+        }
+        if smoke || r.has_open_error(ui.app.MAIN) { return 2u8 }
+        0u8
+    }
+}

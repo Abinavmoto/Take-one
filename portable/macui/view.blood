@@ -1,0 +1,100 @@
+namespace takemac
+
+priv fn tag(mut v: ui.View<Msg>, key: str, title: str) {
+    let style = v.style(ui.Style {
+        font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD)
+        color: .Some(ui.Color.from_rgb(0xff5a6fu32, 1.0))
+    })
+    v.text(key, title, style)
+}
+
+priv fn button(mut v: ui.View<Msg>, key: str, label: str, active: bool, move m: Msg) {
+    let bg = if active { 0xc51b35u32 } else { 0x29292fu32 }
+    let over = if active { 0xdd1e3au32 } else { 0x35353cu32 }
+    let style = v.style(ui.Style {
+        radius: 7.0, pad: ui.Insets.xy(14.0, 9.0)
+        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD)
+        bg: .Some(ui.Color.from_rgb(bg, 1.0))
+        hover_bg: .Some(ui.Color.from_rgb(over, 1.0))
+        color: .Some(ui.Color.from_rgb(0xfffffeu32, 1.0))
+    })
+    v.button_styled(key, label, style, move m)
+}
+
+priv fn source_row(mut v: ui.View<Msg>, key: str, name: str, path: str, hint: str, kind: Action) {
+    let label = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) })
+    let note = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(ui.Theme.dark().muted) })
+    let value = std.path.file_name(path) catch { _ => hint.clone() }
+    v.row(key, ui.Box { gap: 10.0, align: .Center }) { mut v =>
+        v.col("file", ui.Box { gap: 4.0 }) { mut v =>
+            v.text("kind", name, label)
+            v.text_box("value", value, .Fill, .Fixed(18.0), note)
+        }
+        if path.len() > 0 { button(mut v, "clear", "Clear", false, .Reset(kind)) }
+        button(mut v, "pick", if path.len() == 0 { "Choose…" } else { "Change…" }, false, .Pick(kind))
+    }
+}
+
+priv fn draw(_w: ui.app.Main, s: State, mut v: ui.View<Msg>) {
+    let theme = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(theme.bg), pad: ui.Insets.all(24.0) })
+    let card = v.style(ui.Style {
+        bg: .Some(theme.surface), border: .Some(theme.border), border_w: 1.0
+        radius: 12.0, pad: ui.Insets.all(16.0)
+    })
+    let heading = v.style(ui.Style { font: ui.Font.sized(24.0, ui.FACE_SEMIBOLD) })
+    let note = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: .Some(theme.muted) })
+    v.scroll("content", ui.Box { h: .Fill, style: root }) { mut v =>
+        v.col("tools", ui.Box { gap: 18.0 }) { mut v =>
+            v.row("header", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                v.text("title", "Take One", heading)
+                v.space()
+                tag(mut v, "build", "BLOOD   /   MAC ALPHA")
+            }
+            if s.busy {
+                v.col("progress", ui.Box { style: card, gap: 12.0 }) { mut v =>
+                    v.text("msg", "Rendering locally…", heading)
+                    v.text("format", "Keep this window open until export finishes.", note)
+                    button(mut v, "cancel", "Cancel export", false, .Pick(.Cancel))
+                }
+            } else {
+                v.col("inputs", ui.Box { gap: 15.0, style: card }) { mut v =>
+                    source_row(mut v, "source", "Visual", s.photo, "Slider-crank animation or choose a PNG or JPEG", .Image)
+                    source_row(mut v, "audio", "Voice-over", s.voice, "WAV • mono or stereo, 16-bit PCM, 48 kHz", .Voice)
+                    source_row(mut v, "words", "Caption sheet", s.captions, "TXT • example in ms    0 2000 Watch the *crank* turn", .Captions)
+                }
+                v.row("fields", ui.Box { gap: 12.0 }) { mut v =>
+                    v.col("text", ui.Box { gap: 7.0 }) { mut v =>
+                        v.text("label", "Title  /  up to 30 ASCII characters", note)
+                        v.field("title", "Optional title", s.title, ui.FieldSpec {}, |move val| .Title { value: move val })
+                    }
+                    v.col("duration", ui.Box { w: .Fixed(130.0), gap: 7.0 }) { mut v =>
+                        v.text("label", "Seconds  /  1–60", note)
+                        v.field("seconds", "Duration in seconds", s.seconds, ui.FieldSpec {}, |move val| .Seconds { value: move val })
+                    }
+                }
+                v.col("layout", ui.Box { gap: 10.0 }) { mut v =>
+                    tag(mut v, "section", "OUTPUT   /   MOV   /   24 FPS")
+                    v.row("modes", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        button(mut v, "wide", "Wide   640 × 360", s.format is .Wide, .SetFormat(.Wide))
+                        button(mut v, "tall", "Vertical   360 × 640", s.format is .Tall, .SetFormat(.Tall))
+                        button(mut v, "both", "Both", s.format is .Both, .SetFormat(.Both))
+                    }
+                }
+                v.row("actions", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    button(mut v, "save", if s.format is .Both { "Export two movies…" } else { "Export movie…" }, true, .Pick(.Export))
+                    if s.photo.len() == 0 && s.voice.len() == 0 && s.captions.len() == 0 {
+                        button(mut v, "demo", "Use demo captions", false, .Pick(.Demo))
+                    }
+                    if s.last.len() > 0 { button(mut v, "show", "Show in Finder", false, .Pick(.Reveal)) }
+                }
+                if s.info.len() > 0 {
+                    v.text_box("info", s.info, .Fill, .Hug, ui.StyleId.none())
+                } else {
+                    v.text_box("help", "Choose a new filename. Existing movies are always preserved.", .Fill, .Hug, note)
+                }
+                v.key(ui.KeyIn.Char { ch: 'e' }, ui.Mods { cmd: true }, .Pick(.Export))
+            }
+        }
+    }
+}

@@ -2,7 +2,7 @@ namespace takefilm
 
 priv struct Problem { message:str }
 priv fn problem(s:str) -> Problem { Problem { message:s.clone() } }
-priv const HELP:str="Usage: take-one-render output.mov [--vertical] [--seconds 1..60] [--title TEXT] [--image still.png] [--voice stereo.wav]"
+priv const HELP:str="Usage: take-one-render output.mov [--vertical | --both] [--seconds 1..60] [--title TEXT] [--image still.png] [--voice mic.wav] [--captions cues.txt]"
 
 // Read only a bounded, local regular file.
 priv fn input(path:str) -> Vec<u8> needs { std.sys.Fs } fails { Problem } {
@@ -17,24 +17,39 @@ priv fn tag(raw:[u8],pos:u64,s:str) -> bool {
 }
 priv fn voice(raw:[u8],n:u64) -> Vec<u8> fails { Problem } {
     if !tag(raw,0,"RIFF") || !tag(raw,8,"WAVE") { fail problem("Expected a RIFF WAV.") }
-    let ok=false
+    let channels=0u16
     let i=12u64
     while i+8<=raw.len() {
         let size=std.bytes.load_u32_le(raw,i+4).to_u64()
         let p=i+8
         if p+size>raw.len() { fail problem("Truncated WAV chunk.") }
         if tag(raw,i,"fmt ") {
-            ok=size>=16 && std.bytes.load_u16_le(raw,p)==1 && std.bytes.load_u16_le(raw,p+2)==2 && std.bytes.load_u32_le(raw,p+4)==48000 && std.bytes.load_u16_le(raw,p+12)==4 && std.bytes.load_u16_le(raw,p+14)==16
+            if size<16 || std.bytes.load_u16_le(raw,p)!=1 || std.bytes.load_u32_le(raw,p+4)!=48000 || std.bytes.load_u16_le(raw,p+14)!=16 {
+                fail problem("Use a 48 kHz mono or stereo PCM16 WAV.")
+            }
+            channels=std.bytes.load_u16_le(raw,p+2)
+            if (channels!=1 && channels!=2) || std.bytes.load_u16_le(raw,p+12)!=channels*2 {
+                fail problem("Expected one or two channels of 16-bit PCM.")
+            }
         }
-        if tag(raw,i,"data") && ok {
-            if size==0 || size%4!=0 || size>n { fail problem("Empty, incomplete or overlong WAV. Increase --seconds to fit your take.") }
-            let pcm=raw[p..p+size].to_vec()
+        if tag(raw,i,"data") && channels>0 {
+            let stride=channels.to_u64()*2
+            if size==0 || size%stride!=0 || size/stride>n/4 { fail problem("Empty, incomplete or overlong WAV. Increase --seconds to fit your take.") }
+            let pcm:Vec<u8> = Vec.with_capacity(n)
+            if channels==2 { pcm.push_bytes(raw[p..p+size]) }
+            else {
+                for j in 0..size/2 {
+                    let sample=std.bytes.load_u16_le(raw,p+j*2)
+                    pcm.push_u16_le(sample)
+                    pcm.push_u16_le(sample)
+                }
+            }
             while pcm.len()<n { pcm.push(0u8) }
             return move pcm
         }
         i=p+size+(size%2)
     }
-    fail problem("Use a 48 kHz stereo PCM16 WAV.")
+    fail problem("Use a 48 kHz mono or stereo PCM16 WAV.")
 }
 
 // Center-crop and push in under a transparent Blood title layer.
@@ -65,12 +80,15 @@ priv fn run(args:[str]) needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
     let dest=args[0]
     if std.sys.Fs.exists(dest) catch { _ => true } { fail problem("Output exists or is inaccessible. Choose a fresh path.") }
     let tall=false
+    let both=false
+    let sheet=""
     let secs=6u32
     let label=""
     let file=""
     let audio=""
     let i=1u64
     while i<args.len() {
+        if args[i]=="--both" { both=true; i+=1; continue }
         if args[i]=="--vertical" { tall=true; i+=1; continue }
         if i+1>=args.len() { fail problem(HELP) }
         let val=args[i+1]
@@ -88,30 +106,45 @@ priv fn run(args:[str]) needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
             for k in 0..val.len() { if val.byte(k)<32 || val.byte(k)>126 { fail problem("Use printable ASCII for the portable font.") } }
             label=val.clone()
         } else if args[i]=="--image" { file=val.clone() }
+        else if args[i]=="--captions" { sheet=val.clone() }
         else if args[i]=="--voice" { audio=val.clone() }
         else { fail problem(HELP) }
         i+=2
     }
+    if both && tall { fail problem("Choose either --both or --vertical.") }
+    let stem=dest[0..dest.len()-4]
+    let other="${stem}-vertical.mov"
+    if both && (std.sys.Fs.exists(other) catch { _ => true }) {
+        fail problem("Vertical output exists or is inaccessible. Choose a fresh path.")
+    }
+    let cues=if sheet.len()>0 { read_cues(input(sheet)?,secs)? } else { Cues { rows:[] } }
     let photo=file.len()>0
     if label.len()==0 { label=if photo {"TAKE ONE"} else {"THE SLIDER CRANK"} }
-    let (w,h)=if tall {(360u32,640u32)} else {(640u32,360u32)}
-    let fps=24u32
     let pcm:Vec<u8> = if audio.len()>0 { voice(input(audio)?,secs.to_u64()*192000)? } else { [] }
     let img=if photo {
         let raw=input(file)?
         image.decode(raw.view_of(),image.Caps { max_pixels:16_000_000 }) catch { _ => fail problem("Unsupported image. Use a PNG or JPEG of 16 MP or less.") }
     } else { image.Image { w:0,h:0,pixels:[] } }
+    render(dest,tall,secs,label,photo,img,pcm.view_of(),cues)?
+    if both { render(other,true,secs,label,photo,img,pcm.view_of(),cues)? }
+}
+
+// Finish and release one movie before starting the second orientation.
+priv fn render(dest:str,tall:bool,secs:u32,label:str,photo:bool,img:image.Image,pcm:[u8],cues:Cues) needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
+    let (w,h)=if tall {(360u32,640u32)} else {(640u32,360u32)}
+    let fps=24u32
     let m=movie.Mov {width:w,height:h,fps}
     for frame in 0..secs*fps {
         let t=frame.to_f32()/fps.to_f32()
         let pen=bl.pen([t,secs.to_f32(),w.to_f32(),h.to_f32()],[])
         draw(mut pen,label,photo)
+        draw_cues(mut pen,cues,t)
         let rgba=raster.render(pen) catch { raster.Error {detail} => fail problem(detail) }
         if photo { composite(mut rgba,img,w,h,t/secs.to_f32()) }
         let jpeg=image.jpeg_encode(image.Image {w,h,pixels:move rgba},90) catch { _ => fail problem("JPEG encoding failed.") }
         if !m.add(jpeg.view_of()) { fail problem("Invalid frame or 256 MiB movie limit reached.") }
     }
-    let bytes=m.finish(pcm.view_of())
+    let bytes=m.finish(pcm)
     if bytes.len()==0 { fail problem("Could not finalize the movie. Check sound length or reduce duration.") }
     if std.sys.Fs.exists(dest) catch { _ => true } { fail problem("Output already exists.") }
     std.sys.Fs.write_atomic(dest,bytes.view_of()) catch { _ => fail problem("Failed to save the movie.") }

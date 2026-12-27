@@ -1,0 +1,5 @@
+Package {
+    name: "makeicon", entry: "makeicon.main",
+    caps: [.Env, .Fs, .Stdio],
+    deps: [Dep { name: "image", caps: [] }]
+}

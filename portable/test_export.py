@@ -80,6 +80,47 @@ class TestMovie(unittest.TestCase):
         offset = struct.unpack_from('>I',sub(sound,b'stco'),8)[0]
         self.assertEqual(data[offset:offset+192000],audio+bytes(96000))
 
+    def test_narration_and_caption_timing_in_both_outputs(self):
+        (self.work/'sheet.txt').write_bytes(b'250 500 Watch the *crank* turn\r\n750 1000 Return stroke\r\n')
+        mono = b'\x00\x80\x01\x70' * 12000
+        with wave.open(str(self.work/'take.wav'), 'wb') as wav:
+            wav.setnchannels(1)
+            wav.setframerate(48000)
+            wav.setsampwidth(2)
+            wav.writeframes(mono)
+        self.run_export('My cut.mov', '--both', '--seconds', '1', '--captions', 'sheet.txt',
+                        '--voice', 'take.wav')
+        expected = b'\x00\x80\x00\x80\x01\x70\x01\x70' * 12000 + bytes(96000)
+        for vertical in (False, True):
+            filename = 'My cut-vertical.mov' if vertical else 'My cut.mov'
+            pics, tracks, data = self.frames(filename,24,vertical)
+            sound = sub(tracks[1], b'mdia', b'minf', b'stbl')
+            start = struct.unpack_from('>I',sub(sound,b'stco'),8)[0]
+            self.assertEqual(data[start:start+len(expected)], expected)
+            self.run_export('plain.mov','--seconds','1', *(['--vertical'] if vertical else []))
+            plain, _, _ = self.frames('plain.mov',24,vertical)
+            self.assertEqual([i for i in range(24) if pics[i] != plain[i]],
+                             [*range(6,12), *range(18,24)])
+            (self.work/'plain.mov').unlink()
+        (self.work/'no-emphasis.txt').write_text('250 500 Watch the crank turn\n')
+        self.run_export('reference.mov','--seconds','1','--captions','no-emphasis.txt')
+        tagged, _, _ = self.frames('My cut.mov',24)
+        reference, _, _ = self.frames('reference.mov',24)
+        self.assertNotEqual(tagged[6], reference[6])
+
+    def test_pair_preflight_and_caption_errors(self):
+        second = self.work/'cut-vertical.mov'
+        second.write_bytes(b'keep')
+        self.run_export('cut.mov','--seconds','1','--both',ok=False)
+        self.assertFalse((self.work/'cut.mov').exists())
+        self.assertEqual(second.read_bytes(),b'keep')
+        self.run_export('invalid.mov','--seconds','1','--vertical','--both',ok=False)
+        for text in ['','0 1 ','0 1001 too late','0 1000 *open','0 1 **','0 900 A\n899 999 B',
+                     '-2 20 A','0 250 '+'a'*31,'5 5 blank','1 2 *a* and *b*','0 1000 😀']:
+            (self.work/'cues.txt').write_text(text,encoding='utf8')
+            self.run_export('bad.mov','--seconds','1','--captions','cues.txt',ok=False)
+            self.assertFalse((self.work/'bad.mov').exists())
+
     def test_refuse_invalid_or_existing(self):
         for opts in [('--seconds','0'),('--seconds','61'),('--voice','missing.wav'),('--title','a'*31),('--image','none')]:
             self.run_export('no.mov', *opts, ok=False)

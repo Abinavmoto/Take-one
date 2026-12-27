@@ -1,0 +1,11 @@
+Package {
+    name: "takemac"
+    entry: "takemac.main"
+    caps: [.Env, .Fs, .Process, .Stdio]
+    deps: [
+        Dep { name: "ui", allow_ffi: true },
+        Dep { name: "ui.app" },
+        Dep { name: "ui.tokens" },
+        Dep { name: "ui.desktop", allow_ffi: true },
+    ]
+}

@@ -11,6 +11,8 @@ A local video editor for Apple Silicon, built with [Blood](https://blood-lang.or
 
 *Browser preview · Select any image for the full 2880 × 1800 screenshot.*
 
+**Mac installer preview.** [Take One Blood for Apple Silicon](mac/README.md) builds a standalone app for narrated clips with highlighted captions and both aspect ratios. It uses a Blood movie encoder. The full source editor below is a separate build with Apple media frameworks.
+
 **Source preview.** The desktop app needs macOS 15 or newer, Apple Silicon and Xcode Command Line Tools 16.3 or newer with C23 support. The Linux checks cover Blood source, portable rendering, the example timelines and MCP. Desktop capture, signing, playback and native MP4 export still need verification on macOS.
 
 ## Start on a Mac
