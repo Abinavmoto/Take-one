@@ -18,19 +18,22 @@
   <button id="file" title="Project menu">File <span class="muted">⌄</span></button>
   <div class="divide"></div>
   <input id="name" maxlength="65" aria-label="Project name" value="Slider–crank">
-  <span id="saveStatus"></span>
-  <span class="push"></span>
-  <button class="hide-small" id="undo" title="Undo (⌘ Z)" data-icon="undo"></button>
-  <button class="hide-small" id="redo" title="Redo (⌘ ⇧ Z)" data-icon="redo"></button>
+  <span id="saveStatus" role="status"></span>
+  <button class="push" id="undo" title="Undo (⌘ Z)" data-icon="undo"></button>
+  <button id="redo" title="Redo (⌘ ⇧ Z)" data-icon="redo"></button>
   <div class="divide hide-small"></div>
-  <button id="createAI" data-icon="spark" title="Create with AI">Create<span> with AI</span></button>
-  <button id="record"><i class="dot"></i> Record</button>
-  <button id="export" class="primary" data-icon="export">Export</button>
+  <div id="studioActions">
+    <button id="interviewsButton" data-icon="film" title="Index, search or resume a full interview">Interviews</button>
+    <button id="createAI" data-icon="spark" title="Create with AI · Build a new storyboard">New<span> storyboard</span></button>
+    <button id="record"><i class="dot"></i> Record</button>
+    <button id="export" class="primary" data-icon="export">Export</button>
+  </div>
 </header>
 <div class="workspace">
  <aside class="library" id="library">
    <div class="panel-title">Media <button class="push" id="import" data-icon="plus" title="Import media"></button></div>
    <div class="library-body">
+    <button id="recentInterview" hidden><span>Reopen interview</span><strong></strong><small></small></button>
     <button class="gen cutsEntry" id="shorts"><b>✂</b><span>Make shorts<small>Talk, screen or camera</small></span><span class="push">›</span></button>
     <button class="drop" id="drop" data-icon="upload">Import files</button>
     <input type="file" hidden id="files" multiple accept="video/*,image/*,audio/*,.obj,.srt">
@@ -87,7 +90,7 @@
   <button id="duplicate" data-icon="duplicate" title="Duplicate (⌘ D)"></button>
   <button id="delete" data-icon="trash" title="Delete"></button>
   <div class="divide"></div>
-  <button id="assist" data-icon="spark">Auto edit</button>
+  <button id="assist" data-icon="spark" title="Review pauses on this timeline" aria-label="Edit pauses">Edit pauses</button>
   <button id="transcribe" data-icon="cc" title="Transcribe audio" aria-label="Transcribe audio">Transcribe</button>
   <span class="push"></span>
   <span class="muted hide-small">30 fps</span>

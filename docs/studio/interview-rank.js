@@ -146,7 +146,10 @@ export function searchInterview(cues,query,limit=50){
     if(!phrase.every((w,i)=>flat[pos+i]===w))continue
     const i=owner[pos],j=owner[pos+phrase.length-1]+1
     if(result.at(-1)?.start===cues[i].start)continue
-    result.push(excerpt(cues,i,j,100,'Phrase match'))
+    // Preserve the literal hit. Offer context separately so the user can
+    // still locate and correct a single matching subtitle.
+    const review=reviewContext(cues,cues[i].start,end(cues[j-1]))
+    result.push(excerpt(cues,i,j,100,'Phrase match',review.flags))
     if(result.length>=limit)break
   }
   return result
@@ -171,6 +174,100 @@ const caveat=vocabulary('but except unless however although actually instead yet
 const unfinished=vocabulary('not never only unless except if because but with without than the a to and or no about approximately இல்லை ஆனால்')
 const units=vocabulary('dollars cents rupees percent kilograms kilometers miles meters seconds hours days years million billion watts kilowatts kg km kwh kw volts units')
 
+const asks=(text,terms)=>/\?["'”]?\s*$/u.test(text)||(!terminal(text)&&question.has(terms[0]))
+const dependent=terms=>reference.has(terms[0])||caveat.has(terms[0])
+const linked=(terms,following)=>unfinished.has(terms.at(-1))||
+  (/\p{N}/u.test(terms.at(-1)||'')&&units.has(following))
+
+// Review source frames, not a suggestion's original score. Both manual
+// trims and reopened drafts can differ from the proposed excerpt.
+export function reviewContext(cues,start,stop,{missing=[],length=864000}={}){
+  const flags=[],limit=296*FPS
+  const gap=(a,b)=>missing.some(w=>w.start<b&&w.end>a)
+  const blocked=message=>({flags:[message],blocked:true})
+  if(!Number.isInteger(start)||!Number.isInteger(stop)||start<0||stop<=start||stop>length||stop-start>limit)
+    return blocked('Choose a range within the recording, up to 296 seconds.')
+  if(gap(start,stop))return blocked('This cut crosses an unindexed interval. Resume indexing or shorten it.')
+  // A binary search keeps phrase lookup bounded even on long interviews.
+  let lo=0,hi=cues.length
+  while(lo<hi){
+    const m=(lo+hi)>>1
+    if(end(cues[m])<=start)lo=m+1
+    else hi=m
+  }
+  let i=lo,j=i
+  while(j<cues.length&&cues[j].start<stop)j++
+  const joined=(a,b)=>a&&b&&!separate(a,b)&&!gap(end(a),b.start)
+  const before=cues[i-1],first=cues[i],last=cues[j-1],after=cues[j]
+  const selected=cues.slice(i,j)
+  const adjacentGap=missing.some(w=>w.end<=start&&start-w.end<3*FPS||w.start>=stop&&w.start-stop<3*FPS)
+  if(i===j){
+    if(cues.length||adjacentGap)flags.push('No transcript covers this cut. Check the audio.')
+    return {flags}
+  }
+  for(let k=i+1;k<j;k++){
+    const a=cues[k-1],b=cues[k]
+    if(a.section!=null&&b.section!=null&&a.section!==b.section)
+      return blocked('This cut crosses a missing speech interval. Choose one side of the gap.')
+  }
+  if(adjacentGap||before&&!joined(before,first)||after&&!joined(last,after)||
+    selected.some((c,k)=>k&&separate(selected[k-1],c)))
+    flags.push('A transcript gap limits the surrounding context.')
+  const uncertain=c=>c&&(c.seam||c.uncertain)
+  const leftJoin=joined(before,first)&&uncertain(before),rightJoin=joined(last,after)&&uncertain(after)
+  if(leftJoin||rightJoin||selected.some(uncertain))
+    flags.push('Check uncertain words or a checkpoint join against the audio.')
+
+  const isQuestion=c=>asks(c.text,tokens(c.text))
+  const incomplete=(a,b)=>linked(tokens(a.text),tokens(b.text)[0])
+  const qualifies=c=>caveat.has(tokens(c.text)[0])||
+    /^(?:that said|on the other hand|even though|the caveat|(?:it|that|this) (?:only|depends|requires|is only|was only))\b/i.test(c.text)
+  const continues=(a,b)=>!terminal(a.text)&&b.start-end(a)<12
+  const questionBefore=joined(before,first)&&isQuestion(before)&&!isQuestion(first)
+  const unclear=dependent(tokens(first.text))||/^(?:and|then|their|its|which|therefore)\b/i.test(first.text)||
+    joined(before,first)&&incomplete(before,first)
+  const qualification=joined(last,after)&&end(last)<=stop&&qualifies(after)
+  // A trim that includes only a frame of the question or caveat must
+  // not silently clear its warning.
+  const clippedQuestion=start>first.start&&isQuestion(first)
+  const clippedCaveat=stop<end(last)&&qualifies(last)
+  const answer=joined(last,after)&&end(last)<=stop&&isQuestion(last)
+  const unfinishedEnd=joined(last,after)&&end(last)<=stop&&incomplete(last,after)
+  if(clippedQuestion)flags.push('The beginning of the question is outside the cut.')
+  else if(questionBefore)flags.push('The preceding question is outside the cut.')
+  else if(unclear)flags.push('The opening may depend on an earlier statement.')
+  if(clippedCaveat)flags.push('The cut ends partway through a qualification.')
+  else if(qualification)flags.push('A qualification follows this cut.')
+  else if(answer)flags.push('The answer follows this question.')
+  else if(unfinishedEnd)flags.push('The ending may omit a word or unit.')
+
+  // Include the surrounding thought, including split subtitle fragments.
+  // A gap may be reviewed in place, but must never be bridged automatically.
+  if(questionBefore||unclear||leftJoin){
+    while(i>0&&joined(cues[i-1],cues[i])){
+      i--
+      if(stop-cues[i].start>limit)break
+      if(!i||(!continues(cues[i-1],cues[i])&&!isQuestion(cues[i-1])&&
+        !dependent(tokens(cues[i].text))))break
+    }
+  }
+  if(qualification||answer||unfinishedEnd||rightJoin){
+    while(j<cues.length&&joined(cues[j-1],cues[j])){
+      j++
+      if(end(cues[j-1])-start>limit)break
+      if(!cues[j]||(!continues(cues[j-1],cues[j])&&!qualifies(cues[j])&&
+        !incomplete(cues[j-1],cues[j])&&!isQuestion(cues[j-1])))break
+    }
+  }
+  const from=i<lo||clippedQuestion?cues[i].start:start,to=cues[j-1]!==last||clippedCaveat?end(cues[j-1]):stop
+  if(from===start&&to===stop)return {flags}
+  if(to-from>limit||to>length||gap(from,to)){
+    flags.push('The extra context exceeds the available range. Adjust the cut manually.')
+    return {flags}
+  }
+  return {flags,include:[from,to]}
+}
+
 // Blood looks ahead at most 512 ends and one subsequent cue for the
 // boundary test. Include the preceding cue too, but own each start once.
 async function scorePages(cues,goal,options){
@@ -191,12 +288,11 @@ function boundaries(cues,lines){
   return lines.map(({text,terms},i)=>{
     const prev=cues[i-1],next=cues[i+1],c=cues[i]
     const first=!prev||separate(prev,c),last=!next||separate(c,next)
-    const final=terms.at(-1),following=lines[i+1]?.terms[0]
-    const asks=/\?["'”]?\s*$/u.test(text)||(!terminal(text)&&question.has(terms[0]))
-    const number=final&&/\p{N}/u.test(final)
-    const bridge=!last&&(asks||caveat.has(following)||unfinished.has(final)||number&&units.has(following))
+    const following=lines[i+1]?.terms[0]
+    const asking=asks(text,terms)
+    const bridge=!last&&(asking||caveat.has(following)||linked(terms,following))
     const close=last||terminal(text)||next.start-end(c)>=12
-    return {first,last,asks,bridge,close,dependent:reference.has(terms[0])||caveat.has(terms[0])}
+    return {first,last,asks:asking,bridge,close,dependent:dependent(terms)}
   })
 }
 

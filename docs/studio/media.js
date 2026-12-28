@@ -1,7 +1,6 @@
 import {saveDraft} from './interview-store.js'
-import {renderInset} from './inset.js'
+import {renderInset,renderPicture} from './inset.js'
 import {renderMotion} from './motion.js'
-import {focusAt} from './focus.js'
 import {FPS,uid,active,source,clamp,evaluated,duration} from './edit.js'
 import {renderModel,parseOBJ,modelPixels,paintPixels} from './model.js'
 export const media=new Map()
@@ -307,20 +306,13 @@ export function draw(ctx,p,f){
       else{
         const img=asset?.image||clipVideo.get(raw)||asset?.video
         if(!img)throw Error('Missing media source for '+c.name+'.')
-        if(c.inset){renderInset(ctx,w,h,c,img);continue}
-        const iw=img.displayWidth||img.videoWidth||img.width,ih=img.displayHeight||img.videoHeight||img.height
-        const focus=focusAt(c.tracking,source(c,f))
-        const ratio=(c.fit==='cover'?Math.max:Math.min)(w/iw,h/ih)*(c.tracking?.zoom||1)
-        // Keep the suggested point in view without exposing the edge of
-        // the source. The inspector's pan and zoom remain independent.
-        const [fx,fy]=focus?[focus.x,focus.y]:c.focus||[.5,.5]
-        const place=(size,span,at)=>span<=size?(size-span)/2:clamp(size/2-at*span,size-span,0)
-        const left=place(w,iw*ratio,fx),top=place(h,ih*ratio,fy)
-        ctx.drawImage(img,left,top,iw*ratio,ih*ratio)
-        if(c.tracking||tracked){
+        const paint=c.inset?renderInset:renderPicture
+        const point=paint(ctx,w,h,c,img,source(c,f))
+        // An untracked webcam leaves the underlying picture's callout intact.
+        if(c.tracking||(tracked&&!c.inset)){
           tracked=true
-          anchor=focus?{x:.5+c.x/100+((left+fx*iw*ratio)/w-.5)*c.scale,
-                       y:.5+c.y/100+((top+fy*ih*ratio)/h-.5)*c.scale}:null
+          anchor=point?{x:.5+c.x/100+(point.x/w-.5)*c.scale,
+                       y:.5+c.y/100+(point.y/h-.5)*c.scale}:null
         }
       }
     }finally{ctx.restore()}
@@ -340,7 +332,14 @@ function store(mode,op){
   })
 }
 export async function save(p){
-  const files=[...media.values()].map(({id,name,hint,blob,kind,take,takeOffset,sync,interviewDigest})=>{
+  // Autosave may fire while a new interview is still being fingerprinted.
+  // Never copy a multi-GB, unlinked bin item into the current project.
+  const referenced=new Set()
+  for(let project=p;project;project=project.previous){
+    for(const track of project.tracks)for(const c of track.clips)if(c.src)referenced.add(c.src)
+  }
+  const keep=a=>!a.rangeAudio||a.blob.size<=536870912||a.interviewDigest||referenced.has(a.id)
+  const files=[...media.values()].filter(keep).map(({id,name,hint,blob,kind,take,takeOffset,sync,interviewDigest})=>{
     // Keep large local interviews linked. Drafts and checkpoints remain
     // available even after a reload where the source needs relinking.
     if(interviewDigest&&blob.size>536870912)blob=null

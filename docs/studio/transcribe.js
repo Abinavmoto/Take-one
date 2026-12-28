@@ -1,5 +1,6 @@
 import {end,all,frameText,lane,make,FPS} from './edit.js'
-import {media,audioContext} from './media.js'
+import {audioContext} from './media.js'
+import {canUseAudio,clipAudio} from './clip-audio.js'
 import {recognize,modelCached} from './transcribe-engine.js'
 
 // The clip is a view of the source. Its in-point and timeline offset are
@@ -7,7 +8,7 @@ import {recognize,modelCached} from './transcribe-engine.js'
 export function transcribePanel(api) {
   const {p,f,selected,title,modal,commit,notify}=api
   const get=id=>modal.querySelector('#'+id)
-  const candidates=all(p).filter(c=>media.get(c.src)?.audio)
+  const candidates=all(p).filter(c=>canUseAudio(p,c))
   const under=candidates.filter(c=>c.start<=f&&f<end(c))
   let choice=candidates.find(c=>c.id===selected?.id)||under.find(c=>c.kind==='audio')||
     under[0]||candidates.find(c=>c.kind==='audio')||candidates[0]
@@ -23,7 +24,8 @@ export function transcribePanel(api) {
   modal.onclose=()=>{if(!modal.open)cleanup()}
   function setup(message=''){
     if(!choice){
-      title('Transcribe','<p>Import a spoken audio or video file, or record a voice-over first.</p><footer><button id="cancelTranscribe">Close</button></footer>')
+      const help=p.interview?'Open the interview index to relink the original recording, or add a spoken audio clip.':'Import a spoken audio or video file, or record a voice-over first.'
+      title('Transcribe','<p>'+help+'</p><footer><button id="cancelTranscribe">Close</button></footer>')
       get('cancelTranscribe').onclick=close
       return
     }
@@ -42,7 +44,7 @@ export function transcribePanel(api) {
     const source=get('transcribeSource')
     for(const c of candidates)source.add(new Option(c.name+' · '+frameText(c.start),c.id))
     source.value=choice.id
-    const inTrack=()=>p.tracks.find(t=>t.clips.includes(choice)).clips.filter(c=>media.get(c.src)?.audio)
+    const inTrack=()=>p.tracks.find(t=>t.clips.includes(choice)).clips.filter(c=>canUseAudio(p,c))
     const track=get('transcribeTrack')
     source.onchange=()=>{
       choice=candidates[source.selectedIndex]
@@ -81,21 +83,25 @@ export function transcribePanel(api) {
     title('Transcribing','<progress id="transcribeProgress" max="1" value="0"></progress><p id="asrPhase" role="status">Checking speech pack…</p><footer><button id="cancelTranscribe">Cancel</button></footer>')
     get('cancelTranscribe').onclick=close
     try{
-      const {cues,cached}=await recognize(clips.map(c=>({clip:c,buffer:media.get(c.src).audio})),{
+      const progress=(message,fraction)=>{if(!closed){
+        get('asrPhase').textContent=message
+        get('transcribeProgress').value=fraction
+      }}
+      let read=0
+      const sources=await clipAudio(p,clips,{signal:request.signal,
+        progress:(message,f)=>progress(message,read=f*.25)})
+      const {cues,cached}=await recognize(sources,{
         files,language,signal:request.signal,width:p.tall?29:42,
-        progress:(message,fraction)=>{if(!closed){
-          get('asrPhase').textContent=message
-          get('transcribeProgress').value=fraction
-        }}
+        progress:(message,f)=>progress(message,read+(1-read)*f)
       })
       if(closed)return
       if(!cues.length)return setup('No words detected. Check the recording and try a clearer clip.')
-      review(cues,cached)
+      review(cues,cached,new Map(sources.map(s=>[s.clip.id,s.buffer])))
     }catch(e){
       if(!closed)setup(e.message||'Recognition stopped. Try a shorter or clearer clip.')
     }
   }
-  function review(cues,cached){
+  function review(cues,cached,buffers){
     title('Review captions',`
       <p id="captionCount"></p><p class="tip">Correct the text or clear a line to skip it. Flagged lines contain a low-confidence word.</p>
       <div id="transcribeReview" style="max-height:41vh;overflow:auto"></div>
@@ -127,7 +133,7 @@ export function transcribePanel(api) {
         if(wasPlaying)return
         const ctx=audioContext();ctx.resume().catch(()=>{})
         const src=ctx.createBufferSource()
-        player=src;src.buffer=media.get(c.source.src).audio
+        player=src;src.buffer=buffers.get(c.source.id)
         src.connect(ctx.destination);button.textContent='Stop'
         src.onended=()=>{button.textContent='Listen';src.disconnect();if(player===src)player=null}
         src.start(0,(c.source.off+c.start-c.source.start)/FPS,c.len/FPS)

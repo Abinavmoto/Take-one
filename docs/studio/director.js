@@ -7,6 +7,7 @@ import {modelCached,recognize} from './transcribe-engine.js'
 import {localModel,suggest} from './director-ai.js'
 import {renderModel} from './model.js'
 import {icon} from './icons.js'
+import {interviewPanel} from './interview.js'
 
 const sec=f=>+(f/FPS).toFixed(2)
 const clock=f=>frameText(f).slice(3,8)
@@ -64,7 +65,8 @@ export function openDirector(api){
   function setup(message=''){
     shell('01 / Brief',`<div class="dBrief">
       <div class="dForm">
-        <h3>What do you want to make?</h3>
+        <h3>Build a new storyboard</h3>
+        <p>Review the scenes before opening a new timeline. To cut an existing interview, use <button id="dInterview">Interviews →</button></p>
         <textarea id="brief" aria-label="Describe your video" maxlength="1400" placeholder="Describe the story, duration and format.">${esc(cfg.brief)}</textarea>
         <div class="dPrompts">${examples.map(([k],i)=>`<button data-example="${i}">${k}</button>`).join('')}</div>
         <div class="dGrid"><label>Visuals<select id="subject">${options({auto:'From brief',...subjects},cfg.subject)}</select></label>
@@ -75,6 +77,8 @@ export function openDirector(api){
          <button id="browse">+ Import</button>
          <input type="file" hidden multiple id="dFiles" accept="image/*,audio/*,video/*,.obj"></div>
         <div id="dAssets"></div>
+        <div id="dLong" hidden><p>Long recordings provide picture only in a storyboard. Use Interviews to keep the original sound and search the transcript.</p>
+          <button class="outline" id="dIndexLong">Open recording in Interviews</button></div>
         <div id="dSound" hidden><label class="row">Audio track<select id="dAudio"></select></label>
          <div id="dOptions"><label><input type="checkbox" id="trim"> Trim pauses</label>
          <label><input type="checkbox" id="asr"> Transcribe</label></div>
@@ -154,7 +158,13 @@ export function openDirector(api){
       $('brief').value=examples[b.dataset.example][1];updatePrompt()
     }
     for(const key of ['subject','seconds','format'])$(key).oninput=e=>{cfg[key]=key==='seconds'?+e.target.value:e.target.value;picture()}
+    const openInterview=asset=>{leave();interviewPanel(api,asset)}
     const syncAudio=()=>{
+      const videos=[...media.values()].filter(a=>a.kind==='video'&&cfg.ids.has(a.id))
+      const long=videos.find(a=>a.rangeAudio&&!a.audio)
+      $('dLong').hidden=!long
+      $('dInterview').onclick=()=>openInterview(long||videos[0])
+      $('dIndexLong').onclick=()=>openInterview(long)
       const items=[...media.values()].filter(a=>cfg.ids.has(a.id)&&a.audio)
       if(!items.some(a=>a.id===cfg.audio))cfg.audio=''
       $('dSound').hidden=!items.length
@@ -195,7 +205,7 @@ export function openDirector(api){
           const a=await ingest(file)
           cfg.ids.add(a.id)
           if(a.audio&&(!cfg.audio||a.kind==='audio'))cfg.audio=a.id
-          if(a.kind==='video'&&!a.audio)errors.push(a.name+' has no decoded sound.')
+          if(a.kind==='video'&&!a.audio&&!a.rangeAudio)errors.push(a.name+' has no decoded sound.')
         }catch(err){errors.push(err.message)}
       }
       if(disposed){api.refresh();return}

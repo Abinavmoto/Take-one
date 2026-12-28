@@ -38,7 +38,7 @@ export function shortPanel(api){
           ${secondsInput('micOffset','Mic start · seconds')}
           <p>Use negative times for early starts. The mic replaces source sound. Check the mix on the timeline.</p>
         </details>
-        <div id="rangeNotice" hidden><p>Long source. Use a timed SRT to search the whole video. Local audio reads up to five minutes at a time at playback speed. Keep this tab active.</p><label class="cutCheck"><input type="checkbox" id="useAudio" checked> Read selected audio on build</label></div>
+        <div id="rangeNotice" hidden><p>Choose Index full interview above to search all speech or load a timed SRT. This quick editor reads up to five minutes of audio at playback speed. Keep the tab active.</p><label class="cutCheck"><input type="checkbox" id="useAudio" checked> Read selected audio on build</label></div>
       </section>
       <section>
         <div class="cutRow">

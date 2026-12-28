@@ -30,7 +30,16 @@ header{padding:0 16px;gap:7px;background:#141416;border-bottom:1px solid var(--l
 header a{display:flex;gap:9px;align-items:center;font-weight:700;font-size:18px;letter-spacing:-.8px;color:white;margin-right:16px;white-space:nowrap}
 header a:hover{text-decoration:none}
 header img{width:26px}
-header #name{background:none;border:1px solid transparent;width:clamp(110px,16vw,248px);font-size:14px;font-weight:550}
+header #name{background:none;border:1px solid transparent;width:clamp(110px,16vw,248px);min-width:60px;font-size:14px;font-weight:550}
+#studioActions{display:flex;align-items:center;gap:7px}
+#interviewsButton{border:1px solid #45454b;background:#252529}
+#interviewsButton:hover{background:#393940}
+#interviewsButton svg{color:#ff8796}
+#saveStatus{max-width:160px;line-height:1.2}
+#recentInterview{display:grid;justify-content:stretch;text-align:left;gap:3px;width:100%;margin-bottom:10px;padding:9px 10px;background:#242428;border:1px solid #3a3a40}
+#recentInterview:hover{border-color:#8b4f59}
+#recentInterview span{color:#ffa3ad;font-weight:600;font-size:11px}
+#recentInterview strong,#recentInterview small{overflow:hidden;text-overflow:ellipsis}
 header #name:hover{border-color:var(--line)}
 .divide{height:19px;width:1px;margin:0 5px;background:#39393d}
 #record{border:1px solid #3e3e44;margin-right:6px;padding:6px 13px}
@@ -133,14 +142,30 @@ body.over:after{content:"Drop files to import";position:fixed;inset:14px;backgro
  .library{width:250px}
  #inspector{width:295px}
 }
+@media(max-width:1010px){
+ header a{font-size:0;gap:0;margin-right:0}
+ header{gap:4px;padding:0 9px}
+ #studioActions{gap:4px}
+ header #name{flex:1}
+ header .divide{display:none}
+}
+@media(max-width:800px){
+ body{grid-template-rows:88px minmax(0,1fr) 5px var(--timeline)}
+ header{flex-wrap:wrap;align-content:center;row-gap:4px}
+ #studioActions{width:100%;gap:5px;justify-content:flex-end}
+ #studioActions button{flex:1;min-height:34px;gap:4px;font-size:12px;margin:0;padding:4px}
+ #saveStatus{max-width:105px;font-size:11px}
+ header #name{width:0;min-width:38px}
+ header :is(#undo,#redo){min-height:34px;min-width:34px;padding:6px}
+}
 @media(max-width:640px){
  :root{--head:83px;--timeline:34dvh}
  header{padding:0 7px;gap:3px}
  header a{font-size:0;gap:0;margin:0 2px}
  header img{width:23px}
- .hide-small,header .divide,#saveStatus,.label{display:none}
+ .hide-small,header .divide,.label{display:none}
  header button,#record,button.primary{font-size:12px;padding:5px 8px;margin:0}
- header #name{width:15vw;flex:1;padding:4px 2px;font-size:12px}
+ header #name{padding:4px 2px;font-size:12px}
  #playbar,nav{padding:0 4px}
  .controls,nav{gap:0}
  nav button{padding:4px 6px;font-size:12px}
@@ -163,6 +188,14 @@ dialog footer button.primary{background:#df1738;border-color:#ed2947}
  .controls button{min-width:21px;padding:1px}
  #playbar code{letter-spacing:-.5px}
  #name{min-width:0}
+ #studioActions{gap:3px}
+ #studioActions button{padding-inline:2px;flex:auto}
+ #studioActions #interviewsButton svg{display:none}
+}
+@media(max-width:370px){
+ #studioActions #export svg{display:none}
+ #assist{font-size:0;gap:0}
+ header a{display:none}
 }
 .trackName button.trackLabel{flex:1;min-width:0;justify-content:flex-start;color:inherit;margin:0;padding:0 1px}
 .trackName button.trackLabel+button{margin-left:auto}

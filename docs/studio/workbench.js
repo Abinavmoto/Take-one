@@ -1,4 +1,4 @@
-import {changeView} from './interview-store.js'
+import {changeView,list as interviewRecords} from './interview-store.js'
 import {openMotion,motionPanel} from './motion.js'
 import {interviewPanel} from './interview.js'
 import {shortPanel} from './shorts.js'
@@ -37,7 +37,7 @@ const api={
     close();hidePanels()
     notify('Draft ready. Undo or use File → Restore previous edit to go back.')
   },record:voice=>recordPanel(api,voice),
-  commit,snapshot,put,select,seek,pause,modal,title,close,notify,refresh,esc,layer,
+  commit,snapshot,put,select,seek,pause,modal,title,close,notify,refresh,esc,layer,recentInterview,
   editDesign:()=>designPanel(api,true),timeline:()=>timeline(api),redraw:()=>{update();persist()}
 }
 function notify(message){
@@ -179,6 +179,21 @@ function addAsset(a){
   const props=a.kind==='model'?{...modelDefaults}:['image'].includes(a.kind)?{}:{max:a.len}
   put(make(a.kind,a.name,f,a.len,{src:a.id,...props}))
 }
+function recentInterview(source,status){
+  const b=$('recentInterview')
+  b.hidden=false
+  b.querySelector('strong').textContent=source.name
+  b.querySelector('small').textContent=status||frameText(source.len).slice(0,-3)+' · Open saved index'
+  b.title='Resume or relink '+source.name
+  b.onclick=()=>interviewPanel(api,undefined,undefined,source.digest)
+}
+async function findRecentInterview(){
+  // Only load source metadata here. Checkpoint verification runs on open.
+  const saved=await interviewRecords('sources')
+  const latest=saved.filter(s=>s.lastOpened).sort((a,b)=>b.lastOpened-a.lastOpened)[0]
+  const source=latest||saved.find(s=>s.digest===p.interview?.digest)||saved.at(-1)
+  if(source&&$('recentInterview').hidden)recentInterview(source)
+}
 function library(){
   $('count').textContent=media.size
   const list=$('assets')
@@ -186,10 +201,14 @@ function library(){
   if(!media.size)list.innerHTML='<small>Imported files and recordings appear here.</small>'
   for(const a of media.values()){
     const b=document.createElement('button')
-    b.className='asset';b.title='Add '+a.name+' at playhead'
-    b.innerHTML=`<span>${esc(a.name)}<small>${a.kind} · ${(a.len/FPS).toFixed(1)} s</small></span>`
+    b.className='asset';b.title=a.rangeAudio?'Open interview · '+a.name:'Add '+a.name+' at playhead'
+    const detail=a.rangeAudio?'Interview · '+frameText(a.len).slice(0,-3):a.kind+' · '+(a.len/FPS).toFixed(1)+' s'
+    b.innerHTML=`<span>${esc(a.name)}<small>${detail}</small></span>`
     b.prepend(thumb(a))
-    b.onclick=()=>{commit(()=>addAsset(a));dismiss()}
+    b.onclick=()=>{
+      if(a.rangeAudio)return interviewPanel(api,a)
+      commit(()=>addAsset(a));dismiss()
+    }
     list.append(b)
   }
 }
@@ -197,20 +216,30 @@ async function importFiles(files){
   if(!files.length||modal.open)return
   title('Reading local files','<progress></progress>')
   modal.oncancel=e=>e.preventDefault()
-  const items=[],errors=[]
+  const items=[],long=[],captions=[],errors=[]
   for(const file of files){
     try{
-      if(/\.srt$/i.test(file.name)){
-        if(file.size>1000000)throw Error('SRT exceeds 1 MB.')
-        items.push({cues:parseSRT(await file.text())})
-      }else{
-        const a=await ingest(file)
-        items.push(a)
-        if(a.kind==='video'&&!a.audio)errors.push(file.name+' has no decodable audio. Add a separate WAV track if needed.')
-      }
+      if(/\.srt$/i.test(file.name)){captions.push(file);continue}
+      const a=await ingest(file)
+      if(a.rangeAudio){long.push(a);continue}
+      items.push(a)
+      if(a.kind==='video'&&!a.audio)errors.push(file.name+' has no decodable audio. Add a separate WAV track if needed.')
     }catch(e){errors.push(file.name+' — '+e.message)}
   }
-  modal.oncancel=null;close()
+  // The interview importer validates SRT times against the full source.
+  // The one-hour timeline parser would reject cues past minute 60.
+  let supplied
+  if(long.length){
+    if(long.length===1&&captions.length===1&&!items.some(a=>a.kind==='video'))supplied=captions[0]
+    else if(captions.length)errors.push('Multiple sources or subtitle files. Use Load SRT in each interview to select its subtitles.')
+    if(long.length>1)errors.push('Opening the first interview. Select another recording from the interview list.')
+  }else for(const file of captions){
+    try{
+      if(file.size>1000000)throw Error('SRT exceeds 1 MB.')
+      items.push({cues:parseSRT(await file.text())})
+    }catch(e){errors.push(file.name+' — '+e.message)}
+  }
+  modal.oncancel=null
   if(items.length)commit(()=>{
     const before=f
     for(const a of items){
@@ -226,11 +255,13 @@ async function importFiles(files){
     f=before
     if(items.length>1)id=all(p).find(c=>active(c,f)&&items.some(a=>a.id===c.src))?.id||id
   })
+  dismiss()
+  const finish=()=>long.length?interviewPanel(api,long[0],supplied):close()
   if(errors.length){
     title('Import notes',errors.map(s=>'<p>'+esc(s)+'</p>').join('')+foot)
-    $('back').onclick=close
-  }
-  dismiss()
+    if(long.length)$('back').textContent='Open interview'
+    $('back').onclick=finish
+  }else finish()
 }
 function saveAs(blob,ext){
   const a=document.createElement('a')
@@ -238,7 +269,7 @@ function saveAs(blob,ext){
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 function fileMenu(){
-  title('Project',`<div class="menu"><button id="newDraft">Create with AI</button><button id="newShort">Make shorts</button><button id="openInterview">Interview index &amp; batch export</button><button id="fileMotion">Motion graphics</button>${p.previous?'<button id="restoreDraft">Restore previous edit</button>':''}<button id="blank">New project</button><button id="demo">Load slider–crank example</button><button id="gear">Load 60 s gear example</button>
+  title('Project',`<div class="menu"><button id="newDraft">Create with AI · New storyboard</button><button id="newShort">Make shorts</button><button id="openInterview">Interview index &amp; batch export</button><button id="fileMotion">Motion graphics</button>${p.previous?'<button id="restoreDraft">Restore previous edit</button>':''}<button id="blank">New project</button><button id="demo">Load slider–crank example</button><button id="gear">Load 60 s gear example</button>
     <button id="voiceover">Record voice-over</button><button id="fileCC">Transcribe to captions</button><button id="srt">Download subtitles (.srt)</button>
     <button id="still">Save preview frame (.png)</button><button id="benchmark">Run 1080p benchmark</button></div>
     <p>One project is saved in this browser. Keep your original files. Clearing site data removes this edit.</p>${foot}`)
@@ -274,6 +305,7 @@ $('closeIns').onclick=()=>$('inspector').hidden=true
 $('toggleIns').onclick=()=>{if(narrow.matches)$('library').hidden=true;$('inspector').hidden=!$('inspector').hidden}
 $('toggleBin').onclick=()=>{if(narrow.matches)$('inspector').hidden=true;$('library').hidden=!$('library').hidden}
 $('file').onclick=fileMenu
+$('interviewsButton').onclick=()=>interviewPanel(api)
 $('shorts').onclick=()=>shortPanel(api)
 $('graphics').onclick=()=>motionPanel(api)
 $('createAI').onclick=()=>openDirector(api)
@@ -371,6 +403,7 @@ async function init(){
   renderModel(thumb.getContext('2d'),112,64,0,modelDefaults)
   $('thumb').replaceChildren(thumb)
   wireTimeline(api);refresh()
+  findRecentInterview().catch(()=>{}) // A blocked index must not disable the editor.
   document.body.inert=false;document.body.dataset.ready='true'
   if(query.get('interview')==='1'||(p.interview&&!media.has(p.shortSource.src)))interviewPanel(api)
   else if(query.get('shorts')==='1')shortPanel(api)

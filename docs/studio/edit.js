@@ -66,9 +66,16 @@ export function split(p,id,f){
   if(!c||!Number.isInteger(f)||f<=c.start||f>=end(c))return null
   const other={...structuredClone(c),id:uid(),start:f,len:end(c)-f,off:source(c,f)}
   c.len=f-c.start;insert(p,other,t.id)
+  for(const view of Object.values(p.interview?.framing||{})){
+    if(view[id])view[other.id]={...view[id]}
+  }
   return other.id
 }
 export function cutRanges(p,keep){
+  // Remap each saved aspect's crop to the new clip IDs. Without this,
+  // removing a pause loses all framing work on the other output view.
+  const framing=p.interview?.framing
+  const views=Object.entries(framing||{}).map(([key,old])=>({key,old,next:{}}))
   for(const t of p.tracks){
     let at=0
     const clips=[]
@@ -76,12 +83,19 @@ export function cutRanges(p,keep){
       if(!(b>a))continue
       for(const c of t.clips){
         const from=Math.max(a,c.start),to=Math.min(b,end(c))
-        if(to>from)clips.push({...structuredClone(c),id:uid(),start:at+from-a,len:to-from,off:source(c,from)})
+        if(to>from){
+          const piece={...structuredClone(c),id:uid(),start:at+from-a,len:to-from,off:source(c,from)}
+          clips.push(piece)
+          for(const {old,next} of views)if(old[c.id])next[piece.id]={...old[c.id]}
+        }
       }
       at+=b-a
     }
     t.clips=clips
   }
+  for(const {key,next} of views)framing[key]=next
+  if(p.shortSource)p.shortSource.ranges=all(p).filter(c=>c.src===p.shortSource.src)
+    .sort((a,b)=>a.start-b.start).map(c=>[c.off,c.off+c.len])
 }
 // Suggest cuts inside the selected clip only. Ranges are in timeline frames.
 export function speechPlan(p,c,segments,pad=4){

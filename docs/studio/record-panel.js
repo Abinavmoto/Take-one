@@ -1,7 +1,8 @@
 import {startCapture} from './capture.js'
 import {detectSpeech} from './autoedit.js'
 import {FPS,all,cutRanges,duration,end,frameText,make,speechPlan,track} from './edit.js'
-import {audioContext,ingest,media} from './media.js'
+import {audioContext,ingest} from './media.js'
+import {canUseAudio,clipAudio} from './clip-audio.js'
 
 const names = {screen:'Screen', camera:'Camera', voice:'Voice', system:'System audio'}
 const seconds = frames => (frames/FPS).toFixed(2) + ' s'
@@ -224,7 +225,7 @@ function complement(ranges, length) {
 export function autoPanel(api) {
   const {p,f,selected,modal,title,commit,notify} = api
   const el = id => modal.querySelector('#'+id)
-  const options = all(p).filter(c=>media.get(c.src)?.audio)
+  const options = all(p).filter(c=>canUseAudio(p,c))
   const current = options.filter(c=>c.start<=f && end(c)>f)
   let choice = options.find(c=>c.id===selected?.id) ||
     current.find(c=>c.kind==='audio') || current[0] || options.find(c=>c.kind==='audio') || options[0]
@@ -235,14 +236,14 @@ export function autoPanel(api) {
   const {leave,detach} = lifecycle(api,()=>{request?.abort();stopAudio()})
   function setup(message = '') {
     if (!choice) {
-      title('Auto edit', `
-        <p>Add a spoken audio clip or a video with sound. Take One finds speech on your device and suggests pauses you can remove.</p>
+      title('Edit pauses', `
+        <p>${p.interview?'Open the interview index to relink the original recording, or add a spoken audio clip.':'Add a spoken audio clip or a video with sound. Take One finds speech on your device and suggests pauses you can remove.'}</p>
         <footer><button id="cancelEdit">Close</button><button class="primary" id="voiceOver">Record voice-over</button></footer>`)
       el('cancelEdit').onclick = leave
       el('voiceOver').onclick = () => { detach(); recordPanel(api,true) }
       return
     }
-    title('Auto edit', `
+    title('Edit pauses', `
       <p>Find speech in one clip and review the pauses. Your audio stays on this device.</p>
       <label class="row">Source<select id="sourceClip"></select></label>
       <label class="row">Pacing<select id="pace">
@@ -272,30 +273,33 @@ export function autoPanel(api) {
     title('Finding speech', '<progress max="1" aria-label="Finding speech"></progress><footer><button id="cancelEdit">Cancel</button></footer>')
     el('cancelEdit').onclick = leave
     try {
-      const buf = media.get(choice.src).audio
+      const bar = modal.querySelector('progress')
+      let read=0
+      const [{clip,buffer:buf}] = await clipAudio(p,[choice],{signal,
+        progress:(_,value)=>{if(!signal.aborted)bar.value=read=value*.5}})
       const sampleRate=buf.sampleRate
-      const offset=Math.round(choice.off*sampleRate/FPS)
-      const limit=Math.min(buf.length,Math.round((choice.off+choice.len)*sampleRate/FPS))
+      const offset=Math.round(clip.off*sampleRate/FPS)
+      const limit=Math.min(buf.length,Math.round((clip.off+clip.len)*sampleRate/FPS))
       const input = {
         numberOfChannels:buf.numberOfChannels, sampleRate, length:Math.max(0,limit-offset),
         getChannelData:i=>buf.getChannelData(i).subarray(offset,limit)
       }
       const result = await detectSpeech(input,{...styles[style],signal,
-        onProgress:v=>{if (!signal.aborted) modal.querySelector('progress').value=v}})
+        onProgress:v=>{if (!signal.aborted) bar.value=read+(1-read)*v}})
       if (signal.aborted) return
-      const segments = result.segments.map(s=>({start:s.start+choice.off/FPS,end:s.end+choice.off/FPS}))
+      // The detector sees only the edited samples and returns clip-relative times.
       // A video may end after its audio stream. Preserve any unanalysed tail.
       const len = Math.min(choice.len,Math.ceil(input.length*FPS/sampleRate))
-      const keep = speechPlan(p,{...choice,len},segments,0)
+      const keep = speechPlan(p,{...choice,off:0,len},result.segments,0)
       if (!keep.length) return setup('No clear speech found. Try another clip. No changes made.')
       const cuts = complement(keep,duration(p))
       if (!cuts.length) return setup('No long pauses found. Try tighter pacing or another clip.')
-      review(cuts,buf)
+      review(cuts,buf,clip.off)
     } catch(error) {
       if (!signal.aborted) setup(error.message)
     }
   }
-  function review(cuts,buf) {
+  function review(cuts,buf,offset) {
     title('Review pauses', `
       <p id="summary" aria-live="polite"></p>
       <p>Checked ranges will be removed from <strong>every track</strong>. Later clips move together. You can undo this edit.</p>
@@ -340,7 +344,7 @@ export function autoPanel(api) {
           node.disconnect()
           if (node===player) player=null
         }
-        node.start(0,(first-choice.start+choice.off)/FPS,(last-first)/FPS)
+        node.start(0,(first-choice.start+offset)/FPS,(last-first)/FPS)
       }
       el('pauses').append(row)
     }

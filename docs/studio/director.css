@@ -1,6 +1,9 @@
-#createAI{border:1px solid #653441;background:#342027;color:#ff8290;gap:0;padding-inline:13px}
-#createAI svg{margin-right:7px}
+#createAI{border:1px solid #653441;background:#342027;color:#ff9ca7;gap:0;padding-inline:12px}
+#createAI svg{margin-right:6px}
 #createAI span{margin-left:3px}
+#dLong{padding:10px 12px;border:1px solid #694833;background:#30251e;border-radius:6px;margin:10px 0}
+#dLong p{font-size:12px;color:#f4d3b4;margin:0 0 8px}
+#dInterview{color:#ff93a0;min-height:0;padding:1px 2px;font-weight:600}
 #modal.director{width:min(1060px,96vw);max-width:96vw;max-height:94dvh;padding:0;overflow:auto;background:#18181b;border:1px solid #39393f;border-radius:14px}
 .director>h2{display:none}
 .dTop,.director footer,.dMedia,.dLine,.dOver,.dTop strong,.dToggle,.dPrompts,#dOptions,#dOptions label,#dAssets label,#dCues label{display:flex;align-items:center;gap:9px}
@@ -68,7 +71,7 @@
 #dCues label{padding:4px 0;font-size:11px}
 #dCues input{flex:1}
 @media(max-width:850px){
- #createAI span{display:none}
+ #createAI{padding-inline:7px}
  .dBrief,.dBoard{grid-template-columns:1fr}
  .dSample{display:none}
  .dScenes{max-height:none}
@@ -85,7 +88,6 @@
 @media(max-width:550px){
  #createAI{padding-inline:6px}
  #createAI svg{margin-right:3px}
- header #name{min-width:0;max-width:16vw;flex:1}
  .dLine button.dSelect code{display:none}
  .dLine{gap:3px}
  #sceneList{grid-template-columns:minmax(0,1fr)}
@@ -98,4 +100,8 @@
  .dScene{padding:8px}
  .dForm,.dMonitor,.dScenes{padding:12px}
 }
-@media(max-width:375px){#createAI{font-size:0}#createAI svg{margin:0}header a{display:none}}
+@media(max-width:500px){
+ #studioActions #createAI{gap:0;font-size:0}
+ #studioActions #createAI span{font-size:12px;margin:0;text-transform:capitalize}
+}
+@media(max-width:370px){#studioActions #createAI svg{display:none}}

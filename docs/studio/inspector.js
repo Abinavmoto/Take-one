@@ -2,6 +2,8 @@ import {trackPanel} from './track-panel.js'
 import {motionPanel} from './motion.js'
 import {evaluated,animatable,source,end,keyframe,active,clamp,FPS,frameText,fit} from './edit.js'
 import {media} from './media.js'
+import {canUseAudio} from './clip-audio.js'
+import {clipFit} from './inset.js'
 const root=document.getElementById('properties')
 export function inspect(api){
   const {selected:c,esc,commit,notify}=api
@@ -30,13 +32,13 @@ export function inspect(api){
     <div class="row"><button id="before" title="Previous keyframe">‹ Prev</button><button id="clearKeys">Clear</button><button id="after" title="Next keyframe">Next ›</button></div>
     <p class="tip">After the first keyframe, moving a slider for position, size, opacity or camera adds a key at the playhead.</p></div>
     <div class="group"><h4>Transform</h4>
-    ${['video','image'].includes(c.kind)?`<label class="row">Framing<select data-prop="fit"><option value="contain">Fit</option><option value="cover" ${c.fit==='cover'?'selected':''}>Fill</option></select></label>`:''}
+    ${['video','image'].includes(c.kind)?`<label class="row">Framing<select data-prop="fit"><option value="contain">Fit</option><option value="cover" ${clipFit(c)==='cover'?'selected':''}>Fill</option></select></label>`:''}
     ${c.kind==='text'?'':field('Scale','scale',.05,4,.01)}
     ${field('X %','x',-100,100,.1)}${field('Y %','y',-100,100,.1)}
     ${field('Opacity','opacity',0,1,.01)}${field('Fade (fr)','fade',0,Math.min(90,Math.floor(c.len/2)))}</div>`
     if(c.kind!=='text')html+=`<div class="group"><h4>Color</h4>${field('Brightness','brightness',0,2,.01)}${field('Contrast','contrast',0,2,.01)}${field('Saturation','saturation',0,2,.01)}</div>`
   }
-  if(a?.audio)html+=`<div class="group"><h4>Audio</h4>${field('Volume','volume',0,2,.01)}</div>`
+  if(canUseAudio(api.p,c))html+=`<div class="group"><h4>Audio</h4>${field('Volume','volume',0,2,.01)}</div>`
   if(c.sync){
     const ms=s=>Math.round(s*1000)+' ms'
     const gap=c.sync.missing+Math.max(0,c.sync.tail)

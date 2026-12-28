@@ -54,7 +54,8 @@ export function trackPanel(api){
   describe()
   clear.onclick=()=>{
     commit(()=>{
-      c.fit=c.tracking.originalFit??'contain'
+      if(c.tracking.originalFit==null)delete c.fit
+      else c.fit=c.tracking.originalFit
       delete c.tracking
     })
     close()
@@ -131,7 +132,9 @@ export function trackPanel(api){
       }})
       if(signal.aborted||api.selected!==c)return
       commit(()=>{
-        c.tracking={...result,seed,zoom:slider.valueAsNumber,originalFit:c.tracking?.originalFit??c.fit??'contain'}
+        // An unset fit follows the layout's default, even after retracking.
+        const originalFit=c.tracking?c.tracking.originalFit:c.fit
+        c.tracking={...result,seed,zoom:slider.valueAsNumber,originalFit}
         c.fit='cover'
       })
       describe()

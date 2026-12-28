@@ -4,7 +4,7 @@
 
 ## Index an entire interview
 
-Use **Index full interview** for a searchable, resumable local index. The [interview guide](INTERVIEWS.md) covers speech packs, offline recovery, context review, independent timelines and batch exports. The steps below describe the separate, quick range editor.
+Choose **Interviews** in Studio or **Index full interview** within Make shorts for a searchable, resumable local index. Use a local checkout for features that are still on a development branch. The [interview guide](INTERVIEWS.md) covers speech packs, offline recovery, context review, independent timelines and batch exports. The steps below describe the separate, quick range editor.
 
 ## Start with an interview
 
@@ -18,7 +18,7 @@ Use **Index full interview** for a searchable, resumable local index. The [inter
 
 ### Long recordings in the quick range editor
 
-The browser needs to support the original container and codecs. Video metadata is accepted up to eight hours. A timeline can hold an hour. For files over 512 MiB or 15 minutes, the studio avoids decoding the entire soundtrack into RAM. Use **Make shorts**, select a window of up to five minutes, and keep the tab active while Web Audio reads it at playback speed. The in-point may vary by device latency. Ordinary imports outside this tool need a separate audio track for these sources. Monitor storage before saving large source files. The separate microphone route supports audio up to one hour and 512 MiB, subject to available memory.
+The browser needs to support the original container and codecs. Video metadata is accepted up to eight hours. A timeline can hold an hour. For files over 512 MiB or 15 minutes, the studio avoids decoding the entire soundtrack into RAM. Use **Make shorts**, select a window of up to five minutes, and keep the tab active while Web Audio reads it at playback speed. The in-point may vary by device latency. Dropping these sources into Studio opens the interview index. You can still choose a short manual range in **Make shorts**. Monitor storage before saving large source files. The separate microphone route supports audio up to one hour and 512 MiB, subject to available memory.
 
 A timed SRT is the quickest way to find moments throughout a long recording. Use time-ordered, nonoverlapping cues. The search supports 16,000 cues and a 5 MB SRT. Local speech search scans up to ten minutes from the selected in point, or five minutes when extracting a long video's audio. Move the in point to scan the next window. **Build timeline** with a language selected can also transcribe the exact in/out range. No remote transcription service is involved.
 
@@ -26,7 +26,7 @@ A timed SRT is the quickest way to find moments throughout a long recording. Use
 
 Use **Record** for the screen, camera and microphone. Stop the take, select its screen clip, then open **Make shorts → Screen + webcam**. Sources from that take retain their shared clock. For separate files, use **+** for each input. The screen clock is zero. For a camera that starts 0.4 seconds later, enter `0.4`. For a microphone started two seconds earlier, enter `-2`. The webcam is muted and a separate mic replaces the embedded source track. Partial overlaps can leave silence or gaps. Review the mix on the timeline.
 
-Use **Shorten detected speech pauses** for speech recordings. It removes internal gaps between confident voiced sections, protects overlapping caption cues and leaves a continuous clip if nothing is detected. Every approved removal applies to the screen, webcam, microphone and captions. The webcam can be moved to the other corner from the inspector. Keep code and controls inside the framing guides for a vertical version.
+Use **Shorten detected speech pauses** for speech recordings. It removes internal gaps between confident voiced sections, protects overlapping caption cues and leaves a continuous clip if nothing is detected. Every approved removal applies to the screen, webcam, microphone and captions. Move the webcam to the other corner in Inspector. **Fit** shows the entire image with padding when needed. **Fill** covers the inset and crops its edges. Covryn and manual framing use the same source time in the preview and the exported movie. Keep code and controls inside the framing guides for a vertical version.
 
 ## Explain a machine
 

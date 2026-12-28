@@ -2,7 +2,7 @@ import {all,end,frameText,FPS,uid,parseSRT,duration} from './edit.js'
 import {ingest,media} from './media.js'
 import {approvedRanges,buildShort} from './cuts.js'
 import {speechKey,indexInterview,loadWindows,deleteWindows,interviewWindows} from './interview-index.js'
-import {mergeWindows,rankInterview,searchInterview} from './interview-rank.js'
+import {mergeWindows,rankInterview,searchInterview,reviewContext} from './interview-rank.js'
 import {bindSource,fingerprint,get,list,put,remove,saveDraft} from './interview-store.js'
 import {download,draftAudio,jsonBlob,outputJobs,runBatch} from './interview-batch.js'
 import {fillerRanges} from './transcribe-engine.js'
@@ -55,6 +55,13 @@ const template=`
         <button class="outline" id="ivListen">Play cut</button><button id="ivContext">±15 s</button>
       </div>
       <div class="ivRow"><button id="ivBefore">Include lead-in</button><button id="ivAfter">Extend to pause</button><button id="ivReject">Dismiss</button><span id="ivLength"></span></div>
+      <aside id="ivReview" hidden>
+        <div id="ivRisks" role="status"></div>
+        <div class="ivRow">
+          <button id="ivInclude">Include context</button>
+          <label id="ivAckRow"><input type="checkbox" id="ivAck"> I reviewed the context and want this cut</label>
+        </div>
+      </aside>
       <div id="ivText"></div>
       <div class="ivRow">
         <select aria-label="Look" id="ivLook"><option value="cinema">Cinematic</option><option value="bold">Kinetic</option><option value="clean">Clean</option></select>
@@ -92,7 +99,7 @@ function validateCues(cues,len){
     !Number.isSafeInteger(c.len)||c.len<1||end(c)>len||typeof c.text!=='string'||i&&end(cues[i-1])>c.start))
     throw Error('Check caption order and times against this recording.')
 }
-export function interviewPanel(api,initial,supplied){
+export function interviewPanel(api,initial,supplied,resumeDigest){
   const {title,modal,esc}=api
   title('Interview index',template)
   const el=id=>modal.querySelector('#iv'+id),v=el('Preview')
@@ -115,6 +122,44 @@ export function interviewPanel(api,initial,supplied){
       throw Error('Choose a source range between one frame and 296 seconds.')
     return [start,stop]
   }
+  let reviewed
+  function context(start,stop){
+    const missing=record?.mode!=='srt'&&windows.length?
+      interviewWindows(source.len).filter(w=>!windows.some(x=>x.start===w.start)):[]
+    return reviewContext(cues,start,stop,{length:source.len,missing})
+  }
+  function updateReview(){
+    const [start,stop]=interval()
+    const check=source&&record&&Number.isInteger(start)&&Number.isInteger(stop)?
+      context(start,stop):{flags:[],blocked:true}
+    // Review is scoped to the exact source, transcript and selected range.
+    // Changing a boundary and then moving it back also clears the checkbox.
+    const key=JSON.stringify([source?.digest,record?.mode,start,stop,check.flags])
+    if(reviewed!==key)reviewed=null
+    el('Ack').checked=reviewed===key
+    el('Review').hidden=!check.flags.length
+    el('Risks').textContent=check.flags.join(' ')
+    el('AckRow').hidden=!!check.blocked
+    el('Include').hidden=!check.include
+    const allowed=!check.blocked&&(!check.flags.length||reviewed===key)
+    el('Save').disabled=el('Edit').disabled=!asset||!!busy||!allowed
+    return {...check,allowed,key}
+  }
+  el('Ack').onchange=()=>{
+    const accept=el('Ack').checked
+    reviewed=accept?updateReview().key:null
+    updateReview()
+  }
+  el('Include').onclick=()=>{
+    const {include}=updateReview()
+    if(include)extend(...include)
+  }
+  function extend(first,last){
+    const check=context(first,last)
+    if(check.blocked)return say(check.flags.join(' '))
+    if(!selection)selection={manual:true}
+    setRange(first,last)
+  }
   function controls(){
     for(const id of ['File','Source','Restore','Pack','Language','Fill'])el(id).disabled=!!busy
     for(const id of ['Srt','Delete','Backup'])el(id).disabled=!source||!!busy
@@ -132,6 +177,7 @@ export function interviewPanel(api,initial,supplied){
     if(asset&&record&&(record.mode!=='srt'||record.fill===el('Fill').value)&&windows.length===interviewWindows(asset.len).length){
       el('Start').textContent='Indexed';el('Start').disabled=true
     }
+    updateReview()
   }
   async function run(kind,task){
     if(busy)return
@@ -163,12 +209,18 @@ export function interviewPanel(api,initial,supplied){
   function coverage(){
     const total=windows.reduce((n,w)=>n+w.end-w.start,0)
     el('Coverage').textContent=!source?'Local only':(record?.mode==='srt'?'SRT':time(total))+' / '+time(source.len)+' · '+cues.length+' lines'
+    if(source&&record){
+      const detail=record.mode==='srt'?cues.length+' subtitle lines':
+        total===source.len?'Index complete':total?time(total)+' / '+time(source.len):'Ready to index'
+      api.recentInterview?.(source,asset?detail:'Relink video · '+detail)
+    }
   }
   function rebuild(){
     const merged=mergeWindows(windows)
     words=merged.words
     const lines=record.mode==='srt'?fillGaps(record.cues||[],merged.cues):merged.cues
     cues=lines.map(c=>({...c,...record.edits?.[c.start+'-'+end(c)]}))
+    reviewed=null;updateReview()
     coverage()
   }
   async function loadTranscript(mode){
@@ -182,6 +234,7 @@ export function interviewPanel(api,initial,supplied){
       windows=await loadWindows(key)
     }
     source.mode=mode
+    source.lastOpened=Date.now()
     await put('sources',source.digest,source)
     rebuild()
     el('Language').innerHTML=languages+(source.srt?'<option value="srt">Timed SRT</option>':'')
@@ -212,7 +265,10 @@ export function interviewPanel(api,initial,supplied){
       if(asset.len!==source.len)throw Error('Source duration changed. Check the file.')
       asset.interviewDigest=digest
       v.src=asset.url
-    }else v.removeAttribute('src')
+    }else{
+      v.removeAttribute('src')
+      el('Storage').open=true
+    }
     await loadTranscript(source.mode)
     await sources()
     await drafts()
@@ -227,6 +283,9 @@ export function interviewPanel(api,initial,supplied){
     const key=source.digest+'/srt'
     const old=await get('transcripts',key)
     if(old?.hash!==hash){
+      if(old&&!confirm('Replace the current subtitles and their corrections with this SRT? Saved drafts will keep their existing captions.')){
+        return say('Kept the existing subtitles.')
+      }
       const lines=raw.map(c=>({start:c.start,len:c.len,text:c.name}))
       await put('transcripts',key,{mode:'srt',hash,cues:lines,edits:{}})
     }
@@ -311,6 +370,7 @@ export function interviewPanel(api,initial,supplied){
   })
 
   function setRange(start,stop){
+    reviewed=null
     el('In').value=seconds(start);el('Out').value=seconds(stop)
     if(asset&&v.src){v.pause();v.currentTime=start/FPS}
     showText().catch(e=>say(e.message))
@@ -385,6 +445,7 @@ export function interviewPanel(api,initial,supplied){
     if(!selection&&!first&&query){
       renderId++
       el('In').value='';el('Out').value='';el('Length').textContent='No match'
+      updateReview()
       el('Text').replaceChildren()
     }
     el('Reject').disabled=!highlights||!selection||selection.manual
@@ -416,6 +477,7 @@ export function interviewPanel(api,initial,supplied){
       !windows.some(x=>x.start===w.start))
   }
   async function showText(){
+    updateReview()
     const id=++renderId,[start,stop]=interval(),current=record
     const box=el('Text')
     el('Length').textContent=stop>start?seconds(stop-start)+' s':'Check range'
@@ -457,6 +519,7 @@ export function interviewPanel(api,initial,supplied){
         const change={speaker:name.value.trim(),text:text.value.trim()}
         if(!change.text){text.value=line.text;return}
         Object.assign(line,change)
+        reviewed=null;updateReview()
         current.edits[key]=change
         for(const input of box.querySelectorAll('[data-remove]')){
           if(input.word.start>=line.start&&input.word.end<=end(line))input.closest('label').remove()
@@ -488,6 +551,7 @@ export function interviewPanel(api,initial,supplied){
   }
   for(const key of ['In','Out']){
     el(key).oninput=()=>{
+      reviewed=null;updateReview()
       selection={manual:true}
       el('Reject').disabled=true
       for(const b of el('Results').querySelectorAll('[data-range]'))b.setAttribute('aria-pressed','false')
@@ -499,8 +563,7 @@ export function interviewPanel(api,initial,supplied){
     const first=cues.find(x=>end(x)>start&&x.start<stop)
     if(!c||start-end(c)>8*FPS||!adjacent(c,first))return say('No nearby indexed lead-in.')
     if(stop-c.start>296*FPS)return say('Trim the end before adding the lead-in.')
-    if(!selection)selection={manual:true}
-    setRange(c.start,stop)
+    extend(c.start,stop)
   }
   el('After').onclick=()=>{
     const [start,stop]=interval()
@@ -510,8 +573,7 @@ export function interviewPanel(api,initial,supplied){
     while(j+1<cues.length&&adjacent(cues[j],cues[j+1])&&cues[j+1].start-end(cues[j])<=12&&
       !/[.!?…।]["'”]?\s*$/u.test(cues[j].text))j++
     if(end(cues[j])-start>296*FPS)return say('No nearby pause. Set the out-point manually.')
-    if(!selection)selection={manual:true}
-    setRange(start,end(cues[j]))
+    extend(start,end(cues[j]))
   }
   function listen(start,stop){
     if(!asset)return say('Relink the original video to play this range.')
@@ -543,7 +605,7 @@ export function interviewPanel(api,initial,supplied){
       check.checked=(await get('outputs',approval))===row.revision
       check.onchange=()=>put('outputs',approval,check.checked?row.revision:null).catch(e=>say(e.message))
       edit.disabled=!asset
-      edit.onclick=()=>run('load',signal=>openDraft(bindSource(draft,asset),signal))
+      edit.onclick=()=>run('load',signal=>openSavedDraft(draft,signal))
       drop.disabled=api.p.interview?.id===draft.interview.id
       drop.title=drop.disabled?'Open a different edit before removing this draft.':''
       drop.onclick=()=>run('load',async()=>{
@@ -553,6 +615,22 @@ export function interviewPanel(api,initial,supplied){
       box.append(line)
     }
   }
+  async function openSavedDraft(draft,signal){
+    // Timeline edits may have changed or split the original source span.
+    // Recheck each retained run in playback order, including on duplicate open.
+    const bound=bindSource(draft,asset),runs=[]
+    for(const c of all(bound).filter(c=>c.src===asset.id).sort((a,b)=>a.start-b.start)){
+      const prev=runs.at(-1)
+      if(prev&&prev[1]===c.off)prev[1]+=c.len
+      else runs.push([c.off,c.off+c.len])
+    }
+    const warnings=new Set()
+    if(draft.interview.mode!==record.mode||!cues.length)
+      warnings.add('The original transcript is unavailable or different.')
+    else for(const [first,last] of runs)for(const flag of context(first,last).flags)warnings.add(flag)
+    if(warnings.size&&!confirm([...warnings].join(' ')+' Open this saved cut for review?'))return
+    await openDraft(bound,signal)
+  }
   async function openDraft(draft,signal){
     await draftAudio(draft,{signal,progress,preview:true})
     signal.throwIfAborted()
@@ -560,14 +638,14 @@ export function interviewPanel(api,initial,supplied){
   }
   async function build(signal,edit){
     const [first,last]=valid()
+    const review=updateReview()
+    if(!review.allowed)throw Error('Review the context before using this cut.')
     const saved=rows.find(r=>r.draft.shortSource.first===first&&r.draft.shortSource.last===last&&r.draft.interview.mode===record.mode)
     if(saved&&!confirm('This excerpt is already saved. Make a separate draft?')){
-      if(edit)await openDraft(bindSource(saved.draft,asset),signal)
+      if(edit)await openSavedDraft(saved.draft,signal)
       else {el('Queue').open=true;say('Kept the saved draft.')}
       return
     }
-    if(record.mode!=='srt'&&windows.length&&interviewWindows(source.len).some(w=>
-      w.end>first&&w.start<last&&!windows.some(raw=>raw.start===w.start)))throw Error('Index this missing interval before building.')
     const removed=Array.from(el('Text').querySelectorAll('[data-remove]:checked'),b=>b.word)
     const ranges=await approvedRanges(first,last,removed)
     const tracking=el('Track').checked?await trackSource(asset,{start:first,len:last-first,signal,progress}):undefined
@@ -576,6 +654,8 @@ export function interviewPanel(api,initial,supplied){
     if(el('Silent').checked)for(const c of all(draft))if(c.src===asset.id)c.volume=0
     draft.interview={digest:source.digest,id:uid(),mode:record.mode}
     signal.throwIfAborted()
+    const finalCheck=updateReview()
+    if(!finalCheck.allowed||review.key!==finalCheck.key)throw Error('The cut changed. Review it again.')
     await saveDraft(draft)
     if(edit)return openDraft(draft,signal)
     await drafts();el('Queue').open=true
@@ -673,8 +753,9 @@ export function interviewPanel(api,initial,supplied){
   }
   run('load',async signal=>{
     if(api.p.interview)await saveDraft(api.p)
-    const current=initial||media.get(api.p.shortSource?.src)
-    const meta=!current&&api.p.interview&&await get('sources',api.p.interview.digest)
+    const current=resumeDigest?null:initial||media.get(api.p.shortSource?.src)
+    const digest=resumeDigest||api.p.interview?.digest
+    const meta=!current&&digest&&await get('sources',digest)
     if(current||meta)await openSource(current,meta,signal,supplied)
     else{
       await sources();await results();coverage()

@@ -5,6 +5,7 @@ import {outputJobs,sidecars,checkedReceipt,runBatch} from '../../docs/studio/int
 import {fillGaps} from '../../docs/studio/interview.js'
 import {media} from '../../docs/studio/media.js'
 import {buildShort} from '../../docs/studio/cuts.js'
+import {cutRanges,split,all} from '../../docs/studio/edit.js'
 
 const asset={id:'original',kind:'video',name:'Talk',len:216000,blob:new Blob(['fixture']),interviewDigest:'source'}
 function project(){
@@ -13,6 +14,27 @@ function project(){
   p.interview={digest:'source',id:'a'}
   return p
 }
+
+test('Splitting a long-source draft and removing a pause preserves both crops, captions and source times',()=>{
+  const p=project()
+  const video=all(p).find(c=>c.kind==='video')
+  const caption=all(p).find(c=>c.kind==='text')
+  video.x=12;caption.y=29
+  changeView(p,false)
+  video.x=-3;caption.y=19
+  const id=split(p,video.id,20)
+  assert.equal(p.interview.framing.tall[id].x,12)
+  cutRanges(p,[[0,8],[14,50]])
+  assert.deepEqual(p.shortSource.ranges,[[107990,107998],[108004,108010],[108010,108040]])
+  assert.deepEqual(Object.keys(p.interview.framing.tall).sort(),all(p).map(c=>c.id).sort())
+  for(const tall of [true,false]){
+    changeView(p,tall)
+    for(const c of all(p)){
+      if(c.kind==='video')assert.equal(c.x,tall?12:-3)
+      if(c.kind==='text')assert.equal(c.y,tall?29:19)
+    }
+  }
+})
 
 test('Content key reads bounded slices, catches middle edits and supports cancellation',async()=>{
   const bytes=new Uint8Array(9*1024**2)

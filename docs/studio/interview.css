@@ -32,6 +32,13 @@
 #interviews :is(#ivIn,#ivOut){display:block;width:92px}
 #interviews label{color:#d9d9e0;font-size:12px;min-width:0}
 #ivLength{margin-left:auto;font-family:OpenMono,monospace}
+#ivReview{padding:10px 12px;background:#31261c;border-left:3px solid #eaae68;border-radius:5px}
+#ivRisks{font-size:13px;line-height:1.45;color:#ffdaaa}
+#ivReview .ivRow:not(:has(> [hidden]+[hidden])){margin-top:8px}
+#ivReview #ivAckRow{color:#f6e7d8;cursor:pointer;flex:1 1 172px;line-height:1.5}
+#ivAck{vertical-align:middle;margin:0 4px 0 0}
+#ivInclude{border:1px solid #a97946;color:#ffe3c1;background:#463321}
+#ivInclude:hover{background:#5a4128}
 #ivText{overflow:auto;max-height:18vh;display:grid;gap:5px}
 #ivText p{margin:3px 0;font-size:12px;color:var(--muted)}
 .ivLine{display:grid;grid-template-columns:72px 19% 1fr;align-items:center;gap:6px}

@@ -2,6 +2,30 @@
 
 Tested 27 December 2026 on shared Linux x86-64 with Chromium 158.0.8127.0, GPU acceleration disabled. The editor ran from localhost. All movie encoding, assembly and speech processing ran locally. FFprobe and FFmpeg were independent test tools for inspecting streams, decoding frames and comparing samples. They are absent from the studio runtime.
 
+## Studio repair checks · 28 December 2026
+
+These checks used Chromium 158 on a shared Linux CPU with GPU acceleration disabled. The video and subtitle fixtures are synthetic. A short English reference recording tests the real pinned speech model. No complete interview or physical camera is included.
+
+| Workflow | Result |
+| --- | --- |
+| Editor entry and recovery | The header, history actions and save status fit at 15 widths from 320 to 1360 CSS pixels. A combined video and SRT import opened the index without replacing the timeline. Reopening the local index and linking the original restored the post-hour caption. |
+| Range audio | A restored 3,616-second source yielded four English caption cues over the 11-second source interval crossing minute 60. The test checked word content, source offset, cue bounds and audible playback. The Blood pause detector ran on a separate generated signal. The multi-clip caption check uses a test double to isolate timing. |
+| Output levels | Two Blood H.264/ALAC renders of a 15-frame excerpt starting at 01:00:01.500 were independently decoded with FFmpeg. After setting Volume to 0.5 and reopening the project, every sample was within one 16-bit integer unit of half its original level. No external requests were observed in this workflow. |
+| Context | A synthetic phrase at 20–25 s flagged a preceding question and a following condition. Including both expanded the range to 15–30 s. A boundary change invalidated the previous acknowledgement. Manual review is still needed for meaning and attribution. |
+| Inset | A striped VP8 source exercised Fit, Fill, Covryn tracking and clearing the track. Source-time placement was checked against the preview and a seven-frame Blood MP4 decoded by FFmpeg. |
+
+### Repeat these checks
+
+From the repository root, use the English fixtures and two-hour WebM described below. Set CHROMIUM to the Chromium executable. The context test also accepts a shorter video of at least 35 seconds. The launcher scripts were smoke-tested on loopback. Opening them from Finder still needs a Mac check.
+
+```sh
+node --test web/tests/edit.mjs web/tests/solid.mjs web/tests/director.mjs web/tests/analyze.mjs web/cuts/*.test.mjs web/cuts/check.mjs web/transcription/*.test.mjs web/transcription/check.mjs web/tracking/kernel.test.mjs web/motion/test.mjs
+python3 web/tests/studio_foundation.py "$tmp/two.webm"
+python3 web/tests/draft_audio.py "$speech"
+python3 web/tests/interview_context.py "$tmp/two.webm"
+python3 web/tests/inset.py
+```
+
 ## Local interview indexing · 28 December 2026
 
 [Interview guide](cuts/INTERVIEWS.md) · Linux x86-64 shared host, Chromium 158.0.8127.0, GPU disabled. The two-hour fixture has a static 1080p picture at 1 fps and three inserts of the same approximately 11-second English reference speech. One insert straddles minute 60. The remaining audio is silence. These single runs establish checkpoint coverage and recovery on a long time axis. They cannot predict throughput, recognition quality, or the editorial value of highlights on a two-hour conversation.
