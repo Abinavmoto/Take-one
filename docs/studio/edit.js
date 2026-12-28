@@ -19,11 +19,11 @@ export function project(demo=true){
   if(demo){
     const titles=[['The crank','rotates.'],['The rod','transfers force.'],['The piston','slides.'],['One turn,','two strokes.']]
     tracks[0].clips=titles.map(([a,b],i)=>make('text',a+' '+b,i*90,90,{highlight:b,color:'#ff594d',size:52,y:35}))
-    tracks[2].clips=[make('model','Slider–crank',0,360,{...modelDefaults,keys:[{at:0,orbit:-24,tilt:17,zoom:1,explode:0},{at:150,orbit:18,tilt:7,zoom:1.13,explode:0},{at:235,orbit:25,tilt:13,zoom:1,explode:.48},{at:359,orbit:-24,tilt:17,zoom:1,explode:0}]})]
+    tracks[2].clips=[make('model','Slider–crank',0,360,{...modelDefaults,backdrop:'studio',keys:[{at:0,orbit:-24,tilt:17,zoom:1,explode:0},{at:150,orbit:18,tilt:7,zoom:1.13,explode:0},{at:235,orbit:25,tilt:13,zoom:1,explode:.48},{at:359,orbit:-24,tilt:17,zoom:1,explode:0}]})]
   }
   return {version:1,name:demo?'Slider–crank':'Untitled edit',tracks,tall:false}
 }
-export const modelDefaults={orbit:-20,tilt:14,zoom:1,speed:.35,radius:36,rod:130,rotation:0,explode:0,color:'#e64430'}
+export const modelDefaults={orbit:-20,tilt:14,zoom:1,speed:.35,radius:36,rod:130,rotation:0,explode:0,color:'#e64430',backdrop:'none'}
 export const animatable=['x','y','scale','opacity','orbit','tilt','zoom','explode','rotation']
 export function evaluated(c,f){
   if(!c.keys.length)return c
