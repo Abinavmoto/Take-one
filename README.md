@@ -8,6 +8,55 @@ Record screen, camera and voice. Find useful moments in a long recording. Edit, 
 
 Built with [Blood](https://blood-lang.org/) compiled to WebAssembly for core rendering, editing and analysis logic, with browser media APIs and local speech models. The ordinary browser workflow needs no account, separate media server, FFmpeg or professional editing software. Optional speech/CAD packs download on first use; online link import and model review are separate, opt-in network features.
 
+## Performance · Blood at the core
+
+**815 fps median CPU-only H.264 encoding at 1080p** on a static synthetic test, and **803 fps** for a moving title. Real footage, complex scenes and end-to-end exports are different workloads; the measurements below separate them.
+
+### Blood AVC encoder · 1080p30 · CPU only
+
+| 30-frame workload | Median encoding time | Median processing fps | FPS range (10 runs) | H.264 bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Static image | 36.8 ms | **815.5** | 675.6–885.4 | 8,873 |
+| Moving title | 37.4 ms | **802.6** | 769.2–931.9 | 50,327 |
+| Full-frame pixel changes | 159.9 ms | **187.6** | 160.7–197.1 | 94,493,040 |
+
+Measured 28 December 2026 using the shipped 26,903-byte Blood AVC WebAssembly module on shared Linux x86-64 (AMD EPYC 9V74, 9 visible CPUs, Node 24.24.0). Ten runs per scene, five warm-up frames, then 30 measured frames with an initial keyframe. **Exact YUV mode, not an end-to-end render.** Timing includes encoder calls but excludes generating/copying input frames, compositing, audio, MP4 packaging and disk I/O. Exact mode can produce extremely large high-motion streams; use Compact for normal delivery. These fixtures do not establish superiority over another encoder or actual camera-footage throughput.
+
+The codec's independent decode check also passed: all YUV samples matched across 32 frames in four test sizes, including wide and vertical 1080p.
+
+<details>
+<summary>Reproduce and inspect all ten runs</summary>
+
+```sh
+# From the repository root, using Node 22.7+:
+for i in $(seq 1 10); do node web/codec/bench.mjs; done
+DUMP=1 node web/codec/check.mjs
+python3 web/codec/decode_check.py
+```
+
+Exact measured encoding times in milliseconds (run order):
+
+- Static: 37.0, 41.5, 34.7, 43.5, 35.4, 33.9, 35.4, 44.4, 41.0, 36.6
+- Moving title: 38.3, 35.9, 36.8, 37.0, 38.1, 32.2, 39.0, 36.2, 38.5, 37.8
+- Full change: 174.7, 164.4, 152.7, 159.3, 160.2, 186.7, 175.9, 159.5, 152.2, 156.1
+
+Source checkout: [9dae4b6](https://github.com/Abinavmoto/Take-one/commit/9dae4b6bd1db0738b6c4185eda4b6b2e14cd9919). Module SHA-256: `f647438fd02563fb3ffe8d9ace9a4500284c5f9da5e7af7882fefe08b361626a`.
+
+</details>
+
+### Full video export · 60 seconds, 1080p30
+
+The 1,800-frame drive-gear animation includes 3D motion, labels, captions, 12 audio timing markers and final MP4 assembly.
+
+| Encoder | Earlier render | Batched-write render | Processing fps (batched) | Output |
+| --- | ---: | ---: | ---: | ---: |
+| Blood compressed H.264 | 714.43 s | **391.46 s** | 4.60 | 94.50 MB |
+| Compact browser H.264 | 533.50 s | **278.01 s** | 6.47 | 55.77 MB |
+
+On the earlier shared Linux CPU/Chromium run (27 December 2026), batching file writes reduced measured total export time. Both resulting files had 1,800 frames, 60 seconds of video, and all 12 audio markers at their expected samples; the corresponding repeat files were byte-identical. Host contention varied, so these are observed runs, not controlled speedup guarantees. No GPU or direct Scar/Remotion comparison was measured.
+
+[Run the benchmark on your own device](https://abinavmoto.github.io/Take-one/docs/studio/?benchmark=1) · [Raw full-render measurements](web/benchmarks/drive-gear.json) · [Full benchmark report](web/RESULTS.md) · [Encoder implementation and checks](web/codec/README.md)
+
 [![Take One Studio: editing an assembly with editable dimensions and a part tree](docs/assets/design.webp)](docs/assets/design.webp)
 
 <a href="docs/assets/tall.webp"><img src="docs/assets/tall.webp" width="49%" alt="Vertical cut with framing guides"></a>
