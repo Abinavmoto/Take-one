@@ -149,7 +149,8 @@ export function meshFor(design){
     m.y=(m.py-(hi[1]+lo[1])*.5)*scale
     m.dz=m.spread*scale
   }
-  const result={vertices,indices,materials,ranges,groups,motions}
+  const parts=ranges.filter(r=>r.end>r.base).map(r=>({name:design.parts[r.item].name,start:r.base,end:r.end}))
+  const result={vertices,indices,materials,ranges,groups,motions,parts}
   cache.set(design,result)
   return result
 }
