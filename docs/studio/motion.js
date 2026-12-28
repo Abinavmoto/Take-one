@@ -137,7 +137,9 @@ export function renderMotion(ctx,w,h,c,localFrame=0,trackingPoint=null){
     ctx.translate(w*(.5+(c.x||0)/100),h*(.5+(k==='title'?0:(c.y||0)/100)))
     ctx.scale(c.scale||1,c.scale||1);ctx.translate(-w/2,-h/2)
     if(k==='title')return typography(ctx,w,h,{...c,span,frame:localFrame},u,accent)
-    ctx.globalAlpha*=p[0]
+    // Part callouts stay readable for the whole clip. Other overlays keep
+    // the motion intro and outro fade.
+    ctx.globalAlpha*=m.part?1:p[0]
     if(k==='arrow'||k==='measure'){
       const tracked=(m.track||m.part)&&trackingPoint
       const x=tracked?tracked.x:m.targetX??.5,y=tracked?tracked.y:m.targetY??.5
@@ -150,19 +152,21 @@ export function renderMotion(ctx,w,h,c,localFrame=0,trackingPoint=null){
       // A part label sits at the offset's distance from its anchor. Auto
       // placement turns the offset away from the model centre, continuously,
       // so the label clears the model without jumping sides as it turns.
-      // It fades out off screen and, unless disabled, while other parts
-      // hide the anchor.
+      // Hidden or off-screen anchors stay drawn: the leader aims at the
+      // nearest visible sample and the label keeps a readable opacity.
       if(k==='arrow'&&m.part&&tracked){
-        const inset=36*u,edge=Math.min(x,1-x,y,1-y),seen=clamp((tracked.visible-.1)/.6,0,1)
+        const inset=36*u
+        const ax=tracked.hidden&&Number.isFinite(tracked.vx)?tracked.vx:x
+        const ay=tracked.hidden&&Number.isFinite(tracked.vy)?tracked.vy:y
         let dx=(m.labelX??.16)*w,dy=(m.labelY??-.14)*h
         if(m.place!=='fixed'&&tracked.cx!==undefined){
-          const vx=(x-tracked.cx)*w+dx*.35,vy=(y-tracked.cy)*h+dy*.35,n=Math.hypot(vx,vy)||1,r=Math.hypot(dx,dy)
+          const vx=(ax-tracked.cx)*w+dx*.35,vy=(ay-tracked.cy)*h+dy*.35,n=Math.hypot(vx,vy)||1,r=Math.hypot(dx,dy)
           dx=vx/n*r;dy=vy/n*r
         }
-        tx=x*w;ty=y*h
+        tx=clamp(ax*w,8*u,w-8*u);ty=clamp(ay*h,8*u,h-8*u)
         cx=clamp(tx+dx,label/2+inset,w-label/2-inset)
         cy=clamp(ty+dy,lh/2+inset,h-lh/2-inset)
-        const fade=clamp((edge+.02)/.04,0,1)*(m.occlude===false?1:seen*seen*(3-2*seen))
+        const fade=m.occlude===false||!tracked.hidden?1:.62
         ctx.globalAlpha*=fade
         // Slide vertically clear of labels already on this frame, keeping
         // the side of each one this label is on, so the shift is gradual.
@@ -172,7 +176,7 @@ export function renderMotion(ctx,w,h,c,localFrame=0,trackingPoint=null){
             if(Math.abs(cx-r.x)<(label+r.w)/2+gap&&Math.abs(cy-r.y)<(lh+r.h)/2+gap)
               cy=cy<r.y?r.y-(lh+r.h)/2-gap:r.y+(lh+r.h)/2+gap
           cy=clamp(cy,lh/2+inset,h-lh/2-inset)
-          if(fade>.3)tracked.placed.push({x:cx,y:cy,w:label,h:lh})
+          tracked.placed.push({x:cx,y:cy,w:label,h:lh})
         }
       }
       function tag(x,y){
@@ -185,10 +189,11 @@ export function renderMotion(ctx,w,h,c,localFrame=0,trackingPoint=null){
         for(const d of [-.5,.5])line(x,y,x+23*u*Math.cos(angle+d),y+23*u*Math.sin(angle+d),accent,6)
       }
       if(k==='arrow'){
-        const x=tx+(cx-tx)*p[2],y=ty+(cy-ty)*p[2]
+        const grow=m.part?1:p[2]
+        const x=tx+(cx-tx)*grow,y=ty+(cy-ty)*grow
         const angle=Math.atan2(cy-ty,cx-tx)
         line(tx,ty,x,y,dark,10);line(tx,ty,x,y,accent,5)
-        dot(tx,ty,p[14],accent);dot(tx,ty,6,white)
+        dot(tx,ty,m.part?10:p[14],accent);dot(tx,ty,6,white)
         arrow(tx+26*u*Math.cos(angle),ty+26*u*Math.sin(angle),cx,cy)
         tag(cx,cy)
       }else{

@@ -88,12 +88,15 @@ main:fullscreen{background:black}
 #properties{padding:0;flex:1}
 .group{padding:13px 15px;border-bottom:1px solid var(--line)}
 .group h4:first-child{margin:0 0 10px}
-.group .row{gap:6px;justify-content:space-between;min-height:33px}
-.group input[type=range]{flex:1}
-.row>span:first-child{min-width:70px}
-.group output{width:39px;text-align:right}
-.group input[type=number]{width:78px}
-.group input[type=text]{width:100%}
+.group .row{gap:6px;justify-content:space-between;align-items:center;min-height:33px;flex-wrap:wrap}
+.group input[type=range]{flex:1 1 72px;min-width:56px}
+.row>span:first-child,.group label.row>span:first-child{flex:0 0 auto;min-width:0;max-width:100%;white-space:normal;line-height:1.25}
+.group .row.check{justify-content:flex-start;gap:8px}
+.group .row.check span{flex:1 1 auto}
+.group select,.group input[type=search]{flex:1 1 8em;min-width:0}
+.group output{width:39px;flex:0 0 39px;text-align:right}
+.group input[type=number]{width:78px;flex:0 0 78px}
+.group input[type=text],.group input[type=search]{flex:1 1 8em;width:auto;min-width:0}
 .group label{font-size:12px;color:#c8c8cf}
 .group h3{font-size:14px;margin:0 0 5px;overflow-wrap:anywhere}
 .group p{margin:5px 0}

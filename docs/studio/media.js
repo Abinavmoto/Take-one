@@ -398,7 +398,7 @@ function partAnchor(scenes,m,w,h,placed){
   for(const {c,seconds} of scenes){
     const at=locatePart(w,h,seconds,modelParams(c),m.part,m.at)
     const x=px=>.5+c.x/100+(px/w-.5)*c.scale,y=py=>.5+c.y/100+(py/h-.5)*c.scale
-    if(at)return {x:x(at.x),y:y(at.y),cx:x(at.cx),cy:y(at.cy),visible:at.visible,placed}
+    if(at)return {x:x(at.x),y:y(at.y),cx:x(at.cx),cy:y(at.cy),vx:x(at.vx??at.x),vy:y(at.vy??at.y),visible:at.visible,hidden:!!at.hidden,placed}
   }
   return null
 }
