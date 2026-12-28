@@ -1,6 +1,21 @@
 # English and Tamil transcription
 
-Choose **Transcribe**, pick English or தமிழ் (Tamil), then select a narration or video with decoded audio. Choose one clip or all edited clips on its track. In Director, enable **Transcribe** and choose the speech language before building a storyboard. Selecting a track transcribes its current in/out ranges and skips gaps. Run automatic pause removal first if desired. Review each timed line, play it back, correct it or clear it to omit it. **Add captions** creates a new text track in one undoable operation. An optional checkbox hides existing overlapping caption tracks. Other tracks are preserved. Choose a caption in the inspector to highlight a phrase and **File → Download subtitles** to save SRT.
+Take One already transcribes an imported audio or video clip into timed caption clips. Recognition runs locally in the browser, including in headless Chrome. The speech pack is not loaded at startup.
+
+Choose **Transcribe**, pick English or தமிழ் (Tamil), then select a narration or video with decoded audio. Choose one clip or all edited clips on its track. The same panel opens from **File → Transcribe to captions** and from **Audio → Transcribe**. In Director, enable **Transcribe** and choose the speech language before building a storyboard. Selecting a track transcribes its current in/out ranges and skips gaps. Run automatic pause removal first if desired. Review each timed line, play it back, correct it or clear it to omit it. **Add captions** creates a new text track in one undoable operation. An optional checkbox hides existing overlapping caption tracks. Other tracks are preserved. Choose a caption in the inspector to highlight a phrase and **File → Download subtitles** to save SRT. Visible caption clips are drawn into the exported MP4.
+
+## Headless use
+
+The review dialog is optional. Headless Chrome can call the same engine:
+
+```js
+const {transcribeClips} = await import('./speech.js')
+const {cues, words} = await transcribeClips(project, clip, {language:'en'})
+```
+
+`transcribeClips` reads the clip audio and calls `recognize()`. `recognize([{clip, buffer}], {language:'en'})` remains available from `transcribe-engine.js` when the caller already has a 48 kHz buffer. Both return timed cues that can be turned into editable caption clips. The existing browser check in `web/transcription/verify.py` launches Chromium headless, drives the Transcribe panel, and also calls `recognize()` directly. Headless studio scripts can also call `window.takeone.transcribe(clipId)`.
+
+A generated script voice-over is documented in [local TTS](../tts/).
 
 For a full interview use the [resumable index](../cuts/INTERVIEWS.md). It reuses one loaded model across independently finalized clips and preserves these same pack pins. The limits below apply to a single recognition call.
 

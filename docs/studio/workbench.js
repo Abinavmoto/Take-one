@@ -22,6 +22,7 @@ import {designPanel,enableDesign} from './designer.js'
 import {openDirector} from './director.js'
 import {designLesson} from './lesson.js'
 import {transcribePanel} from './transcribe.js'
+import {ttsPanel} from './tts.js'
 import {recordPanel,autoPanel} from './record-panel.js'
 import {installAutomation} from './automation.js'
 
@@ -443,7 +444,7 @@ function saveAs(blob,ext){
 }
 function fileMenu(){
   title('Project',`<div class="menu"><button id="projectFiles">Projects &amp; version history</button><button id="newDraft">Create with AI · New storyboard</button><button id="newShort">Make shorts</button><button id="openInterview">Interview index &amp; batch export</button><button id="fileMotion">Motion graphics</button>${p.previous?'<button id="restoreDraft">Restore previous edit</button>':''}<button id="blank">New project</button><button id="demo">Load slider–crank example</button><button id="gear">Load 60 s gear example</button>
-    <button id="voiceover">Record voice-over</button><button id="fileCC">Transcribe to captions</button><button id="srt">Download subtitles (.srt)</button>
+    <button id="voiceover">Record voice-over</button><button id="fileTTS">Generate voice-over</button><button id="fileCC">Transcribe to captions</button><button id="srt">Download subtitles (.srt)</button>
     <button id="still">Save preview frame (.png)</button><button id="benchmark">Run 1080p benchmark</button></div>
     <p>Projects and versions are local to this browser. Keep your original files.</p>${foot}`)
   $('back').onclick=close
@@ -471,6 +472,7 @@ function fileMenu(){
   $('benchmark').onclick=()=>exportPanel(api,true)
   $('still').onclick=()=>{screen.toBlob(b=>saveAs(b,'.png'));close()}
   $('fileCC').onclick=()=>transcribePanel(api)
+  $('fileTTS').onclick=()=>ttsPanel(api)
   $('voiceover').onclick=()=>recordPanel(api,true)
 }
 function dismiss(){
@@ -486,6 +488,7 @@ $('file').onclick=fileMenu
 $('interviewsButton').onclick=()=>interviewPanel(api)
 $('shorts').onclick=()=>shortPanel(api)
 $('graphics').onclick=()=>motionPanel(api)
+$('tts').onclick=()=>ttsPanel(api)
 $('createAI').onclick=()=>openDirector(api)
 $('name').onchange=()=>commit(()=>p.name=$('name').value.trim()||'Untitled edit')
 $('undo').onclick=()=>history(undo,redo)
