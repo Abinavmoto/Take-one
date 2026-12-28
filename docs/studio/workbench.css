@@ -147,6 +147,12 @@ dialog .menu{display:flex;flex-direction:column;gap:6px}
 dialog .menu button,dialog .menu a{justify-content:flex-start;padding:10px 12px}
 dialog video{width:100%;max-height:36vh;border-radius:5px;background:#111}
 progress{width:100%;height:9px;accent-color:var(--red)}
+.trackStrip{display:flex;height:12px;margin:8px 0 4px;border-radius:4px;overflow:hidden;background:#111}
+.trackStrip i{flex:1;min-width:1px}
+.trackStrip .tracked{background:#7ccd8e}
+.trackStrip .lost{background:#8a3a3a}
+.trackStrip .cut{flex:0 0 3px;background:#ffd386}
+.trackLegend{margin:0 0 8px;color:#c0c0ca;font-size:12px;line-height:1.45}
 #alert{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);padding:12px 18px;background:#f0efef;color:#161619;border-radius:8px;box-shadow:0 5px 24px #0008;z-index:10;max-width:90vw;pointer-events:none}
 body.over:after{content:"Drop files to import";position:fixed;inset:14px;background:#18171aeb;display:grid;place-items:center;border:2px dashed var(--red);z-index:14;font-size:20px;pointer-events:none}
 @media(max-width:990px){
