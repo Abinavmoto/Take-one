@@ -12,7 +12,8 @@ export function thumb(a){
   const el=canvas(112,64),ctx=el.getContext('2d')
   if(a.image||a.video)ctx.drawImage(a.image||a.video,0,0,112,64)
   else if(a.mesh){
-    ctx.fillStyle='#ff9b89';ctx.font='bold 26px sans-serif';ctx.fillText('OBJ',30,42)
+    ctx.fillStyle='#ff9b89';ctx.font='bold 26px sans-serif';ctx.textAlign='center'
+    ctx.fillText((/\.(obj|glb|gltf)$/i.exec(a.name)?.[1]||'3D').toUpperCase(),56,42)
   }else if(a.audio)paintWave(ctx,peaks(a.audio,0,a.len,112),1)
   thumbCache.set(a,el)
   return el

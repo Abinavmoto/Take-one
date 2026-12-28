@@ -8,7 +8,7 @@ import {openMotion,motionPanel} from './motion.js'
 import {interviewPanel} from './interview.js'
 import {shortPanel} from './shorts.js'
 import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,subtitles,all} from './edit.js'
-import {media,offline,relinkLocal,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound} from './media.js'
+import {media,offline,relinkLocal,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound,wantsLibrary} from './media.js'
 import {renderModel} from './model.js'
 import {icons,icon} from './icons.js'
 import {inspect,sync} from './inspector.js'
@@ -344,15 +344,32 @@ async function importFiles(files){
   if(!files.length||modal.open)return
   title('Reading local files','<progress></progress>')
   modal.oncancel=e=>e.preventDefault()
-  const items=[],long=[],captions=[],errors=[]
+  const items=[],long=[],captions=[],errors=[],libraries=[]
+  for(const file of files.filter(file=>/\.mtl$/i.test(file.name))){
+    if(file.size>1048576)errors.push(file.name+' — MTL exceeds 1 MB.')
+    else libraries.push({name:file.name,text:await file.text()})
+  }
+  const objects=files.some(file=>/\.obj$/i.test(file.name))
   for(const file of files){
     try{
       if(/\.srt$/i.test(file.name)){captions.push(file);continue}
-      const a=await ingest(file)
+      if(/\.mtl$/i.test(file.name))continue
+      const a=await ingest(file,file.name,0,undefined,undefined,libraries)
       if(a.rangeAudio){long.push(a);continue}
       items.push(a)
       if(a.kind==='video'&&!a.audio)errors.push(file.name+' has no decodable audio. Add a separate WAV track if needed.')
+      if(a.missingMTL)errors.push(file.name+' uses '+a.missingMTL+'. Import both files together for its original colors. It shows in the accent color for now.')
     }catch(e){errors.push(file.name+' — '+e.message)}
+  }
+  // A material file dropped after its OBJ recolors the model in place.
+  if(!objects)for(const library of libraries){
+    const owners=[...media.values()].filter(a=>wantsLibrary(a,library.name))
+    for(const a of owners){
+      try{await ingest(a.blob,a.name,a.hint,a.id,a.kind,[library])}
+      catch(e){errors.push(library.name+' — '+e.message)}
+    }
+    if(owners.length){refresh();persist()}
+    else errors.push(library.name+' — Import it together with its OBJ file.')
   }
   // The interview importer validates SRT times against the full source.
   // The one-hour timeline parser would reject cues past minute 60.
