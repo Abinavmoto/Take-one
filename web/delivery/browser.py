@@ -59,7 +59,7 @@ def verify(path, count, tall, camera=False):
     size = [short, short * 16 // 9]
     assert [video['width'], video['height']] == (size if tall else size[::-1])
     assert int(video['nb_frames']) == count and video['codec_name'] == 'h264'
-    assert audio['codec_name'] == 'alac' and abs(float(audio['duration']) - count / 30) < .001
+    assert audio['codec_name'] == 'aac' and audio['profile'] == 'LC' and abs(float(audio['duration']) - count / 30) < .001
     w, h = (54, 96) if tall else (96, 54)
     rgb = ffmpeg('-i', path, '-an', '-vf', f'scale={w}:{h}', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-')
     rgb = np.frombuffer(rgb, np.uint8).reshape(count, h, w, 3)

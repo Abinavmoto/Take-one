@@ -68,7 +68,7 @@ const frameFields=['x','y','scale','fit','inset','size','focus','keys','orbit','
 const calloutOf=c=>{
   const m=c.motion
   if(!m||!['arrow','measure'].includes(m.kind))return
-  return {targetX:m.targetX,targetY:m.targetY,endX:m.endX,endY:m.endY}
+  return {targetX:m.targetX,targetY:m.targetY,endX:m.endX,endY:m.endY,labelX:m.labelX,labelY:m.labelY}
 }
 const frameOf=c=>{
   const frame=structuredClone(Object.fromEntries(frameFields.filter(k=>c[k]!==undefined).map(k=>[k,c[k]])))
@@ -83,7 +83,7 @@ export function hasSavedView(p,tall){
 }
 function restoreCallout(c,next){
   if(!next?.callout||!c.motion)return
-  for(const key of ['targetX','targetY','endX','endY']){
+  for(const key of ['targetX','targetY','endX','endY','labelX','labelY']){
     if(next.callout[key]!==undefined)c.motion[key]=next.callout[key]
   }
 }

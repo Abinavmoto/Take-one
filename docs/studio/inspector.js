@@ -1,7 +1,8 @@
 import {trackPanel} from './track-panel.js'
 import {motionPanel} from './motion.js'
-import {all,evaluated,animatable,source,end,keyframe,active,clamp,FPS,frameText,fit,groupMembers,copyToOtherView,syncSourceRanges} from './edit.js'
-import {media,ingest} from './media.js'
+import {all,make,evaluated,animatable,source,end,keyframe,active,clamp,FPS,frameText,fit,groupMembers,copyToOtherView,syncSourceRanges} from './edit.js'
+import {media,ingest,modelParams} from './media.js'
+import {modelParts,locatePart,pickPart} from './model.js'
 import {replacementPlan} from './sync.js'
 import {canUseAudio} from './clip-audio.js'
 import {clipFit} from './inset.js'
@@ -14,6 +15,31 @@ function clipMesh(c){
   }catch{return media.get(c?.src)?.mesh||null}
 }
 const root=document.getElementById('properties')
+const partLabel=name=>name.replace(/_\d+$/,'').replace(/_/g,' ').trim()||name
+let lastPart,lastPoint
+// A design needs the model engine. Without it the clip has no part list.
+const partsOf=c=>{try{return modelParts(modelParams(c))}catch{return []}}
+function projectParts(p){
+  const names=new Set()
+  for(const c of all(p))if(c.kind==='model')for(const n of partsOf(c))names.add(n)
+  return [...names]
+}
+// One click on the preview, mapped back through the clip transform.
+// A click anywhere else cancels with false.
+function pickOnPreview(api,c,done){
+  const screen=document.getElementById('screen'),host=screen.parentElement
+  api.pause();screen.style.cursor='crosshair'
+  const down=e=>{
+    host.removeEventListener('pointerdown',down,true);screen.style.cursor=''
+    if(e.target!==screen)return done(false)
+    e.stopPropagation();e.preventDefault()
+    const r=screen.getBoundingClientRect(),w=screen.width,h=screen.height,q=evaluated(c,api.f)
+    const x=((e.clientX-r.left)/r.width*w-w*(.5+q.x/100))/q.scale+w/2
+    const y=((e.clientY-r.top)/r.height*h-h*(.5+q.y/100))/q.scale+h/2
+    done(active(c,api.f)?pickPart(w,h,source(c,api.f)/FPS,modelParams(q),x,y):null)
+  }
+  host.addEventListener('pointerdown',down,true)
+}
 export function inspect(api){
   const {selected:c,esc,commit,notify}=api
   if(!c){
@@ -38,6 +64,24 @@ export function inspect(api){
     ${field(c.design?'Orbit / s':'Turns / s','speed',-2,2,.01)}${field('Phase °','rotation',0,360)}
     ${c.design?'':tint}
     ${a||c.design?'':`<details><summary>Dimensions</summary>${field('Crank mm','radius',20,50)}${field('Rod mm','rod',100,170)}</details>`}</div>`
+  const parts=c.kind==='model'?partsOf(c):[]
+  if(c.kind==='model'&&(a||c.design))html+=`<div class="group"><h4>Part callouts<span class="push">${parts.length} parts</span></h4>${parts.length?`
+    <label class="row">Part<select id="calloutPart">${parts.map(n=>`<option>${esc(n)}</option>`).join('')}</select></label>
+    <label class="row">Label<input id="calloutText" type="text" maxlength="80"></label>
+    <div class="row"><button id="pickPart">Pick on preview</button><button id="addCallout" class="primary">Add callout</button></div>
+    <p class="tip">The label follows its part through orbit and keyframes. Trim or move it on the Motion track.</p>`:
+    '<p class="tip">This model has no named parts. Export the OBJ with object or group names to add callouts.</p>'}</div>`
+  if(c.motion?.part){
+    const m=c.motion,names=projectParts(api.p)
+    if(!names.includes(m.part))names.unshift(m.part)
+    html+=`<div class="group"><h4>3D anchor</h4>
+    <label class="row">Part<select id="anchorPart">${names.map(n=>`<option ${n===m.part?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
+    <label class="row">Placement<select id="place"><option value="auto">Auto · away from model</option><option value="fixed" ${m.place==='fixed'?'selected':''}>Fixed offset</option></select></label>
+    <label class="row">Label X %<input id="labelX" type="number" min="-60" max="60" step="1" value="${Math.round((m.labelX??.16)*100)}"></label>
+    <label class="row">Label Y %<input id="labelY" type="number" min="-60" max="60" step="1" value="${Math.round((m.labelY??-.14)*100)}"></label>
+    <label class="row">Fade when hidden<input id="occlude" type="checkbox" ${m.occlude!==false?'checked':''}></label>
+    <p class="tip">Anchored at ${m.at?'the point you picked':'the centre of the part'}. The offset sets the label distance. Auto turns it away from the model as the camera moves. The label fades when other parts cover the anchor or it leaves the frame.</p></div>`
+  }
   if(c.kind!=='audio'){
     html+=`<div class="group"><h4>Animation <span class="push" id="keyCount"></span></h4>
     <button id="key"></button>
@@ -110,6 +154,54 @@ export function inspect(api){
     layout.onchange=()=>commit(()=>c.inset=layout.value)
   }
   if(c.motion)root.querySelector('#editMotion').onclick=()=>motionPanel(api,true)
+  const partSelect=root.querySelector('#calloutPart')
+  if(partSelect){
+    const text=root.querySelector('#calloutText')
+    const choose=(name,point=null)=>{partSelect.value=lastPart=name;lastPoint=point;text.value=partLabel(name)}
+    if(parts.includes(lastPart))choose(lastPart,lastPoint)
+    else choose(parts[0])
+    partSelect.onchange=()=>choose(partSelect.value)
+    root.querySelector('#pickPart').onclick=e=>{
+      e.target.textContent='Click a part…'
+      pickOnPreview(api,c,hit=>{
+        if(e.target.isConnected)e.target.textContent='Pick on preview'
+        if(hit===false)return
+        if(!hit){notify('No named part there. Click on the model.');return}
+        if(partSelect.isConnected)choose(hit.name,hit.point)
+        notify('Picked '+hit.name+'. The callout anchors where you clicked.')
+      })
+    }
+    root.querySelector('#addCallout').onclick=()=>{
+      if(!active(c,api.f)){notify('Move the playhead over this 3D clip first.');return}
+      const name=partSelect.value,point=lastPoint,q=evaluated(c,api.f),screen=document.getElementById('screen')
+      const w=screen.width,h=screen.height,at=locatePart(w,h,source(c,api.f)/FPS,modelParams(q),name,point)
+      const x=at?.5+q.x/100+(at.x/w-.5)*q.scale:.5,y=at?.5+q.y/100+(at.y/h-.5)*q.scale:.5
+      const len=4*FPS
+      const callout=make('text',text.value.trim()||partLabel(name),api.f,len,{color:'#ff4359',size:38,
+        motion:{kind:'arrow',span:len,part:name,...point&&{at:point},targetX:x,targetY:y,labelX:x>.5?.14:-.14,labelY:y>.42?-.13:.13,occlude:true}})
+      commit(()=>api.put(callout,'Motion'))
+      api.select(c.id)
+      notify('Added a callout for '+name+' on the Motion track.')
+    }
+  }
+  const anchorPart=root.querySelector('#anchorPart')
+  if(anchorPart){
+    anchorPart.onchange=()=>commit(()=>{c.motion.part=anchorPart.value;delete c.motion.at})
+    root.querySelector('#occlude').onchange=e=>commit(()=>c.motion.occlude=e.target.checked)
+    root.querySelector('#place').onchange=e=>commit(()=>c.motion.place=e.target.value)
+    for(const key of ['labelX','labelY']){
+      const el=root.querySelector('#'+key)
+      let first=true
+      el.oninput=()=>{
+        const v=el.valueAsNumber
+        if(!Number.isFinite(v))return
+        if(first){api.pause();api.snapshot();first=false}
+        c.motion[key]=clamp(v,-60,60)/100
+        api.redraw()
+      }
+      el.onchange=()=>{first=true}
+    }
+  }
   if(c.design)root.querySelector('#designAction').onclick=()=>api.editDesign()
   const fitFrame=root.querySelector('#fitFrame')
   if(fitFrame)fitFrame.onclick=()=>{

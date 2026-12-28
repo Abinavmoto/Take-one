@@ -1,8 +1,9 @@
 // No upload. All media is written in this worker, with a bounded frame queue.
-import {writer,table} from './mp4.js'
+import {writer,table,reserve} from './mp4.js'
 import {createBloodAVC} from './blood-avc.js'
-let blood,hw,mp4,opts,config,sink,buffer,buffered=0,writes=0,video=[],audio=[],parts=[],size=48
-let failure,started,encodeMs=0,writeMs=0,pending=[],processed=0,pcmKind=0
+import {encodeAAC} from './aac.js'
+let blood,hw,mp4,opts,config,sink,buffer,buffered=0,writes=0,video=[],audio=[],parts=[],size=0,head=0
+let failure,started,encodeMs=0,writeMs=0,pending=[],processed=0,pcmKind=0,delay=0,audioEncoder=''
 function check(){if(failure)throw failure}
 async function load(name){
   const r=await fetch(new URL(name,import.meta.url))
@@ -68,8 +69,12 @@ async function start(o){
     }})
     hw.configure(options)
   }
+  // The index is written into this space last, ahead of the media.
+  opts.space=reserve(o.frames,fps)
+  head=size=32+opts.space+16
   if(o.file) {
-    sink=await o.file.createWritable();buffer=new Uint8Array(2*1024*1024);buffered=48
+    sink=await o.file.createWritable();buffer=new Uint8Array(2*1024*1024)
+    await writeBlock(new Uint8Array(head))
   }
   postMessage({type:'ready'})
 }
@@ -89,33 +94,15 @@ async function frame(m){
   check();await drain();processed++
   postMessage({type:'ack',processed,size,encodeMs,writeMs})
 }
+// AAC-LC by default, which X and most players require. ALAC is an explicit
+// lossless choice for masters.
 async function soundtrack(pcm){
   if(!pcm)return
-  const interleaved=new Int16Array(pcm)
-  // The browser path can use AAC on supporting hosts. The Blood path is lossless.
-  if(opts.mode==='compact'&&self.AudioEncoder){
-    const ac={codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:192000}
-    let encoder
-    try{
-      if((await AudioEncoder.isConfigSupported(ac)).supported){
-        const packets=[];let err
-        encoder=new AudioEncoder({error:e=>err=e,output(chunk){const packet=new Uint8Array(chunk.byteLength);chunk.copyTo(packet);packets.push(packet)}})
-        encoder.configure(ac)
-        const n=Math.ceil(interleaved.length/2048)
-        for(let i=0;i<n;i++){
-          const buf=new Int16Array(2048);buf.set(interleaved.subarray(i*2048,(i+1)*2048))
-          const data=new AudioData({format:'s16',sampleRate:48000,numberOfChannels:2,numberOfFrames:1024,timestamp:Math.round(i*1e6*1024/48000),data:buf})
-          encoder.encode(data);data.close()
-        }
-        await encoder.flush()
-        if(!err&&packets.length>=n&&packets.length<=n+2){
-          pcmKind=2
-          for(const packet of packets.slice(-n)){audio.push(packet.length);await send(packet)}
-          return
-        }
-      }
-    }catch(e){if(pcmKind===2)throw e}
-    finally{if(encoder&&encoder.state!=='closed')encoder.close()}
+  if(opts.audio!=='alac'){
+    const aac=await encodeAAC(pcm)
+    for(const packet of aac.packets){audio.push(packet.length);await send(packet)}
+    pcmKind=2;delay=aac.delay;audioEncoder=aac.encoder
+    return
   }
   pcmKind=1
   const bytes=new Uint8Array(pcm)
@@ -133,21 +120,21 @@ async function finish(m){
     const t=performance.now();await hw.flush();encodeMs+=performance.now()-t;check();hw.close();await drain()
   }
   if(!config||video.length!==opts.frames)throw Error('Video is incomplete. Nothing was saved.')
+  if(config.length>1024)throw Error('The video encoder configuration is too large.')
   await soundtrack(m.pcm)
-  const samples=table(opts.width,opts.height,opts.fps,config,video,audio,pcmKind)
-  const head=mp4(samples,0),tail=mp4(samples,1)
-  if(head.length!==48||new DataView(head.buffer).getBigUint64(40)!==BigInt(size-32))throw Error('MP4 byte counts differ.')
-  const blob=sink?null:new Blob([head,...parts,tail],{type:'video/mp4'})
+  const samples=table(opts.width,opts.height,opts.fps,config,video,audio,pcmKind,opts.space,delay)
+  const index=mp4(samples,0)
+  if(index.length!==head||new DataView(index.buffer).getBigUint64(head-8)!==BigInt(size-head+16))throw Error('MP4 byte counts differ.')
+  const blob=sink?null:new Blob([index,...parts],{type:'video/mp4'})
   if(sink){
     await flushFile()
-    await writeBlock(tail)
     await sink.seek(0)
-    await writeBlock(head)
+    await writeBlock(index)
     await sink.close()
     sink=null
   }
   parts=[]
-  postMessage({type:'complete',blob,bytes:size+tail.length,frames:video.length,audio:['none','ALAC','AAC'][pcmKind],
+  postMessage({type:'complete',blob,bytes:size,frames:video.length,audio:['none','ALAC','AAC-LC'][pcmKind],audioEncoder,
     encodeMs,writeMs,writes,workerMs:performance.now()-started})
 }
 async function cancel(){

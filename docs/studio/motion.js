@@ -138,14 +138,42 @@ export function renderMotion(ctx,w,h,c,localFrame=0,trackingPoint=null){
     if(k==='title')return typography(ctx,w,h,{...c,span,frame:localFrame},u,accent)
     ctx.globalAlpha*=p[0]
     if(k==='arrow'||k==='measure'){
-      const tracked=m.track&&trackingPoint
+      const tracked=(m.track||m.part)&&trackingPoint
       const x=tracked?tracked.x:m.targetX??.5,y=tracked?tracked.y:m.targetY??.5
       const size=clamp(c.size||42,20,100)
       ctx.font='700 '+size*u+'px Arial,sans-serif'
       const label=Math.min(w*.56,ctx.measureText(c.name).width+60*u),lh=(size+40)*u
       const {e,out}=core
       e.motion_leader(out,p.length,w,h,x,y,m.endX??.72,m.endY??.5,label)
-      const [tx,ty,cx,cy,ex,ey]=p.subarray(8,14)
+      let [tx,ty,cx,cy,ex,ey]=p.subarray(8,14)
+      // A part label sits at the offset's distance from its anchor. Auto
+      // placement turns the offset away from the model centre, continuously,
+      // so the label clears the model without jumping sides as it turns.
+      // It fades out off screen and, unless disabled, while other parts
+      // hide the anchor.
+      if(k==='arrow'&&m.part&&tracked){
+        const inset=36*u,edge=Math.min(x,1-x,y,1-y),seen=clamp((tracked.visible-.1)/.6,0,1)
+        let dx=(m.labelX??.16)*w,dy=(m.labelY??-.14)*h
+        if(m.place!=='fixed'&&tracked.cx!==undefined){
+          const vx=(x-tracked.cx)*w+dx*.35,vy=(y-tracked.cy)*h+dy*.35,n=Math.hypot(vx,vy)||1,r=Math.hypot(dx,dy)
+          dx=vx/n*r;dy=vy/n*r
+        }
+        tx=x*w;ty=y*h
+        cx=clamp(tx+dx,label/2+inset,w-label/2-inset)
+        cy=clamp(ty+dy,lh/2+inset,h-lh/2-inset)
+        const fade=clamp((edge+.02)/.04,0,1)*(m.occlude===false?1:seen*seen*(3-2*seen))
+        ctx.globalAlpha*=fade
+        // Slide vertically clear of labels already on this frame, keeping
+        // the side of each one this label is on, so the shift is gradual.
+        if(tracked.placed){
+          const gap=10*u
+          for(const r of tracked.placed)
+            if(Math.abs(cx-r.x)<(label+r.w)/2+gap&&Math.abs(cy-r.y)<(lh+r.h)/2+gap)
+              cy=cy<r.y?r.y-(lh+r.h)/2-gap:r.y+(lh+r.h)/2+gap
+          cy=clamp(cy,lh/2+inset,h-lh/2-inset)
+          if(fade>.3)tracked.placed.push({x:cx,y:cy,w:label,h:lh})
+        }
+      }
       function tag(x,y){
         box(x-label/2,y-lh/2,label,lh,dark)
         box(x-label/2,y-lh/2,8*u,lh,accent,3)
@@ -281,7 +309,7 @@ export async function motionPanel(api,editing=false){
     <div data-types="code">${area('Code · up to 14 lines','code',m.code)}
       ${field('Focus line','focus',m.focus,'type="number" min="1" max="14" required')}</div>
     <div data-types="diagram">${area('Components · 2–6 lines','nodes',m.nodes)}</div>
-    <div data-types="arrow"><label class="motionCheck"><input type="checkbox" name="track" ${m.track?'checked':''}> Follow Covryn track when available</label></div>
+    <div data-types="arrow">${m.part?`<p>Anchored to the 3D part ${esc(m.part)}. Change the part in the inspector.</p>`:''}<label class="motionCheck" ${m.part?'hidden':''}><input type="checkbox" name="track" ${m.track?'checked':''}> Follow Covryn track when available</label></div>
     <div data-types="measure arrow">Anchor<div class="motionPair">${coord('target','x')}${coord('target','y')}</div></div>
     <div data-types="measure">End<div class="motionPair">${coord('end','x')}${coord('end','y')}</div></div>
     <div data-types="title arrow measure chart code diagram brand wipe">
@@ -367,7 +395,7 @@ export async function motionPanel(api,editing=false){
     // Keep only the fields in the chosen design. In particular, do not save
     // code pasted into a discarded template in a project or undo snapshot.
     const fields={
-      title:[],arrow:['targetX','targetY','track'],measure:['targetX','targetY','endX','endY'],
+      title:[],arrow:['targetX','targetY','track','part','at','labelX','labelY','place','occlude'],measure:['targetX','targetY','endX','endY'],
       chart:['detail','style','data'],code:['code','focus'],diagram:['nodes'],
       brand:['brand','detail'],wipe:[],dip:[]
     }

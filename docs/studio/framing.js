@@ -259,6 +259,13 @@ function remapCallout(c,w,h,tall,fromTall,before,after){
   const m=c.motion
   if(!m||!['arrow','measure'].includes(m.kind))return
   const [ow,oh]=canvasSize(fromTall)
+  // Part callouts follow the named part. Keep their label offset and let
+  // the live anchor do the rest after the model is fitted.
+  if(m.part){
+    if(Number.isFinite(m.labelX))m.labelX=clamp(m.labelX*(ow/w),-.4,.4)
+    if(Number.isFinite(m.labelY))m.labelY=clamp(m.labelY*(oh/h),-.4,.4)
+    return
+  }
   if(before&&after&&before.w>1&&after.w>1){
     const map=(nx,ny)=>{
       const px=nx*ow, py=ny*oh

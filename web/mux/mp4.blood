@@ -27,7 +27,7 @@ priv fn lossless(mut b:Vec<u8>,s:[u8])->bool {
 @export("isom_write")
 pub fn write(src:[u8],mut dst:[u8],op:u32)->u32 {
     let b:Vec<u8> = []
-    let ok=if op==2 { lossless(mut b,src) } else { boxes(mut b,src,op==0) }
+    let ok=if op==2 { lossless(mut b,src) } else if op==0 { movie(mut b,src) } else { false }
     if !ok || dst.len()<b.len() { return 0 }
     for i in 0..b.len() { dst[i]=b[i] }
     b.len().to_u32()

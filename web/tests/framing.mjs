@@ -108,6 +108,26 @@ test('callout anchors are stored per aspect with the rest of the framing',()=>{
   assert.equal(callout.motion.endX,.4)
 })
 
+test('part callouts keep their live anchor and scale the label offset',()=>{
+  const p=project(false)
+  const callout=make('text','Base',0,40,{
+    motion:{kind:'arrow',part:'Base_SO101_v12_0',targetX:.5,targetY:.45,labelX:.14,labelY:-.13,span:40}
+  })
+  p.tracks[0].clips=[callout]
+  changeView(p,true)
+  adaptAspect(p,false)
+  assert.equal(callout.motion.part,'Base_SO101_v12_0')
+  assert.equal(callout.motion.targetX,.5)
+  assert.equal(callout.motion.targetY,.45)
+  assert.ok(Math.abs(callout.motion.labelX-.14*(960/540))<1e-9)
+  assert.ok(Math.abs(callout.motion.labelY-(-.13*(540/960)))<1e-9)
+  callout.motion.labelX=.2
+  changeView(p,false)
+  assert.equal(callout.motion.labelX,.14)
+  changeView(p,true)
+  assert.equal(callout.motion.labelX,.2)
+})
+
 test('remapOverlays pulls a caption out of the vertical platform band',()=>{
   const p=project(false)
   p.tall=true
