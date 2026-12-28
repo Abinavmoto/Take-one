@@ -2,7 +2,7 @@ namespace takefilm
 
 priv struct Problem { message:str }
 priv fn problem(s:str) -> Problem { Problem { message:s.clone() } }
-priv const HELP:str="Usage: take-one-render output.mov [--vertical | --both] [--seconds 1..60] [--title TEXT] [--image still.png] [--voice mic.wav] [--captions cues.txt]"
+priv const HELP:str="Usage: take-one-render output.mov|output.mp4 [--vertical | --both] [--seconds 1..60] [--hd] [--serial] [--benchmark-bars] [--cache DIR] [--title TEXT] [--image still.png] [--voice mic.wav] [--captions cues.txt]"
 
 // Read only a bounded, local regular file.
 priv fn input(path:str) -> Vec<u8> needs { std.sys.Fs } fails { Problem } {
@@ -75,12 +75,16 @@ priv fn composite(mut pixels:Vec<u8>,img:image.Image,w:u32,h:u32,t:f32) {
         }
     }
 }
-priv fn run(args:[str]) needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
-    if args.len()<1 || !args[0].ends_with(".mov") { fail problem(HELP) }
+priv fn run(args:[str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { Problem } {
+    if args.len()<1 || (!args[0].ends_with(".mov") && !args[0].ends_with(".mp4")) { fail problem(HELP) }
     let dest=args[0]
     if std.sys.Fs.exists(dest) catch { _ => true } { fail problem("Output exists or is inaccessible. Choose a fresh path.") }
     let tall=false
     let both=false
+    let hd=false
+    let bars=false
+    let serial=false
+    let cache=""
     let sheet=""
     let secs=6u32
     let label=""
@@ -90,6 +94,9 @@ priv fn run(args:[str]) needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
     while i<args.len() {
         if args[i]=="--both" { both=true; i+=1; continue }
         if args[i]=="--vertical" { tall=true; i+=1; continue }
+        if args[i]=="--hd" { hd=true; i+=1; continue }
+        if args[i]=="--benchmark-bars" { bars=true; i+=1; continue }
+        if args[i]=="--serial" { serial=true; i+=1; continue }
         if i+1>=args.len() { fail problem(HELP) }
         let val=args[i+1]
         if val.len()==0 { fail problem(HELP) }
@@ -108,15 +115,19 @@ priv fn run(args:[str]) needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
         } else if args[i]=="--image" { file=val.clone() }
         else if args[i]=="--captions" { sheet=val.clone() }
         else if args[i]=="--voice" { audio=val.clone() }
+        else if args[i]=="--cache" { cache=val.clone() }
         else { fail problem(HELP) }
         i+=2
     }
     if both && tall { fail problem("Choose either --both or --vertical.") }
     let stem=dest[0..dest.len()-4]
-    let other="${stem}-vertical.mov"
+    let mp4=dest.ends_with(".mp4")
+    let suffix=if mp4 {".mp4"} else {".mov"}
+    let other="${stem}-vertical$suffix"
     if both && (std.sys.Fs.exists(other) catch { _ => true }) {
         fail problem("Vertical output exists or is inaccessible. Choose a fresh path.")
     }
+    if bars && (file.len()>0 || audio.len()>0 || sheet.len()>0 || label.len()>0 || tall || both || !hd || !mp4) { fail problem("The matched benchmark requires wide HD MP4, without other layers.") }
     let cues=if sheet.len()>0 { read_cues(input(sheet)?,secs)? } else { Cues { rows:[] } }
     let photo=file.len()>0
     if label.len()==0 { label=if photo {"TAKE ONE"} else {"THE SLIDER CRANK"} }
@@ -125,33 +136,62 @@ priv fn run(args:[str]) needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
         let raw=input(file)?
         image.decode(raw.view_of(),image.Caps { max_pixels:16_000_000 }) catch { _ => fail problem("Unsupported image. Use a PNG or JPEG of 16 MP or less.") }
     } else { image.Image { w:0,h:0,pixels:[] } }
-    render(dest,tall,secs,label,photo,img,pcm.view_of(),cues)?
-    if both { render(other,true,secs,label,photo,img,pcm.view_of(),cues)? }
+    if cache.len()>0 { std.sys.Fs.make_dir_all(cache) catch { _ => fail problem("Cannot create cache directory.") } }
+    let photo_id=if photo { std.enc.hex_32(std.crypto.sha256(img.pixels.view_of())) } else { "none" }
+    let settings=Settings { secs,label:move label,photo,hd,bars,serial,cache:move cache,photo_id }
+    if mp4 {
+        render_mp4(dest,tall,settings,img,pcm.view_of(),cues)?
+        if both { render_mp4(other,true,settings,img,pcm.view_of(),cues)? }
+    } else {
+        render(dest,tall,settings,img,pcm.view_of(),cues)?
+        if both { render(other,true,settings,img,pcm.view_of(),cues)? }
+    }
 }
 
 // Finish and release one movie before starting the second orientation.
-priv fn render(dest:str,tall:bool,secs:u32,label:str,photo:bool,img:image.Image,pcm:[u8],cues:Cues) needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
-    let (w,h)=if tall {(360u32,640u32)} else {(640u32,360u32)}
-    let fps=24u32
+priv fn render(dest:str,tall:bool,settings:Settings,img:image.Image,pcm:[u8],cues:Cues) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { Problem } {
+    let scale=if settings.hd {3u32} else {1u32}
+    let (w,h)=if tall {(360u32*scale,640u32*scale)} else {(640u32*scale,360u32*scale)}
+    let fps=if settings.hd {30u32} else {24u32}
     let m=movie.Mov {width:w,height:h,fps}
-    for frame in 0..secs*fps {
-        let t=frame.to_f32()/fps.to_f32()
-        let pen=bl.pen([t,secs.to_f32(),w.to_f32(),h.to_f32()],[])
-        draw(mut pen,label,photo)
-        draw_cues(mut pen,cues,t)
-        let rgba=raster.render(pen) catch { raster.Error {detail} => fail problem(detail) }
-        if photo { composite(mut rgba,img,w,h,t/secs.to_f32()) }
-        let jpeg=image.jpeg_encode(image.Image {w,h,pixels:move rgba},90) catch { _ => fail problem("JPEG encoding failed.") }
-        if !m.add(jpeg.view_of()) { fail problem("Invalid frame or 256 MiB movie limit reached.") }
+    let reused=0u32
+    let rendered=0u32
+    let count=settings.secs*fps
+    let at=0u32
+    while at<count {
+        let end=std.num.min<u32>(count,at+8)
+        let jobs:Vec<FrameJob>=[]
+        for frame in at..end {
+            let key=if settings.cache.len()>0 { frame_key(settings,cues,img,w,h,fps,frame) } else { "" }
+            let old=if key.len()>0 { cache_read(settings.cache,key) } else { [] }
+            jobs.push(FrameJob {frame,key:move key,old:move old})
+        }
+        let result:Vec<FrameResult>=[]
+        if settings.serial {
+            for j in jobs { result.push(make_frame(j,settings,img,cues,w,h,fps)) }
+        } else {
+            result=std.tasks.par_map(jobs.view_of(),|j:FrameJob| { make_frame(j,settings,img,cues,w,h,fps) })
+        }
+        for row in result {
+            if row.error.len()>0 { fail problem(row.error) }
+            if !m.add(row.jpeg.view_of()) { fail problem("Invalid frame or 256 MiB movie limit reached.") }
+            if row.reused { reused+=1 }
+            else {
+                rendered+=1
+                if row.key.len()>0 { cache_write(settings.cache,row.key,row.jpeg.view_of())? }
+            }
+        }
+        at=end
     }
+    std.sys.Stdio.eprintln("Frames rendered=$rendered reused=$reused")
     let bytes=m.finish(pcm)
     if bytes.len()==0 { fail problem("Could not finalize the movie. Check sound length or reduce duration.") }
     if std.sys.Fs.exists(dest) catch { _ => true } { fail problem("Output already exists.") }
     std.sys.Fs.write_atomic(dest,bytes.view_of()) catch { _ => fail problem("Failed to save the movie.") }
-    std.sys.Stdio.eprintln("Wrote $dest ($w x $h, 24 fps)")
+    std.sys.Stdio.eprintln("Wrote $dest ($w x $h, $fps fps)")
 }
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let args=std.os.args()
         if args.len()==1 && args[0]=="--help" { std.sys.Stdio.eprintln(HELP); return 0u8 }
         try { run(args.view_of())?; 0u8 } catch { Problem {message} => { std.sys.Stdio.eprintln(message); 1u8 } }

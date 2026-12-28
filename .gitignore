@@ -47,3 +47,7 @@ examples/*/exports/
 /mac/offline/
 *.pkg
 *.pkg.sha256
+
+# Opt-in local native render cache may contain private pictures.
+*.frame
+local-frames/

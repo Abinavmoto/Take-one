@@ -1,0 +1,24 @@
+namespace takeonebench
+
+// Same screen geometry and frame index as portable/demo/benchmark.blood.
+fn run() needs { scar.Native,std.sys.Host } fails { scar.Refused } {
+    let c=scar.cli()?
+    let j=c.start(scar.Video { w:1920,h:1080,fps:30,frames:1800 })?
+    let f=j.frame()
+    while j.next(mut f)? is .Some(n) {
+        f.clear(scar.ink(0x101416))
+        f.rect(scar.place(96,96,1728,144),scar.ink(0x304050),scar.Look {})
+        f.rect(scar.place(96,288,1728,648),scar.ink(0x202830),scar.Look {})
+        for i in 0..24u64 {
+            let x=(48+i*23)*3
+            let h=(20+((n+i*17)%160))*3
+            f.rect(scar.place(x,864-h,48,h),scar.ink(0x7ce2da),scar.Look {})
+        }
+        f.rect(scar.place(96+(n%120)*12,168,144,36),scar.ink(0xff593d),scar.Look {})
+    }
+}
+pub fn main()->u8 needs { std.sys.Host } {
+    provide { scar.Native } {
+        try { run()?; 0 } catch { scar.Refused {why} => { std.sys.Stdio.eprintln(why); 1 } }
+    }
+}
