@@ -1,6 +1,7 @@
 // Preview-only framing helpers. Guides never enter draw() or export.
 // Camera math matches the mesh path in model.js so Fit uses the same picture.
 import {all,evaluated,clamp} from './edit.js'
+import {captionYForInset} from './inset.js'
 
 const {sin,cos,PI,min,max,hypot} = Math
 const TAU=PI*2, RAD=PI/180
@@ -305,6 +306,12 @@ export function remapOverlays(p,{fromTall,meshOf=()=>null,beforeBoxes}={}){
   }:b,null)
   const union=merge(models.map(c=>modelUnionBox(c,meshOf(c),w,h)))
   const before=beforeBoxes?merge([...beforeBoxes.values()]):null
+  const cam=all(p).find(c=>c.inset)
+  const captions=p.tracks.find(t=>t.name==='Captions')
+  if(cam&&captions){
+    const y=captionYForInset(w,h,{side:cam.inset,lines:2})
+    for(const c of captions.clips)c.y=y
+  }
   for(const c of all(p)){
     if(c.kind!=='text')continue
     if(c.motion&&['wipe','dip'].includes(c.motion.kind))continue

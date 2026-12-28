@@ -1,4 +1,5 @@
 import {make,project,lane,cutRanges,clamp,end,FPS} from './edit.js'
+import {captionYForInset} from './inset.js'
 
 export const words=s=>s.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[]
 const themes={
@@ -49,16 +50,70 @@ export async function scoreShorts(cues,goal,{theme='motivation',keywords='',byte
   }
   return scores
 }
+const terminal=text=>/[.!?…।]["'”]?\s*$/u.test(text)
+const speaker=/^(?:herald|attendee|speaker)\s*:/i
+const continueWord=/^(?:and|or|but|of|to|the|a|an|that|which|who|whom|whose|probably|because|if|when|while|with|without|for|in|on|at|from|as|it|its|this|these|those|they|them|their|we|you|he|she|is|are|was|were|be|been|being|have|has|had|do|does|did|will|would|can|could|should|may|might|must|not|also|then|than|into|about|over|after|before|there|here|just|really|very|more|most|some|any|all|our|my|your|see|come|yeah|oh|uh|um|ah)\b/i
+const unfinishedEnd=/\b(?:not|never|only|unless|except|if|because|but|with|without|than|the|a|an|to|and|or|no|about|in|of|for|on|at|from|as|by|into|over|their|its|our|your|my|will|can|could|should|would)\s*$/i
+
+// Auto captions often break mid-sentence. A thought starts after a stop, a
+// speaker label, a capital, or a pause that is not a continuation fragment.
+export function thoughtStart(cues,i){
+  if(i<=0)return true
+  const prev=cues[i-1],cur=cues[i],text=String(cur.text||'').trim()
+  if(terminal(prev.text)||/[.!?…]["'”]?\s+\S/u.test(prev.text))return true
+  if(speaker.test(text))return true
+  if(/^\p{Lu}/u.test(text)&&!/^I(?:\b|'m|'d|'ll|'ve)/u.test(text))return true
+  const gap=cur.start-end(prev)
+  if(unfinishedEnd.test(prev.text)&&gap<90)return false
+  if(continueWord.test(text)&&gap<45)return false
+  if(gap>=12)return true
+  return false
+}
+export function thoughtEnd(cues,j){
+  if(j>=cues.length)return true
+  return thoughtStart(cues,j)||terminal(cues[j-1].text)
+}
+function snapStart(cues,i,limit){
+  if(thoughtStart(cues,i))return i
+  let back=i,fwd=i
+  while(back>0&&!thoughtStart(cues,back))back--
+  while(fwd<cues.length-1&&!thoughtStart(cues,fwd))fwd++
+  const backDist=cues[i].start-cues[back].start,fwdDist=cues[fwd].start-cues[i].start
+  if(thoughtStart(cues,back)&&backDist<=6*FPS)return back
+  if(thoughtStart(cues,fwd)&&fwdDist<=limit)return fwd
+  if(thoughtStart(cues,back)&&backDist<=limit)return back
+  return i
+}
+function snapEnd(cues,start,until,goal){
+  let j=Math.max(start+1,until)
+  const max=Math.max(goal*1.25,goal+8*FPS)
+  while(j<cues.length&&!thoughtEnd(cues,j)&&end(cues[j])-cues[start].start<=max)j++
+  if(!thoughtEnd(cues,j)){
+    let k=j
+    while(k>start+1&&!thoughtEnd(cues,k))k--
+    if(thoughtEnd(cues,k)&&end(cues[k-1])-cues[start].start>=goal*.5)j=k
+  }
+  return Math.min(cues.length,Math.max(start+1,j))
+}
+export function snapExcerpt(cues,i,until,goal){
+  const start=snapStart(cues,i,Math.max(goal,20*FPS))
+  const stop=snapEnd(cues,start,until+(start-i),goal)
+  return {i:start,until:stop}
+}
+
 export async function rankShorts(cues,goal,options){
   const scores=await scoreShorts(cues,goal,options)
   const possible=scores.map(({until:j,score},i)=>{
-    return {start:cues[i].start,end:end(cues[j-1]),score,text:cues.slice(i,Math.min(j,i+3)).map(x=>x.text).join(' ').slice(0,148)}
+    const snapped=snapExcerpt(cues,i,j,goal)
+    const a=snapped.i,b=snapped.until
+    return {start:cues[a].start,end:end(cues[b-1]),score,text:cues.slice(a,Math.min(b,a+3)).map(x=>x.text).join(' ').slice(0,148)}
   }).sort((a,b)=>b.score-a.score||a.start-b.start)
   const picks=[]
   for(const r of possible){
     if(picks.length>=5)break
     if(picks.some(p=>r.start<p.end&&p.start<r.end))continue
     if(picks.length&&r.end-r.start<goal*.5)continue
+    if(r.end-r.start<Math.min(goal*.45,8*FPS))continue
     picks.push(r)
   }
   return picks
@@ -106,6 +161,8 @@ export function buildShort({main,cam,mic,camOffset=0,micOffset=0,first,last,rang
   }
   const accents=terms(theme,keywords)
   const ordered=[...removed].sort((a,b)=>(b.occurrence||0)-(a.occurrence||0))
+  const tall=format==='tall',fw=tall?540:960,fh=tall?960:540
+  const captionY=cam?captionYForInset(fw,fh,{side:corner,lines:2}):30
   for(const cue of cues){
     const start=Math.max(first,cue.start),stop=Math.min(last,end(cue))
     if(start>=stop)continue
@@ -120,7 +177,7 @@ export function buildShort({main,cam,mic,camOffset=0,micOffset=0,first,last,rang
     if(!name)continue
     const list=words(name)
     const highlight=list.find(w=>accents.has(w))||list.sort((a,b)=>b.length-a.length)[0]||''
-    captions.clips.push(make('text',name,start-first,stop-start,{size:54,y:cam?15:30,color,highlight,origin:cue.start,
+    captions.clips.push(make('text',name,start-first,stop-start,{size:54,y:captionY,color,highlight,origin:cue.start,
       ...(kinetic?{motion:{kind:'title',span:stop-start}}:{})}))
   }
   cutRanges(p,ranges.map(([a,b])=>[a-first,b-first]))
@@ -150,7 +207,7 @@ export function buildShort({main,cam,mic,camOffset=0,micOffset=0,first,last,rang
   function graphic(kind,name,start,span,props={},motion={}){
     return make('text',name,start,span,{size:60,color,...props,motion:{kind,span,decorative:true,...motion}})
   }
-  if(headline)layer('Headline',[graphic('title',headline,0,Math.min(len,92),{y:-28})])
+  if(headline)layer('Headline',[graphic('title',headline,0,Math.min(len,92),{y:-28},{hold:true})])
   if(brand)layer('Signature',[graphic('brand',brand,0,Math.min(len,100),{y:-16},{brand,detail:''})])
   if(cinema){
     const dips=[]

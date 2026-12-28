@@ -20,12 +20,29 @@ export function renderPicture(ctx,w,h,c,img,at,x=0,y=0){
   return focus?{x:left+fx*width,y:top+fy*height}:null
 }
 
-// Applied inside the clip's transform, opacity and filter scope.
-export function renderInset(ctx,w,h,c,img,at=c.off??0){
+// Pixel box of a camera inset. Captions use this so type stays off the picture.
+export function insetBox(w,h,side='right'){
   const tall=h>w,unit=Math.min(w,h)/1080
   const width=w*(tall ? .39 : .255),height=width*(tall ? 1 : .75)
-  const gap=52*unit,x=c.inset==='left'?gap:w-width-gap
+  const gap=52*unit,x=side==='left'?gap:w-width-gap
   const y=h-height-(tall?h*.15:gap)
+  return {x,y,width,height,gap,unit}
+}
+
+// Caption offset from centre, in the same y units as clip.y. Two wrapped
+// lines stay above the inset in both 16:9 and 9:16.
+export function captionYForInset(w,h,{size=54,lines=2,side='right'}={}){
+  const box=insetBox(w,h,side),tall=h>w
+  const sz=size*Math.min(w,h)/1080*(tall?1.16:1)
+  const total=Math.max(1,lines)*sz*1.42
+  const margin=Math.max(10,16*box.unit)
+  const centre=box.y-margin-total/2
+  return clamp((centre/h-.5)*100,-18,12)
+}
+
+// Applied inside the clip's transform, opacity and filter scope.
+export function renderInset(ctx,w,h,c,img,at=c.off??0){
+  const {x,y,width,height,unit}=insetBox(w,h,c.inset)
   let anchor
   ctx.save()
   try{

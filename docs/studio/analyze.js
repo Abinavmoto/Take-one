@@ -187,3 +187,73 @@ export async function analyzeSources(ids,{mode=0,signal,progress=()=>{}}={}){
   }
   return results
 }
+
+// Hard picture change in the opening of a short. The talk dry-run cut from
+// the host to the speaker about 2.2 s in, so the window is a little over 1.5 s.
+export async function openingSceneCut(asset,{start=0,window=75,signal}={}){
+  if(!asset||asset.kind!=='video'||!asset.blob)return null
+  const last=Math.min(asset.len-1,start+Math.max(8,window))
+  if(last<=start)return null
+  const video=document.createElement('video')
+  const url=URL.createObjectURL(asset.blob)
+  try{
+    video.playsInline=true
+    video.muted=true
+    video.preload='auto'
+    await waitFor(video,'loadeddata',signal,()=>{video.src=url})
+    const canvas=document.createElement('canvas')
+    const w=canvas.width=64,h=canvas.height=36
+    const ctx=canvas.getContext('2d',{willReadFrequently:true,alpha:false})
+    if(!ctx)return null
+    async function read(frame){
+      check(signal)
+      const end=asset.tail??video.duration
+      const t=Number.isFinite(end)?Math.min(frame/FPS,Math.max(0,end-.001)):frame/FPS
+      if(Math.abs(video.currentTime-t)>.001)
+        await waitFor(video,'seeked',signal,()=>{video.currentTime=t})
+      ctx.drawImage(video,0,0,w,h)
+      const rgba=ctx.getImageData(0,0,w,h).data
+      const luma=new Uint8Array(w*h)
+      for(let i=0,j=0;i<luma.length;i++,j+=4)
+        luma[i]=(54*rgba[j]+183*rgba[j+1]+19*rgba[j+2])>>8
+      return luma
+    }
+    const mean=(a,b)=>{
+      let diff=0
+      for(let i=0;i<a.length;i++)diff+=Math.abs(a[i]-b[i])
+      return diff/a.length
+    }
+    const opening=await read(start)
+    let prev=opening
+    const step=5
+    for(let at=start+step;at<=last;at+=step){
+      const cur=await read(Math.min(at,last))
+      const jump=mean(cur,prev),fromOpen=mean(cur,opening)
+      // Hard cuts jump between neighboring samples. A dissolve can stay
+      // under that step size while the opening picture still changes.
+      if(jump>=14||(fromOpen>=22&&jump>=6)){
+        // Keep going until the new shot holds still, so a trim starts
+        // after a dissolve rather than in the middle of the blend.
+        let settled=Math.min(at,last),hold=cur
+        const until=Math.min(asset.len-1,settled+18)
+        for(let next=settled+step;next<=until;next+=step){
+          const later=await read(next)
+          settled=next
+          if(mean(later,hold)<3)break
+          hold=later
+        }
+        return settled
+      }
+      prev=cur
+    }
+    return null
+  }catch(e){
+    if(e.name==='AbortError')throw e
+    return null
+  }finally{
+    video.pause()
+    video.removeAttribute('src')
+    video.load()
+    URL.revokeObjectURL(url)
+  }
+}

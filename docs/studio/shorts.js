@@ -2,7 +2,7 @@ import {openDelivery} from './delivery.js'
 import {interviewPanel} from './interview.js'
 import {media,ingest} from './media.js'
 import {FPS,clamp,end,parseSRT,frameText} from './edit.js'
-import {analyzeSources,speechFrames} from './analyze.js'
+import {analyzeSources,speechFrames,openingSceneCut} from './analyze.js'
 import {detectSpeech} from './autoedit.js'
 import {recognize,fillerRanges} from './transcribe-engine.js'
 import {trackSource} from './tracking.js'
@@ -56,6 +56,10 @@ export function shortPanel(api){
         <button id="findShorts" class="outline">Find highlights</button>
         <p id="cutHint">Choose a language to transcribe locally, or load subtitles. First use downloads the selected speech pack. Manual cuts need neither.</p>
         <div id="cutResults"></div>
+        <div id="openCutNotice" hidden>
+          <p id="openCutText"></p>
+          <button type="button" id="trimOpening" class="outline">Start after the cut</button>
+        </div>
         <div class="cutRow">
           <label>Look<select id="shortLook"><option value="cinema">Cinematic</option><option value="bold">Kinetic</option><option value="clean">Clean</option></select></label>
           <label>Format<select id="shortFormat"><option value="tall">9:16 · X / Shorts</option><option value="wide">16:9 · YouTube</option><option value="both">Both views</option></select></label>
@@ -76,7 +80,7 @@ export function shortPanel(api){
   </div>`)
   const el=id=>modal.querySelector('#'+id)
   const v=el('cutPreview'),status=el('cutStatus'),form=el('shortForm'),results=el('cutResults')
-  let busy=false,controller,screen=false,transcript,scan,playing=false,temporary
+  let busy=false,controller,screen=false,transcript,scan,playing=false,temporary,openingCut=null
   const main=()=>media.get(el('primaryAsset').value)
   const asset=id=>media.get(el(id+'Asset').value)
   const frame=id=>Math.round(el(id).valueAsNumber*FPS)
@@ -125,7 +129,30 @@ export function shortPanel(api){
   }
   function reset(){
     scan=null
+    openingCut=null
     results.replaceChildren()
+    el('openCutNotice').hidden=true
+  }
+  function showOpeningCut(cut){
+    openingCut=cut
+    const box=el('openCutNotice'),text=el('openCutText')
+    if(cut==null){box.hidden=true;return}
+    const at=(cut/FPS).toFixed(2)
+    text.textContent='The opening shot changes at '+at+' s. The first picture may not be the speaker. You can start after the cut.'
+    box.hidden=false
+  }
+  async function checkOpening(signal){
+    const a=main()
+    if(!a){showOpeningCut(null);return null}
+    try{
+      const cut=await openingSceneCut(a,{start:first(),window:Math.round(2.5*FPS),signal})
+      showOpeningCut(cut)
+      return cut
+    }catch(e){
+      if(e.name==='AbortError')throw e
+      showOpeningCut(null)
+      return null
+    }
   }
   function populate(chosen={}){
     for(const id of ['primaryAsset','camAsset','micAsset','cutaways']){
@@ -232,10 +259,13 @@ export function shortPanel(api){
       say('Added locally. Review source times before building.')
     })
   }
-  for(const id of ['cutIn','cutOut'])el(id).oninput=length
+  for(const id of ['cutIn','cutOut']){
+    el(id).oninput=length
+    el(id).onchange=()=>checkOpening().catch(e=>say(e.message))
+  }
   for(const id of ['camAsset','micAsset','camOffset','micOffset'])el(id).oninput=showCoverage
   for(const id of ['micAsset','micOffset','cutLanguage'])el(id).onchange=reset
-  el('markIn').onclick=()=>{el('cutIn').value=seconds(Math.round(v.currentTime*FPS));length()}
+  el('markIn').onclick=()=>{el('cutIn').value=seconds(Math.round(v.currentTime*FPS));length();checkOpening().catch(e=>say(e.message))}
   el('markOut').onclick=()=>{el('cutOut').value=seconds(Math.round(v.currentTime*FPS));length()}
   el('audition').onclick=()=>{
     try{validate()}catch(e){say(e.message);return}
@@ -329,6 +359,7 @@ export function shortPanel(api){
       const r=picks[i]
       if(apply)setRange(r.start,r.end)
       for(const [j,b] of Array.from(box.children).entries())b.setAttribute('aria-pressed',String(i===j))
+      if(apply)checkOpening().catch(()=>{})
     }
     for(const [i,r] of picks.entries()){
       const b=document.createElement('button')
@@ -364,7 +395,15 @@ export function shortPanel(api){
       results.append(detail)
     }
     if(!only)choose(0)
+    await checkOpening(signal)
     say(picks.length+(picks.length===1?' suggestion · ':' suggestions · ')+time(from)+' to '+time(to)+' · Check the context before publishing.')
+  }
+  el('trimOpening').onclick=()=>{
+    if(openingCut==null)return
+    const stop=last()
+    setRange(Math.min(openingCut,stop-1),stop)
+    showOpeningCut(null)
+    say('Started after the opening cut. Check the first frame before building.')
   }
   el('findShorts').onclick=()=>run(find)
   el('cutLanguage').addEventListener('change',()=>{
@@ -408,6 +447,7 @@ export function shortPanel(api){
       }
     }
     signal.throwIfAborted()
+    const cut=await checkOpening(signal)
     const mic=soundSource&&soundSource.asset!==a?soundSource.asset:null
     const next=buildShort({main:a,cam:asset('cam'),mic,camOffset:frame('camOffset'),micOffset:soundSource?.offset||0,
       first:start,last:stop,ranges,tracking,cues:scan?.cues,removed,broll,
@@ -415,7 +455,10 @@ export function shortPanel(api){
       keywords:el('keywords').value.trim(),headline:el('shortTitle').value.trim(),brand:el('signature').value.trim(),corner:el('camSide').value,screen})
     if(mic===temporary?.asset){delete next.shortSource.mic;next.shortSource.micOffset=0}
     api.applyDraft(next)
-    if(sync?.partial)api.notify(sync.text)
+    const notes=[]
+    if(sync?.partial)notes.push(sync.text)
+    if(cut!=null)notes.push('The opening shot changes at '+(cut/FPS).toFixed(2)+' s. Check the first frame; the speaker may appear after that cut.')
+    if(notes.length)api.notify(notes.join(' '))
   }
   el('shortBuild').onclick=()=>run(build)
   const initial=saved.src||[...media.values()].find(a=>a.take&&a.name==='Screen'&&a.take===media.get(selected?.src)?.take)?.id||
