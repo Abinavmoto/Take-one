@@ -118,7 +118,7 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
             return np.frombuffer(raw,np.float32)
         for row in manifest:
             name=row['file']
-            assert row['audio']=='ALAC' and row['frames']==6
+            assert row['audio']=='AAC-LC' and row['frames']==6
             data=p.evaluate("""async name=>{
               const d=await navigator.storage.getDirectory()
               const f=await (await d.getFileHandle(name)).getFile()

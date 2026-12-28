@@ -30,7 +30,7 @@ Select the video in an interview draft and adjust **Inspector → Volume**. **Ed
 
 ## Delivery and recovery
 
-Select reviewed drafts under **Drafts & export**. Choose a view or both views, resolution and encoder. One movie renders at a time. Blood writes H.264 with ALAC. Compact uses browser H.264 and can use AAC on supported hosts. Check platform playback before publishing.
+Select reviewed drafts under **Drafts & export**. Choose a view or both views, resolution and encoder. One movie renders at a time. Every encoder writes AAC-LC audio in a faststart MP4 unless ALAC is chosen. Compact uses browser H.264. Check platform playback before publishing.
 
 Choose the same writable directory after interruption. Studio verifies a completed movie's byte count and content digest before skipping it. An interrupted movie restarts. Modified drafts require fresh approval. A batch writes per-movie JSON, SRT when captions exist and a run manifest. If folder access is unavailable, download each movie and sidecars before continuing. This fallback has a 512 MiB cap per movie and no on-disk verification.
 

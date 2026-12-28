@@ -75,9 +75,9 @@ with sync_playwright() as pw:
         v,a = streams
         assert (v['width'],v['height']) == dims
         assert v['codec_name']=='h264' and v['avg_frame_rate']=='30/1' and int(v['nb_frames'])==30
-        assert a['codec_name']=='alac' and int(a['sample_rate'])==48000
+        assert a['codec_name']=='aac' and a['profile']=='LC' and int(a['sample_rate'])==48000
         assert float(v['duration'])==float(a['duration'])==1
-        print('PASS',path,dims,'30 frames, 1 s H.264 + ALAC',flush=True)
+        print('PASS',path,dims,'30 frames, 1 s H.264 + AAC-LC',flush=True)
     click('#done')
     assert page.evaluate('projectState()') == initial
     page.evaluate("openExport('single')")
