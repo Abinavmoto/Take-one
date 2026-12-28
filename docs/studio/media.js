@@ -3,14 +3,15 @@ import {saveDraft,fingerprint} from './interview-store.js'
 import {renderInset,renderPicture} from './inset.js'
 import {renderMotion} from './motion.js'
 import {FPS,uid,active,source,clamp,evaluated,duration} from './edit.js'
-import {renderModel,parseOBJ,modelPixels,paintPixels,drawBackdrop,locatePart} from './model.js'
+import {renderModel,parseOBJ,parseMTL,modelPixels,paintPixels,drawBackdrop,locatePart} from './model.js'
+import {loadGLTF} from './gltf.js'
 export const media=new Map()
 export const offline=new Map()
 export async function relinkLocal(id,file){
   const link=offline.get(id)
   if(!link||await fingerprint(file)!==link.digest)throw Error('Choose the matching original. This file has different content.')
   if(offline.get(id)!==link)throw Error('The active project changed. Try again.')
-  const asset=await load(file,link.name,link.hint||0,id,link.kind)
+  const asset=await load(file,link.name,link.hint||0,id,link.kind,link.mtl&&[link.mtl])
   if(offline.get(id)!==link){release(asset);throw Error('The active project changed. Try again.')}
   if(link.interviewDigest)asset.interviewDigest=link.interviewDigest
   media.set(id,asset);offline.delete(id)
@@ -51,23 +52,42 @@ export function clearMedia(){
   media.clear();offline.clear()
 }
 function kindOf(blob,name){
-  if(/\.obj$/i.test(name))return 'model'
+  if(/\.(obj|glb|gltf)$/i.test(name))return 'model'
   const type=blob.type.split('/')[0]
   if(['image','audio','video'].includes(type))return type
   if(/\.(mov|mp4|webm|m4v|ogv|mkv)$/i.test(name))return 'video'
   if(/\.(mp3|wav|m4a|aac|flac|ogg|oga|opus)$/i.test(name))return 'audio'
   if(/\.(png|jpe?g|webp|avif|gif|bmp)$/i.test(name))return 'image'
 }
-async function load(blob,name,hint,id,kind){
+// An OBJ names its material files with `mtllib`. Prefer that name, then the
+// OBJ's own base name, then a single candidate.
+const base=s=>s.split(/[\\/]/).pop().replace(/\.[^.]*$/,'').toLowerCase()
+const materialLibraries=text=>[...text.matchAll(/^mtllib[ \t]+(.+?)[ \t]*$/gm)].map(m=>m[1])
+function companion(text,name,libraries){
+  const wanted=materialLibraries(text).map(base)
+  return libraries.find(m=>wanted.includes(base(m.name)))||libraries.find(m=>base(m.name)===base(name))||
+    (libraries.length===1?libraries[0]:null)
+}
+// Whether an MTL dropped on its own belongs to an OBJ already in the pool.
+export function wantsLibrary(asset,name){
+  return asset.kind==='model'&&!asset.mtl&&!!asset.missingMTL&&base(asset.missingMTL)===base(name)
+}
+async function load(blob,name,hint,id,kind,libraries=[]){
   if(!Number.isFinite(hint)||hint<0)throw Error('Invalid capture duration.')
   kind=kind||kindOf(blob,name)
-  if(!['image','audio','video','model'].includes(kind))throw Error('Use a browser-readable video, image, audio file, OBJ or SRT.')
+  if(!['image','audio','video','model'].includes(kind))throw Error('Use a browser-readable video, image, audio file, 3D model (OBJ, GLB, glTF) or SRT.')
   if(kind!=='video'&&blob.size>536870912)throw Error('Choose a file under 512 MiB.')
   const a={id,kind,blob,name,hint,len:180}
   try{
-    if(kind==='model'){
+    if(kind==='model'&&/\.(glb|gltf)$/i.test(name)){
+      if(blob.size>64e6)throw Error('GLB or glTF must be smaller than 64 MB.')
+      a.mesh=await loadGLTF(await blob.arrayBuffer())
+    }else if(kind==='model'){
       if(blob.size>8e6)throw Error('OBJ must be smaller than 8 MB.')
-      a.mesh=parseOBJ(await blob.text())
+      const text=await blob.text(),mtl=companion(text,name,libraries)
+      a.mesh=parseOBJ(text,mtl&&parseMTL(mtl.text))
+      if(mtl)a.mtl={name:mtl.name,text:mtl.text}
+      else a.missingMTL=materialLibraries(text)[0]
     }else if(kind==='image'){
       a.image=await createImageBitmap(blob)
     }else{
@@ -120,8 +140,10 @@ async function load(blob,name,hint,id,kind){
     throw error
   }
 }
-export async function ingest(blob,name=blob.name,hint=0,id=uid(),kind){
-  const a=await load(blob,name,hint,id,kind)
+// `libraries` are imported .mtl files as [{name, text}]. An OBJ keeps the
+// one it uses, and saved projects store its text with the OBJ.
+export async function ingest(blob,name=blob.name,hint=0,id=uid(),kind,libraries){
+  const a=await load(blob,name,hint,id,kind,libraries)
   if(media.has(id))release(media.get(id))
   media.set(id,a);offline.delete(id)
   return a
@@ -430,8 +452,8 @@ export function save(p,options={}){
   identify(p)
   const copy=structuredClone(p)
   const files=[...media.values()]
-    .map(({id,name,hint,blob,kind,take,takeOffset,sync,interviewDigest})=>
-      ({id,name,hint,blob,kind,take,takeOffset,sync,interviewDigest}))
+    .map(({id,name,hint,blob,kind,take,takeOffset,sync,interviewDigest,mtl})=>
+      ({id,name,hint,blob,kind,take,takeOffset,sync,interviewDigest,...mtl&&{mtl}}))
   files.push(...offline.values())
   const job=pending.then(async()=>{
     const row=await writeProject(copy,files,options)
@@ -451,7 +473,7 @@ export async function restore(id,rev,position={}){
   try{
     for(const a of cached.files){
       if(!a.blob&&(a.linked||a.interviewDigest))continue
-      const item=await load(a.blob,a.name,a.hint||0,a.id,a.kind)
+      const item=await load(a.blob,a.name,a.hint||0,a.id,a.kind,a.mtl&&[a.mtl])
       if(a.interviewDigest)item.interviewDigest=a.interviewDigest
       if(a.take)Object.assign(item,{take:a.take,takeOffset:a.takeOffset,sync:a.sync})
       loaded.push(item)
