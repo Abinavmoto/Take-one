@@ -48,7 +48,7 @@ EXAMPLE = r"""async ({obj, wav})=>{
   const api = window.takeone
   if(!api) throw Error('window.takeone is missing')
   await api.ready
-  if(api.version!=='1.0.0') throw Error('Unexpected API version '+api.version)
+  if(api.version!=='1.1.0') throw Error('Unexpected API version '+api.version)
   const blank = await api.blankProject()
   blank.name = 'Arm explainer'
   await api.loadProject(blank)

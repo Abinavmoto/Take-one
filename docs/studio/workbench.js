@@ -25,6 +25,7 @@ import {transcribePanel} from './transcribe.js'
 import {ttsPanel} from './tts.js'
 import {recordPanel,autoPanel} from './record-panel.js'
 import {installAutomation} from './automation.js'
+import {resolveImport,relayUrl,setRelayUrl,autoTranscribe,setAutoTranscribe,importPanelMarkup,captionOfferMarkup,transcribeOfferMarkup,classifyUrl} from './url-import.js'
 
 const automation=installAutomation()
 icons()
@@ -366,8 +367,8 @@ function placeCaptions(cues,name){
   const t=empty||newLane('text',name)
   t.clips=cues;id=t.clips[0]?.id
 }
-async function importOne(file){
-  if(modal.open)throw Error('Close the open dialog before importing.')
+async function importOne(file,{force}={}){
+  if(modal.open&&!force)throw Error('Close the open dialog before importing.')
   if(captionFile(file)){
     const cues=await readCaptions(file)
     const kind=/\.txt$/i.test(file.name)?'txt':'srt'
@@ -385,6 +386,104 @@ async function importOne(file){
   })
   const warning=silentVideoNote(a,file.name)
   return {name:a.name,kind:a.kind,mediaId:a.id,clipId,clipIds:[clipId],duration:a.len/FPS,parts:a.mesh?.parts?.map(p=>p.name)||[],warning}
+}
+function applySrt(text){
+  const cues=parseSRT(text)
+  commit(()=>{
+    const t=newLane('text','Subtitles')
+    t.clips=cues;id=t.clips[0]?.id
+  })
+  return cues
+}
+function offerAfterImport(imported,resolved,opts={}){
+  const captions=resolved?.captions||[]
+  const auto=opts.transcribe??autoTranscribe()
+  if(captions.length&&opts.captions!==false){
+    title('Captions available',captionOfferMarkup(captions))
+    $('useCaptions').onclick=()=>{
+      try{applySrt(captions[0].srt);close();notify('Added the platform captions as an SRT track.')}
+      catch(e){notify(e.message)}
+    }
+    $('transcribeInstead').onclick=()=>{close();transcribePanel(api)}
+    $('skipCaptions').onclick=close
+    return
+  }
+  if(auto){
+    transcribePanel(api)
+    return
+  }
+  if(opts.offerTranscribe===false)return
+  title('Imported',transcribeOfferMarkup())
+  $('transcribeNow').onclick=()=>{close();transcribePanel(api)}
+  $('skipTranscribe').onclick=close
+}
+async function importFromUrl(url,opts={}){
+  const progress=(info)=>{
+    const bar=$('importBar'),status=$('importStatus')
+    if(bar){
+      bar.hidden=false
+      if(info.total){bar.max=info.total;bar.value=info.loaded}
+      else bar.removeAttribute('value')
+    }
+    if(status)status.textContent=info.total?
+      'Downloading '+Math.round(info.loaded/1048576)+' / '+Math.round(info.total/1048576)+' MiB':
+      'Downloading '+Math.round(info.loaded/1048576)+' MiB'
+    opts.onProgress?.(info)
+  }
+  const resolved=await resolveImport(url,{relay:opts.relayUrl,signal:opts.signal,onProgress:progress})
+  progress({loaded:resolved.blob.size,total:resolved.blob.size,ratio:1})
+  const type=resolved.blob.type||(/\.(mp3|wav|m4a|aac|ogg)$/i.test(resolved.filename)?'audio/mpeg':'video/mp4')
+  const file=new File([resolved.blob],resolved.filename||'download.mp4',{type})
+  if(modal.open)close()
+  const imported=await importOne(file,{force:true})
+  if(opts.captions!==false&&resolved.captions?.length&&opts.applyCaptions){
+    applySrt(resolved.captions[0].srt)
+  }
+  return {...imported,source:resolved.parsed.kind,captions:resolved.captions||[],via:resolved.via,filename:file.name}
+}
+function openImportPanel(message=''){
+  title('Import files',importPanelMarkup({relay:relayUrl(),auto:autoTranscribe()}))
+  const urlField=$('importUrl'),relayField=$('relayUrl'),error=$('importError')
+  const rights=$('youtubeRights')
+  error.textContent=message
+  const syncRights=()=>{
+    const kind=classifyUrl(urlField.value).kind
+    rights.hidden=kind!=='youtube'
+  }
+  urlField.oninput=syncRights
+  $('relayUrl').onchange=()=>setRelayUrl(relayField.value)
+  $('autoTranscribe').onchange=e=>setAutoTranscribe(e.target.checked)
+  $('chooseFiles').onclick=()=>{close();$('files').click()}
+  $('back').onclick=close
+  $('startUrlImport').onclick=async()=>{
+    setRelayUrl(relayField.value)
+    setAutoTranscribe($('autoTranscribe').checked)
+    error.textContent=''
+    $('importProgress').hidden=false
+    $('startUrlImport').disabled=true
+    const auto=$('autoTranscribe').checked
+    try{
+      const imported=await importFromUrl(urlField.value,{
+        transcribe:auto,
+        onProgress:info=>{
+          const bar=$('importBar'),status=$('importStatus')
+          if(!bar)return
+          if(info.total){bar.max=info.total;bar.value=info.loaded}
+          if(status)status.textContent=info.total?
+            'Downloading '+Math.round(info.loaded/1e6)+' / '+Math.round(info.total/1e6)+' MB':
+            'Downloading…'
+        }
+      })
+      offerAfterImport(imported,{captions:imported.captions},{transcribe:auto})
+    }catch(e){
+      if(!$('importError'))openImportPanel(e.message)
+      else{
+        $('importError').textContent=e.message
+        $('startUrlImport').disabled=false
+      }
+    }
+  }
+  urlField.focus()
 }
 async function importFiles(files){
   if(!files.length||modal.open)return
@@ -559,7 +658,7 @@ $('full').onclick=async()=>{
   try{if(document.fullscreenElement)await document.exitFullscreen();else await $('monitor').requestFullscreen()}
   catch{notify('Full screen is unavailable here.')}
 }
-$('drop').onclick=$('import').onclick=()=>$('files').click()
+$('drop').onclick=$('import').onclick=$('pasteLink').onclick=()=>openImportPanel()
 $('files').onchange=()=>{importFiles([...$('files').files]);$('files').value=''}
 document.ondragover=e=>{e.preventDefault();if(!modal.open)document.body.classList.add('over')}
 document.ondragleave=e=>{if(!e.relatedTarget)document.body.classList.remove('over')}
@@ -670,7 +769,8 @@ async function init(){
     get frame(){return f},
     get blocked(){return blocked},
     modalOpen:()=>modal.open,
-    commit,put,select,seek,pause,activate,importOne,
+    commit,put,select,seek,pause,activate,importOne,importFromUrl,applySrt,offerAfterImport,
+    transcribe:()=>transcribePanel(api),
     download:(blob,ext)=>saveAs(blob,ext)
   })
   document.body.inert=false;document.body.dataset.ready='true'
