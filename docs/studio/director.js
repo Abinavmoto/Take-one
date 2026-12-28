@@ -1,5 +1,5 @@
 import {FPS,clamp,end,frameText,modelDefaults} from './edit.js'
-import {ingest,media,prepare,draw} from './media.js'
+import {ingest,media,prepare,draw,silentVideoNote} from './media.js'
 import {examples,subjects,intent,assembly,draft,audioPlan,durationOf,frameProject} from './director-plan.js'
 import {analyzeSources} from './analyze.js'
 import {loadScorer} from './score.js'
@@ -209,7 +209,8 @@ export function openDirector(api){
           const a=await ingest(file,file.name,0,undefined,undefined,libraries)
           cfg.ids.add(a.id)
           if(a.audio&&(!cfg.audio||a.kind==='audio'))cfg.audio=a.id
-          if(a.kind==='video'&&!a.audio&&!a.rangeAudio)errors.push(a.name+' has no decoded sound.')
+          const silent=silentVideoNote(a)
+          if(silent)errors.push(a.name+' has no decoded sound.')
           if(a.missingMTL)errors.push(a.name+' needs '+a.missingMTL+' for its original colors.')
         }catch(err){errors.push(err.message)}
       }

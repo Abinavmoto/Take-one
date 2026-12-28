@@ -59,6 +59,88 @@ function kindOf(blob,name){
   if(/\.(mp3|wav|m4a|aac|flac|ogg|oga|opus)$/i.test(name))return 'audio'
   if(/\.(png|jpe?g|webp|avif|gif|bmp)$/i.test(name))return 'image'
 }
+// True when the container lists an audio track, false when it lists only
+// picture, or null when the file cannot be classified here.
+async function sniffAudioTrack(blob){
+  const head=new Uint8Array(await blob.slice(0,Math.min(blob.size,1024*1024)).arrayBuffer())
+  if(head.length>=4&&head[0]===0x1a&&head[1]===0x45&&head[2]===0xdf&&head[3]===0xa3){
+    let video=false,audio=false
+    const cluster=head.findIndex((_,i)=>i+3<head.length&&head[i]===0x1f&&head[i+1]===0x43&&head[i+2]===0xb6&&head[i+3]===0x75)
+    const end=cluster<0?head.length:cluster
+    for(let i=0;i<end-2;i++){
+      if(head[i]!==0x83||(head[i+1]&0x80)===0||(head[i+1]&0x7f)!==1)continue
+      if(head[i+2]===1)video=true
+      if(head[i+2]===2)audio=true
+    }
+    if(audio)return true
+    if(video)return false
+    return null
+  }
+  const scan=buf=>{
+    let sawSound=false,sawVideo=false
+    const walk=(start,stop)=>{
+      let at=start
+      while(at+8<=stop){
+        let size=(buf[at]<<24|buf[at+1]<<16|buf[at+2]<<8|buf[at+3])>>>0
+        const type=String.fromCharCode(buf[at+4],buf[at+5],buf[at+6],buf[at+7])
+        if(size===1||size===0)return
+        if(size<8||at+size>stop)return
+        if(type==='hdlr'&&at+20<=stop){
+          const handler=String.fromCharCode(buf[at+16],buf[at+17],buf[at+18],buf[at+19])
+          if(handler==='soun')sawSound=true
+          if(handler==='vide')sawVideo=true
+        }
+        if(type==='moov'||type==='trak'||type==='mdia'||type==='minf'||type==='stbl')walk(at+8,at+size)
+        at+=size
+      }
+    }
+    walk(0,buf.length)
+    if(sawSound)return true
+    if(sawVideo)return false
+    return null
+  }
+  const first=scan(head)
+  if(first===true)return true
+  if(blob.size>head.length){
+    const tail=new Uint8Array(await blob.slice(Math.max(0,blob.size-1024*1024)).arrayBuffer())
+    const last=scan(tail)
+    if(last===true)return true
+    if(first===false||last===false)return false
+  }
+  return first
+}
+async function detectAudioTrack(blob,video){
+  const sniffed=await sniffAudioTrack(blob).catch(()=>null)
+  if(sniffed!==null)return sniffed
+  const at=video.currentTime
+  try{
+    video.muted=true
+    await video.play()
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+    let present=null
+    try{
+      const stream=video.captureStream?.()
+      if(stream)present=stream.getAudioTracks().length>0
+    }catch{}
+    if(present==null&&typeof video.webkitAudioDecodedByteCount==='number')
+      present=video.webkitAudioDecodedByteCount>0
+    video.pause()
+    if(Math.abs(video.currentTime-at)>0.001){
+      const reset=event(video,'seeked')
+      video.currentTime=at
+      await reset
+    }
+    return present
+  }catch{
+    try{video.pause()}catch{}
+    return null
+  }
+}
+export function silentVideoNote(asset,name=asset?.name){
+  if(!asset||asset.kind!=='video'||asset.audio||asset.rangeAudio)return
+  if(asset.hasAudio===false)return
+  return name+' has no decodable audio. Add a separate WAV track if needed.'
+}
 // An OBJ names its material files with `mtllib`. Prefer that name, then the
 // OBJ's own base name, then a single candidate.
 const base=s=>s.split(/[\\/]/).pop().replace(/\.[^.]*$/,'').toLowerCase()
@@ -75,7 +157,7 @@ export function wantsLibrary(asset,name){
 async function load(blob,name,hint,id,kind,libraries=[]){
   if(!Number.isFinite(hint)||hint<0)throw Error('Invalid capture duration.')
   kind=kind||kindOf(blob,name)
-  if(!['image','audio','video','model'].includes(kind))throw Error('Use a browser-readable video, image, audio file, 3D model (OBJ, GLB, glTF) or SRT.')
+  if(!['image','audio','video','model'].includes(kind))throw Error('Use a browser-readable video, image, audio file, 3D model (OBJ, GLB, glTF), SRT or TXT script.')
   if(kind!=='video'&&blob.size>536870912)throw Error('Choose a file under 512 MiB.')
   const a={id,kind,blob,name,hint,len:180}
   try{
@@ -132,6 +214,7 @@ async function load(blob,name,hint,id,kind,libraries=[]){
           if(kind==='audio')throw Error('This recording could not be decoded. Try a WAV file.')
         }
       }
+      if(kind==='video'&&!hint)a.hasAudio=a.audio?true:await detectAudioTrack(blob,a.video)
     }
     if(!Number.isFinite(a.len)||a.len>(kind==='video'?864000:108000))throw Error('Use up to eight hours of video or one hour of audio.')
     return a

@@ -22,7 +22,7 @@ Open the studio over HTTP, for example `python3 -m http.server 8000 --bind 127.0
 | `await takeone.addCallout(modelClipId, {part, text, time, duration})` | Add a part callout on a Motion track, same as Inspector → Part callouts |
 | `await takeone.export({short, mode, audio, download, onProgress})` | Render an MP4. Resolves with `blob`, `arrayBuffer`, `progress`, duration and stream info |
 
-Export defaults match the panel: 1080p, Blood Compressed (`balanced`), AAC-LC. `short` is 360, 720 or 1080. `mode` is `compact`, `balanced` or `blood`. `download: true` also saves the file. `onProgress({processed, frames, size, elapsed})` runs in the page.
+Export defaults match the panel: 1080p, Compact (`compact`) and AAC-LC, the X-ready choice. `short` is 360, 720 or 1080. `mode` is `compact`, `balanced` or `blood`. `download: true` also saves the file. `onProgress({processed, frames, size, elapsed})` runs in the page.
 
 Project JSON stores clip ids and media ids, not the original files. Import media again after `loadProject` unless those assets are already in the page.
 
