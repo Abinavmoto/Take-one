@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   FPS,active,all,clip,cutRanges,duration,end,evaluated,fit,frameText,insert,keyframe,
-  lane,make,parseSRT,project,source,speechPlan,split,subtitles,track
+  lane,make,parseSRT,parseTXT,project,source,speechPlan,split,subtitles,track
 } from '../../docs/studio/edit.js'
 
 const add=(p,t,c)=>{
@@ -185,6 +185,21 @@ test('SRT validation rejects invalid cues, overlaps and times beyond the one-hou
     first+'\n\n00:00:01,000 --> 00:00:02,000\nOverlap'
   ])assert.throws(()=>parseSRT(malformed),Error,malformed)
   assert.equal(end(parseSRT('00:59:59,967 --> 01:00:00,000\nEnd')[0]),108000)
+})
+
+test('TXT captions accept timed millisecond sheets and plain script lines',()=>{
+  const timed=parseTXT('0 2000 Watch the *crank* rotate\n2000 4000 The *rod* pushes\n')
+  assert.deepEqual(timed.map(c=>[c.name,c.start,c.len,c.highlight]),[
+    ['Watch the crank rotate',0,60,'crank'],
+    ['The rod pushes',60,60,'rod']
+  ])
+  const plain=parseTXT('First card\nSecond card\n',{remaining:120})
+  assert.deepEqual(plain.map(c=>[c.name,c.start,c.len]),[['First card',0,60],['Second card',60,60]])
+  const empty=parseTXT('Only line')
+  assert.deepEqual(empty.map(c=>[c.name,c.start,c.len]),[['Only line',0,60]])
+  assert.throws(()=>parseTXT(''),Error)
+  assert.throws(()=>parseTXT('0 1000 Timed\nPlain line'),Error)
+  assert.throws(()=>parseTXT('2000 1000 Backwards'),Error)
 })
 
 test('SRT flattens simultaneous visible caption layers without overlapping cues',()=>{

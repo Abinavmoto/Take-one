@@ -75,7 +75,7 @@ export function wantsLibrary(asset,name){
 async function load(blob,name,hint,id,kind,libraries=[]){
   if(!Number.isFinite(hint)||hint<0)throw Error('Invalid capture duration.')
   kind=kind||kindOf(blob,name)
-  if(!['image','audio','video','model'].includes(kind))throw Error('Use a browser-readable video, image, audio file, 3D model (OBJ, GLB, glTF) or SRT.')
+  if(!['image','audio','video','model'].includes(kind))throw Error('Use a browser-readable video, image, audio file, 3D model (OBJ, GLB, glTF), SRT or TXT.')
   if(kind!=='video'&&blob.size>536870912)throw Error('Choose a file under 512 MiB.')
   const a={id,kind,blob,name,hint,len:180}
   try{

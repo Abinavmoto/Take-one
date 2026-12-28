@@ -9,7 +9,7 @@ import {meshFor} from './solid.js'
 import {openMotion,motionPanel} from './motion.js'
 import {interviewPanel} from './interview.js'
 import {shortPanel} from './shorts.js'
-import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,subtitles,all,hasSavedView} from './edit.js'
+import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,parseTXT,subtitles,all,hasSavedView} from './edit.js'
 import {media,offline,relinkLocal,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound,wantsLibrary} from './media.js'
 import {renderModel} from './model.js'
 import {icons,icon} from './icons.js'
@@ -345,16 +345,25 @@ function library(){
     list.append(b)
   }
 }
+function captionSpan(extra=0){
+  const endAt=Math.max(duration(p),extra)
+  const hasMedia=extra>0||all(p).some(c=>c.kind!=='text')
+  return {start:f,remaining:hasMedia?Math.max(0,endAt-f):0}
+}
+async function readCaptions(file,extra=0){
+  if(file.size>1000000)throw Error(file.name+' exceeds 1 MB.')
+  const text=await file.text()
+  return /\.srt$/i.test(file.name)?parseSRT(text):parseTXT(text,captionSpan(extra))
+}
 async function importOne(file){
   if(modal.open)throw Error('Close the open dialog before importing.')
-  if(/\.srt$/i.test(file.name)){
-    if(file.size>1000000)throw Error('SRT exceeds 1 MB.')
-    const cues=parseSRT(await file.text())
+  if(/\.(srt|txt)$/i.test(file.name)){
+    const cues=await readCaptions(file)
     commit(()=>{
       const t=newLane('text','Subtitles')
       t.clips=cues;id=t.clips[0]?.id
     })
-    return {name:file.name,kind:'srt',mediaId:null,clipId:cues[0]?.id||null,clipIds:cues.map(c=>c.id),duration:cues.length?end(cues.at(-1))/FPS:0}
+    return {name:file.name,kind:/\.srt$/i.test(file.name)?'srt':'txt',mediaId:null,clipId:cues[0]?.id||null,clipIds:cues.map(c=>c.id),duration:cues.length?end(cues.at(-1))/FPS:0}
   }
   const a=await ingest(file)
   if(a.rangeAudio)throw Error('This recording is longer than the timeline. Open it in Interviews.')
@@ -373,6 +382,7 @@ async function importFiles(files){
   title('Reading local files','<progress></progress>')
   modal.oncancel=e=>e.preventDefault()
   const items=[],long=[],captions=[],errors=[],libraries=[]
+  const captionFile=file=>/\.(srt|txt)$/i.test(file.name)
   for(const file of files.filter(file=>/\.mtl$/i.test(file.name))){
     if(file.size>1048576)errors.push(file.name+' — MTL exceeds 1 MB.')
     else libraries.push({name:file.name,text:await file.text()})
@@ -380,7 +390,7 @@ async function importFiles(files){
   const objects=files.some(file=>/\.obj$/i.test(file.name))
   for(const file of files){
     try{
-      if(/\.srt$/i.test(file.name)){captions.push(file);continue}
+      if(captionFile(file)){captions.push(file);continue}
       if(/\.mtl$/i.test(file.name))continue
       const a=await ingest(file,file.name,0,undefined,undefined,libraries)
       if(a.rangeAudio){long.push(a);continue}
@@ -403,14 +413,16 @@ async function importFiles(files){
   // The one-hour timeline parser would reject cues past minute 60.
   let supplied
   if(long.length){
-    if(long.length===1&&captions.length===1&&!items.some(a=>a.kind==='video'))supplied=captions[0]
+    if(long.length===1&&captions.length===1&&/\.srt$/i.test(captions[0].name)&&!items.some(a=>a.kind==='video'))supplied=captions[0]
     else if(captions.length)errors.push('Multiple sources or subtitle files. Use Load SRT in each interview to select its subtitles.')
     if(long.length>1)errors.push('Opening the first interview. Select another recording from the interview list.')
-  }else for(const file of captions){
-    try{
-      if(file.size>1000000)throw Error('SRT exceeds 1 MB.')
-      items.push({cues:parseSRT(await file.text())})
-    }catch(e){errors.push(file.name+' — '+e.message)}
+  }else{
+    const extra=items.reduce((n,a)=>Math.max(n,f+(a.len||0)),0)
+    for(const file of captions){
+      try{
+        items.push({cues:await readCaptions(file,extra)})
+      }catch(e){errors.push(file.name+' — '+e.message)}
+    }
   }
   modal.oncancel=null
   if(items.length)commit(()=>{

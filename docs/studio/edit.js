@@ -229,3 +229,38 @@ export function parseSRT(text,limit=108000){
   if(cues.some((c,i)=>c.len<1||end(c)>limit||(i&&end(cues[i-1])>c.start)))throw Error('Use non-overlapping cues in time order within the allowed duration.')
   return cues
 }
+// Timed sheets match the Mac caption format: start and end in milliseconds.
+// Plain lines become one cue each, spread across the remaining timeline.
+export function parseTXT(text,{start=0,remaining=0,limit=108000}={}){
+  const raw=String(text||'').replaceAll('\r','').trim()
+  if(!raw)throw Error('The caption file is empty.')
+  const lines=raw.split('\n').map(line=>line.trim()).filter(Boolean)
+  if(!lines.length)throw Error('The caption file is empty.')
+  const timed=lines.every(line=>/^\d+\s+\d+\s+\S/.test(line))
+  if(!timed&&lines.some(line=>/^\d+\s+\d+\s+\S/.test(line)))
+    throw Error('Use either timed millisecond lines or one caption per line.')
+  const cue=(value,at,len)=>{
+    const mark=value.match(/\*([^*]+)\*/)
+    return make('text',value.replaceAll('*','').trim(),at,len,{size:52,y:35,highlight:mark?mark[1]:'',color:'#ff594d'})
+  }
+  let cues
+  if(timed){
+    cues=lines.map(line=>{
+      const match=line.match(/^(\d+)\s+(\d+)\s+(.+)$/)
+      if(!match)throw Error('Use start and end times in milliseconds, then the caption.')
+      const from=Math.round(Number(match[1])*FPS/1000),to=Math.round(Number(match[2])*FPS/1000)
+      return cue(match[3],from,to-from)
+    })
+  }else{
+    const span=remaining>0?remaining:Math.max(lines.length*60,60)
+    const each=Math.max(1,Math.floor(span/lines.length))
+    cues=lines.map((line,i)=>{
+      const at=start+i*each
+      const len=i===lines.length-1?Math.max(1,start+span-at):each
+      return cue(line,at,len)
+    })
+  }
+  if(cues.some((c,i)=>!c.name||c.len<1||end(c)>limit||(i&&end(cues[i-1])>c.start)))
+    throw Error('Use non-overlapping cues in time order within the allowed duration.')
+  return cues
+}
