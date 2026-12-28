@@ -35,6 +35,7 @@ engines/
 *.aac
 *.mp3
 *.webm
+!tests/web/fixtures/*.webm
 *.flac
 *.log
 *.aiff

@@ -11,7 +11,7 @@ import json, os, sys
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
-CLIP = Path(__file__).resolve().parent / 'fixtures' / '3d-printing-fims.webm'
+CLIP = Path(os.environ.get('TRACKING_CLIP', Path(__file__).resolve().parent / 'fixtures' / '3d-printing-fims.webm'))
 SEED = {'x': 0.50, 'y': 0.46, 'w': 0.20, 'h': 0.24}
 
 
