@@ -65,8 +65,28 @@ export function insert(p,c,laneId){
 // undo need no special cases. Store the other layout by clip ID. Preserve
 // the older interview draft location and its original x/y/scale format.
 const frameFields=['x','y','scale','fit','inset','size','focus','keys','orbit','tilt','zoom']
-const frameOf=c=>structuredClone(Object.fromEntries(frameFields.filter(k=>c[k]!==undefined).map(k=>[k,c[k]])))
+const calloutOf=c=>{
+  const m=c.motion
+  if(!m||!['arrow','measure'].includes(m.kind))return
+  return {targetX:m.targetX,targetY:m.targetY,endX:m.endX,endY:m.endY,labelX:m.labelX,labelY:m.labelY}
+}
+const frameOf=c=>{
+  const frame=structuredClone(Object.fromEntries(frameFields.filter(k=>c[k]!==undefined).map(k=>[k,c[k]])))
+  const callout=calloutOf(c)
+  if(callout)frame.callout=callout
+  return frame
+}
 const views=p=>(p.interview||p).framing??={}
+export function hasSavedView(p,tall){
+  const saved=views(p)[tall?'tall':'wide']
+  return !!(saved&&Object.keys(saved).length)
+}
+function restoreCallout(c,next){
+  if(!next?.callout||!c.motion)return
+  for(const key of ['targetX','targetY','endX','endY','labelX','labelY']){
+    if(next.callout[key]!==undefined)c.motion[key]=next.callout[key]
+  }
+}
 export function copyToOtherView(p,c){
   if(c.kind==='audio')return
   const target=views(p)[p.tall?'wide':'tall']??={}
@@ -88,6 +108,7 @@ export function changeView(p,tall){
         else delete c[key]
       }
     }else Object.assign(c,{x:next.x,y:next.y,scale:next.scale})
+    restoreCallout(c,next)
   }
   delete saved[target]
   p.tall=tall

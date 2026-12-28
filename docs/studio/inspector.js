@@ -6,6 +6,14 @@ import {modelParts,locatePart,pickPart} from './model.js'
 import {replacementPlan} from './sync.js'
 import {canUseAudio} from './clip-audio.js'
 import {clipFit} from './inset.js'
+import {fitModelClip,remapOverlays} from './framing.js'
+import {meshFor} from './solid.js'
+function clipMesh(c){
+  try{
+    if(c?.design)return meshFor(c.design)
+    return media.get(c?.src)?.mesh||null
+  }catch{return media.get(c?.src)?.mesh||null}
+}
 const root=document.getElementById('properties')
 const partLabel=name=>name.replace(/_\d+$/,'').replace(/_/g,' ').trim()||name
 let lastPart,lastPoint
@@ -51,6 +59,8 @@ export function inspect(api){
   const colored=!c.design&&!!a?.mesh?.materials
   if(c.kind==='model')html+=`<div class="group"><h4>${c.design?'Assembly':a?'Mesh':'Mechanism'}</h4>${c.design?'<button id="designAction">Edit 3D design</button>':''}
     ${field('Orbit °','orbit',-180,180)}${field('Tilt °','tilt',-70,70)}${field('Zoom','zoom',.5,2,.01)}
+    <div class="row"><button id="fitFrame" title="Frame the model in the current aspect with padding">Fit to frame</button></div>
+    <p class="tip">Fit scales every zoom key by the same amount so a push-in stays a push-in. Orbit and tilt keys stay as they are.</p>
     ${a?'':field('Explode','explode',0,1,.01)}
     ${field(c.design?'Orbit / s':'Turns / s','speed',-2,2,.01)}${field('Phase °','rotation',0,360)}
     ${colored?`<label class="row">Colors<select id="paint"><option value="">Original materials</option><option value="accent" ${c.paint==='accent'?'selected':''}>Accent color</option></select></label>`:''}
@@ -85,6 +95,7 @@ export function inspect(api){
     ${['video','image'].includes(c.kind)?`<label class="row">Framing<select data-prop="fit"><option value="contain">Fit</option><option value="cover" ${clipFit(c)==='cover'?'selected':''}>Fill</option></select></label>`:''}
     ${c.kind==='text'?'':field('Scale','scale',.05,4,.01)}
     ${field('X %','x',-100,100,.1)}${field('Y %','y',-100,100,.1)}
+    ${c.kind==='text'?'<div class="row"><button id="safePlace" title="Move this overlay into the title-safe area">Keep in safe area</button></div>':''}
     ${field('Opacity','opacity',0,1,.01)}${field('Fade (fr)','fade',0,Math.min(90,Math.floor(c.len/2)))}</div>`
     if(c.kind!=='text')html+=`<div class="group"><h4>Color</h4>${field('Brightness','brightness',0,2,.01)}${field('Contrast','contrast',0,2,.01)}${field('Saturation','saturation',0,2,.01)}</div>`
   }
@@ -197,6 +208,19 @@ export function inspect(api){
     }
   }
   if(c.design)root.querySelector('#designAction').onclick=()=>api.editDesign()
+  const fitFrame=root.querySelector('#fitFrame')
+  if(fitFrame)fitFrame.onclick=()=>{
+    commit(()=>{
+      fitModelClip(c,clipMesh(c),{tall:!!api.p.tall})
+      remapOverlays(api.p,{fromTall:!!api.p.tall,meshOf:clipMesh})
+    })
+    notify('Framed the model in the current view.')
+  }
+  const safePlace=root.querySelector('#safePlace')
+  if(safePlace)safePlace.onclick=()=>{
+    commit(()=>remapOverlays(api.p,{fromTall:!!api.p.tall,meshOf:clipMesh}))
+    notify('Moved titles and callouts into the safe area.')
+  }
   root.querySelector('#length').onchange=e=>{
     const len=Math.round(e.target.valueAsNumber*FPS)
     if(!Number.isFinite(len)||!fit(api.lane,{...c,len})){

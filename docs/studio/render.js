@@ -2,8 +2,10 @@ import {changeView} from './interview-store.js'
 import {videoPool} from './fast-video.js'
 import {benchmarkScene} from './lesson.js'
 import {gpuStatus} from './gpu.js'
-import {FPS,duration} from './edit.js'
-import {prepare,draw,mix,stopSound} from './media.js'
+import {FPS,duration,hasSavedView} from './edit.js'
+import {prepare,draw,mix,stopSound,media} from './media.js'
+import {adaptAspect} from './framing.js'
+import {meshFor} from './solid.js'
 
 // Render at delivery resolution, independent of the CSS size, preview scale or
 // monitor refresh rate. Keep at most two unacknowledged frames in flight.
@@ -104,7 +106,14 @@ async function renderPair({p,modal,title,close,refresh},mode,short,base,audio){
     for(const [i,view] of views.entries()){
       signal.throwIfAborted()
       const project=structuredClone(p)
-      changeView(project,i===1)
+      const destTall=i===1, first=!hasSavedView(project,destTall), from=project.tall
+      changeView(project,destTall)
+      if(first&&from!==destTall){
+        adaptAspect(project,from,c=>{
+          try{if(c.design)return meshFor(c.design)}catch{}
+          return media.get(c.src)?.mesh||null
+        })
+      }
       const label=(i+1)+' of 2 · '+view.label+' · '
       info.textContent=label+'Preparing audio and video…'
       const result=await render(project,{short,mode,audio,signal,progress:m=>{
