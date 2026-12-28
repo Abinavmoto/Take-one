@@ -62,11 +62,19 @@
     <span class="push"></span>
     <select aria-label="Aspect ratio" id="ratio"><option value="wide">16:9   Wide</option><option value="tall">9:16   Vertical</option></select>
     <button data-icon="guides" id="guides" title="Safe areas (G)"></button>
+    <button id="platformGuides" title="Platform UI zones for vertical video" hidden>UI</button>
     <button data-icon="full" id="full" title="Full screen"></button>
     <button data-icon="sliders" id="toggleIns" title="Inspector"></button>
   </div>
   <div id="stage">
-    <div class="picture"><canvas id="screen" width="960" height="540" aria-label="Program preview"></canvas><div id="safe" hidden></div></div>
+    <div class="picture"><canvas id="screen" width="960" height="540" aria-label="Program preview"></canvas><div id="safe" hidden>
+      <div class="zone platform top" hidden></div>
+      <div class="zone platform bottom" hidden></div>
+      <div class="zone platform right" hidden></div>
+      <div class="actionSafe"></div>
+      <div class="titleSafe"></div>
+      <div class="safeLegend"><span class="actionKey">Action</span><span class="titleKey">Title</span><span class="platformKey" hidden>Platform UI</span></div>
+    </div></div>
   </div>
   <button id="audioWarning" hidden></button>
   <div id="playbar">

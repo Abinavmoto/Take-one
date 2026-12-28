@@ -4,10 +4,12 @@ import {workspace} from './workspace.js'
 import {deleteSelection,duplicateSelection,groupPanel} from './groups.js'
 import {mixerInspector} from './mixer.js'
 import {changeView,list as interviewRecords} from './interview-store.js'
+import {adaptAspect} from './framing.js'
+import {meshFor} from './solid.js'
 import {openMotion,motionPanel} from './motion.js'
 import {interviewPanel} from './interview.js'
 import {shortPanel} from './shorts.js'
-import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,subtitles,all} from './edit.js'
+import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,subtitles,all,hasSavedView} from './edit.js'
 import {media,offline,relinkLocal,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound} from './media.js'
 import {renderModel} from './model.js'
 import {icons,icon} from './icons.js'
@@ -177,6 +179,7 @@ function refresh(){
   $('name').value=p.name
   $('ratio').value=p.tall?'tall':'wide'
   $('stage').classList.toggle('tall',p.tall)
+  paintGuides()
   if(screen.width!==(p.tall?540:960)){
     screen.width=p.tall?540:960;screen.height=p.tall?960:540
   }
@@ -449,8 +452,40 @@ $('play').onclick=play
 $('first').onclick=()=>seek(0)
 $('next').onclick=()=>seek(f+1)
 $('prev').onclick=()=>seek(f-1)
-$('ratio').onchange=()=>commit(()=>changeView(p,$('ratio').value==='tall'))
-$('guides').onclick=()=>$('guides').setAttribute('aria-pressed',String(!($('safe').hidden=!$('safe').hidden)))
+function clipMesh(c){
+  try{
+    if(c?.design)return meshFor(c.design)
+    return media.get(c?.src)?.mesh||null
+  }catch{return media.get(c?.src)?.mesh||null}
+}
+function paintGuides(){
+  const on=$('guides').getAttribute('aria-pressed')==='true'
+  $('safe').hidden=!on
+  const platform=on&&p.tall&&$('platformGuides').getAttribute('aria-pressed')==='true'
+  $('platformGuides').hidden=!p.tall
+  for(const el of $('safe').querySelectorAll('.platform'))el.hidden=!platform
+  $('safe').querySelector('.platformKey').hidden=!platform
+}
+$('ratio').onchange=()=>{
+  let adapted=false
+  commit(()=>{
+    const tall=$('ratio').value==='tall', from=p.tall, first=!hasSavedView(p,tall)
+    changeView(p,tall)
+    if(first){adaptAspect(p,from,clipMesh);adapted=true}
+  })
+  paintGuides()
+  if(adapted)notify('Fitted 3D clips and moved titles into the safe area. Undo restores the previous layout.')
+}
+$('guides').onclick=()=>{
+  $('guides').setAttribute('aria-pressed',String($('guides').getAttribute('aria-pressed')!=='true'))
+  paintGuides()
+}
+$('platformGuides').onclick=()=>{
+  const next=$('platformGuides').getAttribute('aria-pressed')!=='true'
+  $('platformGuides').setAttribute('aria-pressed',String(next))
+  if(next&&$('guides').getAttribute('aria-pressed')!=='true')$('guides').click()
+  else paintGuides()
+}
 $('loop').onclick=()=>$('loop').setAttribute('aria-pressed',String(loop=!loop))
 $('full').onclick=async()=>{
   try{if(document.fullscreenElement)await document.exitFullscreen();else await $('monitor').requestFullscreen()}
@@ -539,6 +574,7 @@ async function init(){
     if(options.get('lesson')==='gear')id=all(p).find(c=>c.kind==='model'&&active(c,f))?.id||id
     p.tall=options.get('vertical')==='1'
     if(options.get('guides')==='1')$('guides').click()
+    if(options.get('platform')==='1')$('platformGuides').click()
     if(options.get('library')==='0'&&p.tracks[0]){
       $('library').hidden=true
       id=p.tracks[0].clips.find(c=>active(c,f))?.id||id
