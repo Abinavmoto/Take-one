@@ -53,10 +53,17 @@ def close_modal(page):
         return
     page.wait_for_function("""() => {
       const modal = document.getElementById('modal')
-      return !modal.open || !!document.getElementById('back') || !!document.getElementById('ivClose')
+      return !modal.open || !!document.getElementById('back') || !!document.getElementById('ivClose') || !!document.getElementById('skipTranscribe') || !!document.getElementById('skipCaptions')
     }""")
     if page.locator('#modal').evaluate('e => e.open'):
-        page.click('#back' if page.locator('#back').count() else '#ivClose')
+        if page.locator('#back').count():
+            page.click('#back')
+        elif page.locator('#skipTranscribe').count():
+            page.click('#skipTranscribe')
+        elif page.locator('#skipCaptions').count():
+            page.click('#skipCaptions')
+        else:
+            page.click('#ivClose')
         page.wait_for_function("!document.getElementById('modal').open")
 
 
@@ -70,7 +77,6 @@ def blank(page):
 
 def import_files(page, *paths):
     close_modal(page)
-    page.click('#import')
     page.set_input_files('#files', [str(p) for p in paths])
     page.wait_for_function("""() => {
       const modal = document.getElementById('modal')
