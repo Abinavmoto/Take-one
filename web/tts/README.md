@@ -36,7 +36,7 @@ The same actions are available on the studio automation API as `window.takeone.s
 
 ## Observations on 28 December 2026
 
-Headless Chrome 157 on shared Linux x86-64 opened the studio with no Kokoro or Vosk requests. First **Generate voice-over** for a three-sentence script took 28.0 seconds, including the pack download and synthesis. A later `speakScript()` call on the cached pack took 20.0 seconds and produced 8.72 seconds of 24 kHz audio. That is slower than realtime on this host. Importing the 11-second JFK WAV and running **Transcribe** took 5.9 seconds and returned the 22 reference words in four editable cues. `transcribeClips()` on the same clip took 4.6 seconds. Compact 720p export wrote H.264 with AAC-LC stereo at 48 kHz, and the generated or transcribed captions were visible in decoded frames. These times depend on download speed and CPU load.
+Headless Chrome 157 on shared Linux x86-64 opened the studio with no Kokoro or Vosk requests. First **Generate voice-over** for a three-sentence script took 26.3 seconds, including the pack download and synthesis. A later `window.takeone.speakScript()` call on the cached pack took 19.8 seconds and produced 8.72 seconds of 24 kHz audio. That is slower than realtime on this host. Importing the 11-second JFK WAV and running **Transcribe** took 6.0 seconds and returned the 22 reference words in four editable cues. `window.takeone.transcribe()` on the same clip took 4.7 seconds. Compact 720p export wrote H.264 with AAC-LC stereo at 48 kHz, **File → Download subtitles** wrote the generated phrases as SRT, and the generated or transcribed captions were visible in decoded frames. These times depend on download speed and CPU load.
 
 ## Limits
 

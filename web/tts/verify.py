@@ -67,17 +67,6 @@ with sync_playwright() as pw:
     print('TTS', {'seconds': round(tts_s, 2), **info}, flush=True)
     assert info['audio'] >= 1 and info['text'] >= 3
 
-    spoken = page.evaluate("""async (script) => {
-      const {speakScript} = await import('./speech.js')
-      const t = performance.now()
-      const result = await speakScript(script, {voice:'af_heart'})
-      return {duration: result.duration, phrases: result.phrases, cached: result.cached,
-              loadAndSpeakMs: result.loadAndSpeakMs, wallMs: Math.round(performance.now()-t),
-              wavBytes: result.wav.size, frames: result.frames}
-    }""", SCRIPT)
-    print('SPEAK', spoken, flush=True)
-    assert spoken['cached'] and len(spoken['phrases']) == 3 and spoken['duration'] > 3
-
     def export_mp4(name):
         page.click('#export')
         page.wait_for_selector('#run')
@@ -102,6 +91,29 @@ with sync_playwright() as pw:
 
     export_mp4('voiceover')
 
+    page.click('#file')
+    page.wait_for_selector('#srt:enabled')
+    with page.expect_download(timeout=15000) as pending:
+        page.click('#srt')
+    srt_path = OUT / 'voiceover.srt'
+    pending.value.save_as(str(srt_path))
+    srt = srt_path.read_text()
+    print('SRT', srt.replace('\n', ' | '), flush=True)
+    assert 'Take One can speak a product launch from a script.' in srt
+    assert '-->' in srt
+    page.keyboard.press('Escape')
+
+    spoken = page.evaluate("""async (script) => {
+      await window.takeone.ready
+      const t = performance.now()
+      const result = await window.takeone.speakScript(script, {voice:'af_heart'})
+      return {duration: result.duration, phrases: result.phrases, cached: result.cached,
+              wallMs: Math.round(performance.now()-t), clipId: result.clipId,
+              captionIds: result.captionIds, frames: Math.round(result.duration*30)}
+    }""", SCRIPT)
+    print('SPEAK', spoken, flush=True)
+    assert spoken['cached'] and len(spoken['phrases']) == 3 and spoken['duration'] > 3
+
     if JFK and JFK.exists():
         page.click('#file')
         page.click('#blank')
@@ -125,12 +137,10 @@ with sync_playwright() as pw:
         page.wait_for_selector('.clip.text')
         shot(page, 'transcribe-captions.png')
         headless = page.evaluate("""async () => {
-          const {transcribeClips} = await import('./speech.js')
-          const {media} = await import('./media.js')
-          const audio = [...media.values()].find(a => a.kind === 'audio')
-          const p = {tall:false, tracks:[{type:'audio', clips:[{id:'c', kind:'audio', src:audio.id, start:0, len:audio.len, off:0}]}]}
+          const project = await window.takeone.getProject()
+          const audio = project.tracks.flatMap(t => t.clips).find(c => c.kind === 'audio')
           const t = performance.now()
-          const result = await transcribeClips(p, p.tracks[0].clips[0], {language:'en'})
+          const result = await window.takeone.transcribe(audio.id, {language:'en', apply:false})
           return {cues: result.cues.map(c => c.text), words: result.words.length, ms: Math.round(performance.now()-t)}
         }""")
         print('HEADLESS_ASR', headless, flush=True)
