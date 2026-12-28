@@ -1,6 +1,6 @@
 import {make,project,lane,cutRanges,clamp,end,FPS} from './edit.js'
 
-const words=s=>s.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[]
+export const words=s=>s.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[]
 const themes={
   motivation:'try failure fail risk build hard difficult impossible believe success learn never start change important முயற்சி வெற்றி தோல்வி கடினம் நம்பிக்கை முடியும்',
   engineering:'why how problem because machine design result speed motion motor data error fix எப்படி ஏன் இயந்திரம் பிரச்சினை',
@@ -9,11 +9,15 @@ const themes={
 function terms(theme,keywords){
   return new Set(words(keywords||themes[theme]||themes.story))
 }
+let localBytes
 async function kernel(bytes,n){
   if(!bytes){
-    const reply=await fetch(new URL('./blood-cuts.wasm',import.meta.url))
-    if(!reply.ok)throw Error('Shorts engine unavailable.')
-    bytes=await reply.arrayBuffer()
+    // Both themes and every checkpoint reuse the same local artifact.
+    localBytes??=fetch(new URL('./blood-cuts.wasm',import.meta.url)).then(reply=>{
+      if(!reply.ok)throw Error('Shorts engine unavailable.')
+      return reply.arrayBuffer()
+    }).catch(error=>{localBytes=null;throw error})
+    bytes=await localBytes
   }
   const {instance:{exports:e}}=await WebAssembly.instantiate(bytes)
   e.__wasm_call_ctors?.()
@@ -22,7 +26,9 @@ async function kernel(bytes,n){
   if(!a||!b)throw Error('Could not allocate short selection.')
   return {e,a,b,input:new Uint32Array(e.memory.buffer,a,size),out:new Uint32Array(e.memory.buffer,b,size+2)}
 }
-export async function rankShorts(cues,goal,{theme='motivation',keywords='',bytes}={}){
+// Return every start in source order. Each section sees its own bounds in
+// Blood, so an unresolved interval can never contribute to a neighbor's score.
+export async function scoreShorts(cues,goal,{theme='motivation',keywords='',bytes,split}={}){
   const n=cues.length
   if(!n)return []
   if(n>16000)throw Error('Choose a smaller subtitle range.')
@@ -33,10 +39,20 @@ export async function rankShorts(cues,goal,{theme='motivation',keywords='',bytes
     const w=words(c.text)
     input.set([c.start,end(c),w.length,w.filter(s=>match.has(s)).length,+/[.!?…।]["'”]?\s*$/u.test(c.text)],i*5)
   }
-  if(e.short_rank(a,n*5,b,n*2,goal)!==n)throw Error('Review overlapping captions or duration.')
-  const possible=cues.map((c,i)=>{
-    const j=out[i*2]
-    return {start:c.start,end:end(cues[j-1]),score:out[i*2+1],text:cues.slice(i,Math.min(j,i+3)).map(x=>x.text).join(' ').slice(0,148)}
+  const scores=[]
+  for(let i=0;i<n;){
+    let j=i+1
+    while(j<n&&!split?.(cues[j-1],cues[j]))j++
+    if(e.short_rank(a+20*i,(j-i)*5,b,(j-i)*2,goal)!==j-i)throw Error('Review overlapping captions or duration.')
+    for(let k=0;k<j-i;k++)scores.push({until:i+out[k*2],score:out[k*2+1]})
+    i=j
+  }
+  return scores
+}
+export async function rankShorts(cues,goal,options){
+  const scores=await scoreShorts(cues,goal,options)
+  const possible=scores.map(({until:j,score},i)=>{
+    return {start:cues[i].start,end:end(cues[j-1]),score,text:cues.slice(i,Math.min(j,i+3)).map(x=>x.text).join(' ').slice(0,148)}
   }).sort((a,b)=>b.score-a.score||a.start-b.start)
   const picks=[]
   for(const r of possible){

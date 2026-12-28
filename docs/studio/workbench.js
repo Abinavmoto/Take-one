@@ -1,4 +1,6 @@
+import {changeView} from './interview-store.js'
 import {openMotion,motionPanel} from './motion.js'
+import {interviewPanel} from './interview.js'
 import {shortPanel} from './shorts.js'
 import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,uid,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,subtitles,all} from './edit.js'
 import {media,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound} from './media.js'
@@ -116,8 +118,19 @@ function pause(){
   $('play').innerHTML=icon('play')
   $('play').title='Play (Space)'
 }
-function play(){
+let loadingSound=false
+async function play(){
   if(playing){pause();update();return}
+  if(loadingSound)return
+  if(p.interview){
+    const active=p
+    loadingSound=true
+    try{
+      const {draftAudio}=await import('./interview-batch.js')
+      await draftAudio(active,{preview:true,progress:notify})
+      if(p!==active||modal.open)return
+    }catch(e){notify(e.message);return}finally{loadingSound=false}
+  }
   if(f===duration(p)-1)f=0
   playing=true;initial=f;origin=performance.now()
   $('play').innerHTML=icon('pause');$('play').title='Pause (Space)'
@@ -225,13 +238,14 @@ function saveAs(blob,ext){
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 function fileMenu(){
-  title('Project',`<div class="menu"><button id="newDraft">Create with AI</button><button id="newShort">Make shorts</button><button id="fileMotion">Motion graphics</button>${p.previous?'<button id="restoreDraft">Restore previous edit</button>':''}<button id="blank">New project</button><button id="demo">Load slider–crank example</button><button id="gear">Load 60 s gear example</button>
+  title('Project',`<div class="menu"><button id="newDraft">Create with AI</button><button id="newShort">Make shorts</button><button id="openInterview">Interview index &amp; batch export</button><button id="fileMotion">Motion graphics</button>${p.previous?'<button id="restoreDraft">Restore previous edit</button>':''}<button id="blank">New project</button><button id="demo">Load slider–crank example</button><button id="gear">Load 60 s gear example</button>
     <button id="voiceover">Record voice-over</button><button id="fileCC">Transcribe to captions</button><button id="srt">Download subtitles (.srt)</button>
     <button id="still">Save preview frame (.png)</button><button id="benchmark">Run 1080p benchmark</button></div>
     <p>One project is saved in this browser. Keep your original files. Clearing site data removes this edit.</p>${foot}`)
   $('back').onclick=close
   $('newDraft').onclick=()=>openDirector(api)
   $('newShort').onclick=()=>shortPanel(api)
+  $('openInterview').onclick=()=>interviewPanel(api)
   $('fileMotion').onclick=()=>motionPanel(api)
   if(p.previous)$('restoreDraft').onclick=()=>{
     commit(()=>{p=p.previous;f=0;id=null});close()
@@ -270,7 +284,7 @@ $('play').onclick=play
 $('first').onclick=()=>seek(0)
 $('next').onclick=()=>seek(f+1)
 $('prev').onclick=()=>seek(f-1)
-$('ratio').onchange=()=>commit(()=>p.tall=$('ratio').value==='tall')
+$('ratio').onchange=()=>commit(()=>changeView(p,$('ratio').value==='tall'))
 $('guides').onclick=()=>$('guides').setAttribute('aria-pressed',String(!($('safe').hidden=!$('safe').hidden)))
 $('loop').onclick=()=>$('loop').setAttribute('aria-pressed',String(loop=!loop))
 $('full').onclick=async()=>{
@@ -332,7 +346,7 @@ async function init(){
   const query=new URLSearchParams(location.search)
   const [ready]=await Promise.allSettled([enableDesign(),initializeGPU(),openMotion()])
   if(ready.status==='rejected')notify(ready.reason.message)
-  if(query.get('shorts')==='1'||query.get('create')==='1'||query.get('record')==='1'||(query.get('design')==='1'&&ready.status==='fulfilled')){
+  if(query.get('interview')==='1'||query.get('shorts')==='1'||query.get('create')==='1'||query.get('record')==='1'||(query.get('design')==='1'&&ready.status==='fulfilled')){
     p=project(false);id=undefined
   }else if(query.get('lesson')==='gear'&&ready.status==='fulfilled'){
     p=designLesson();id=all(p).find(c=>c.kind==='model').id
@@ -358,7 +372,8 @@ async function init(){
   $('thumb').replaceChildren(thumb)
   wireTimeline(api);refresh()
   document.body.inert=false;document.body.dataset.ready='true'
-  if(query.get('shorts')==='1')shortPanel(api)
+  if(query.get('interview')==='1'||(p.interview&&!media.has(p.shortSource.src)))interviewPanel(api)
+  else if(query.get('shorts')==='1')shortPanel(api)
   else if(query.get('create')==='1')openDirector(api)
   else if(query.get('record')==='1')recordPanel(api)
   else if(query.get('benchmark')==='1'&&ready.status==='fulfilled')exportPanel(api,true)

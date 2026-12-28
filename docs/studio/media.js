@@ -1,3 +1,4 @@
+import {saveDraft} from './interview-store.js'
 import {renderInset} from './inset.js'
 import {renderMotion} from './motion.js'
 import {focusAt} from './focus.js'
@@ -115,13 +116,15 @@ export async function ingest(blob,name=blob.name,hint=0,id=uid(),kind){
   return a
 }
 export function sounds(p,inputs=media){
-  return p.tracks.flatMap(t=>t.muted?[]:t.clips.filter(c=>c.volume>0&&inputs.get(c.src)?.audio))
+  return p.tracks.flatMap(t=>t.muted?[]:t.clips.filter(c=>c.volume>0&&(inputs.get(c.src)?.audio||(p.interview&&inputs.get(c.src)?.interviewAudio))))
 }
 function schedule(p,ctx,from,clock=ctx.currentTime,inputs=media){
   const nodes=[]
   for(const c of sounds(p,inputs)){
-    const first=Math.max(from,c.start),off=source(c,first)/FPS,len=(c.start+c.len-first)/FPS
-    const src=ctx.createBufferSource();src.buffer=inputs.get(c.src).audio
+    const asset=inputs.get(c.src),slice=asset.audio?null:asset.interviewAudio
+    const first=Math.max(from,c.start),off=(source(c,first)-(slice?.start||0))/FPS,len=(c.start+c.len-first)/FPS
+    const src=ctx.createBufferSource();src.buffer=asset.audio||slice.buffer
+    if(slice&&(off<0||off+len>src.buffer.duration+.0001))throw Error('Refresh the interview audio before playing.')
     if(len<=0||off>=src.buffer.duration)continue
     const gain=ctx.createGain();gain.gain.value=c.volume
     src.connect(gain).connect(ctx.destination)
@@ -336,9 +339,15 @@ function store(mode,op){
     }
   })
 }
-export function save(p){
-  const files=[...media.values()].map(({id,name,hint,blob,kind,take,takeOffset,sync})=>({id,name,hint,blob,kind,take,takeOffset,sync}))
+export async function save(p){
+  const files=[...media.values()].map(({id,name,hint,blob,kind,take,takeOffset,sync,interviewDigest})=>{
+    // Keep large local interviews linked. Drafts and checkpoints remain
+    // available even after a reload where the source needs relinking.
+    if(interviewDigest&&blob.size>536870912)blob=null
+    return {id,name,hint,blob,kind,take,takeOffset,sync,interviewDigest}
+  })
   const data={p:structuredClone(p),files}
+  if(p.interview)await saveDraft(data.p)
   return store('readwrite',s=>s.put(data,'edit'))
 }
 export async function restore(){
@@ -349,7 +358,9 @@ export async function restore(){
   const loaded=[]
   try{
     for(const a of cached.files){
+      if(!a.blob&&a.interviewDigest)continue
       const item=await load(a.blob,a.name,a.hint||0,a.id,a.kind)
+      if(a.interviewDigest)item.interviewDigest=a.interviewDigest
       if(a.take)Object.assign(item,{take:a.take,takeOffset:a.takeOffset,sync:a.sync})
       loaded.push(item)
     }

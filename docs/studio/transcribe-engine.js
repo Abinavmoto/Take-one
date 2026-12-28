@@ -17,6 +17,10 @@ function pack(language){
   throw Error('Choose English or Tamil for transcription.')
 }
 
+export function speechPackVersion(language){
+  return [new URL(bloodURL).search,...pack(language).map(asset=>asset.hash)].join('/')
+}
+
 async function cacheStore(){
   try{return await caches.open(cacheName)}catch{return null}
 }
@@ -217,14 +221,18 @@ export async function fillerRanges(words,{language='en',signal=new AbortControll
   return prep.fillers(words,language)
 }
 
-export async function recognize(sources,{files=[],language='en',width=42,signal=new AbortController().signal,progress=()=>{}}={}){
-  signal.throwIfAborted()
+function checkSources(sources){
   if(!sources.length)throw Error('Choose a recording with speech.')
+  if(sources.some(s=>s.buffer?.sampleRate!==48000))throw Error('Use a 48 kHz project. Reimport or reload the clip.')
+}
+
+// The editor uses a one-shot session. Indexing a long interview reuses the
+// loaded model but finalizes a fresh recognizer for every padded interval.
+export async function openSpeechSession({files=[],language='en',signal=new AbortController().signal,progress=()=>{}}={}){
+  signal.throwIfAborted()
   const bundle=pack(language),ta=language==='ta',label=ta?'Tamil':'English'
   if(files.length&&files.length!==bundle.length)throw Error('Select all '+bundle.length+' files from the '+label+' pack.')
   const packBytes=bundle.reduce((n,a)=>n+a.bytes,0)
-  const total=sources.reduce((a,s)=>a+s.clip.len/FPS,0)
-  if(sources.some(s=>s.buffer?.sampleRate!==48000))throw Error('Use a 48 kHz project. Reimport or reload the clip.')
   const cache=await cacheStore()
   const prep=await processor(signal,cache),parts=[]
   let loaded=0,lastPct=-1
@@ -241,7 +249,13 @@ export async function recognize(sources,{files=[],language='en',width=42,signal=
   progress('Starting '+label+' speech recognition…',.36)
   const worker=ta?createTamilEngine(parts[0].data):createEngine(parts[0].data)
   const modelUrl=ta?null:URL.createObjectURL(parts[1].data)
-  const cues=[],timeline=[],fillers=[]
+  let busy=false,closed=false
+  function close(){
+    if(closed)return
+    closed=true
+    signal.removeEventListener('abort',close)
+    worker.terminate()
+  }
   try{
     if(ta){
       await ask(worker,signal,{action:'load',data:new Uint8Array(parts[4].data),
@@ -249,15 +263,41 @@ export async function recognize(sources,{files=[],language='en',width=42,signal=
     }else{
       worker.postMessage({action:'set',key:'logLevel',value:-1})
       const loaded=await ask(worker,signal,{action:'load',modelUrl})
-      URL.revokeObjectURL(modelUrl)
       if(loaded?.event!=='load'||loaded.result!==true)throw Error('Cannot open the English speech model.')
     }
     parts.forEach(p=>{p.data=null})
+    const cached=parts.every(p=>p.cached)&&await modelCached(language)
+    signal.throwIfAborted()
+    signal.addEventListener('abort',close,{once:true})
+    return {run,close,cached}
+  }catch(error){
+    close()
+    throw error
+  }finally{
+    if(modelUrl)URL.revokeObjectURL(modelUrl)
+  }
+
+  async function run(sources,{width=42,progress=()=>{}}={}){
+    signal.throwIfAborted()
+    if(closed||busy)throw Error('This speech session is closed or already in use.')
+    checkSources(sources)
+    busy=true
+    try{return await process(sources,width,progress)}
+    catch(error){
+      // A failed or timed out worker may still post a late reply.
+      close()
+      throw error
+    }finally{busy=false}
+  }
+  async function process(sources,width,progress){
+    const cues=[],timeline=[],fillers=[]
+    const total=sources.reduce((a,s)=>a+s.clip.len/FPS,0)
     let elapsed=0
-    for(const {clip,buffer} of sources){
+    for(const {clip,buffer,channel} of sources){
+      signal.throwIfAborted()
       const recognizerId=clip.id,sampleRate=16000
       const from=Math.round(clip.off*48000/FPS),to=Math.round((clip.off+clip.len)*48000/FPS)
-      const src=strongerChannel(buffer,from,to)
+      const src=channel==null?strongerChannel(buffer,from,to):buffer.getChannelData(channel).subarray(from,to)
       const size=Math.floor(src.length/3)
       if(!size)continue
       const words=[]
@@ -267,7 +307,7 @@ export async function recognize(sources,{files=[],language='en',width=42,signal=
           const count=tamilWindow(src,i,size-i),data=new Float32Array(count)
           for(let j=0;j<count;j+=block)data.set(prep.samples(src,i+j,Math.min(block,count-j),false),j)
           const pct=Math.floor(100*(elapsed+i/sampleRate)/total)
-          progress('Recognizing Tamil · '+pct+'%',.4+.6*pct/100)
+          progress('Recognizing Tamil · '+pct+'%',pct/100)
           if(!data.some(x=>Math.abs(x)>.0001)){i+=count;continue}
           const result=await ask(worker,signal,{action:'recognize',data})
           const frame=t=>Math.round((i+t*count/result.rows)*FPS/sampleRate)
@@ -294,7 +334,7 @@ export async function recognize(sources,{files=[],language='en',width=42,signal=
         for(let i=0;i<size;i+=block){
           const data=prep.samples(src,i,Math.min(block,size-i))
           const pct=Math.floor(100*(elapsed+i/sampleRate)/total)
-          progress('Recognizing speech · '+pct+'%',.4+.6*pct/100)
+          progress('Recognizing speech · '+pct+'%',pct/100)
           receive(await ask(worker,signal,{action:'audioChunk',recognizerId,sampleRate,data}))
         }
         receive(await ask(worker,signal,{action:'retrieveFinalResult',recognizerId}))
@@ -307,9 +347,17 @@ export async function recognize(sources,{files=[],language='en',width=42,signal=
       elapsed+=clip.len/FPS
     }
     progress('Building captions…',1)
-    return {cues,words:timeline,fillers,cached:parts.every(p=>p.cached)&&await modelCached(language)}
-  }finally{
-    worker.terminate()
-    if(modelUrl)URL.revokeObjectURL(modelUrl)
+    return {cues,words:timeline,fillers}
   }
+}
+
+export async function recognize(sources,options={}){
+  options.signal?.throwIfAborted()
+  checkSources(sources)
+  const session=await openSpeechSession(options)
+  try{
+    const result=await session.run(sources,{width:options.width,
+      progress:(message,fraction)=>options.progress?.(message,.4+.6*fraction)})
+    return {...result,cached:session.cached}
+  }finally{session.close()}
 }

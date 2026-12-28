@@ -2,6 +2,8 @@
 
 Choose **Transcribe**, pick English or தமிழ் (Tamil), then select a narration or video with decoded audio. Choose one clip or all edited clips on its track. In Director, enable **Transcribe** and choose the speech language before building a storyboard. Selecting a track transcribes its current in/out ranges and skips gaps. Run automatic pause removal first if desired. Review each timed line, play it back, correct it or clear it to omit it. **Add captions** creates a new text track in one undoable operation. An optional checkbox hides existing overlapping caption tracks. Other tracks are preserved. Choose a caption in the inspector to highlight a phrase and **File → Download subtitles** to save SRT.
 
+For a full interview use the [resumable index](../cuts/INTERVIEWS.md). It reuses one loaded model across independently finalized clips and preserves these same pack pins. The limits below apply to a single recognition call.
+
 ## Local processing
 
 English uses a **47.01 MB** pack. Clicking **Download & transcribe** gets two public files. Neither request contains audio. The engine verifies the exact sizes and SHA-256 digests before use. A different release requires updating the pins and retesting. Project audio stays on the device. The studio can cache the pack and Blood module in browser Cache Storage. If storage is unavailable, cleared or evicted, use the files again. The page itself still needs to be open or served locally.

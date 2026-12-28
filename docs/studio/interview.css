@@ -1,0 +1,59 @@
+#modal:has(#interviews){width:min(1130px,96vw);max-height:94dvh;padding:21px 24px 0}
+#modal:has(#interviews) h2{font-size:22px;letter-spacing:-.03em}
+#interviews{--muted:#b5b6c2;min-width:0}
+.ivRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+#interviews :is(input:not([type=checkbox]),select,textarea){height:34px;border:1px solid #393941;border-radius:6px;background:#121215;color:#eee;padding:6px 9px;width:auto;max-width:100%;min-width:0;font-size:13px}
+#interviews input[type=checkbox]{accent-color:var(--red)}
+#interviews :is(#ivSource,#ivQuery,#ivFocus){flex:1 1 140px}
+.ivFile{position:relative;display:inline-flex;align-items:center;justify-content:center;padding:7px 12px;overflow:hidden;border:1px solid #424249;border-radius:6px;background:#29292e}
+.ivFile input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.ivFile:focus-within{outline:2px solid var(--red)}
+#interviews .ivInfo{margin-top:10px;color:var(--muted);font-size:12px;line-height:1.5}
+#ivCoverage{font:12px OpenMono,monospace;color:#f6c4c9}
+#ivStatus{overflow-wrap:anywhere}
+#interviews summary{cursor:pointer;padding:10px 0;color:#d7d7df;font-weight:500}
+#ivStorage summary{font-size:12px;color:var(--muted)}
+.ivWork{display:grid;grid-template-columns:1.02fr 1fr;border-block:1px solid #fff2;padding:17px 0;gap:22px}
+.ivWork section{display:flex;flex-direction:column;gap:10px;min-width:0}
+.ivWork section+section{border-left:1px solid #fff2;padding-left:20px}
+#ivResults{overflow:auto;max-height:50vh;padding-right:5px}
+#ivResults h3{font-size:13px;letter-spacing:.01em;margin:0;padding:4px 0 9px;color:#fafafa}
+.ivColumns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#ivResults button[data-range]{width:100%;display:grid;justify-content:stretch;white-space:normal;text-align:left;padding:10px;margin-bottom:7px;gap:5px;background:#25252b;border:1px solid #ffffff12;border-radius:8px}
+#ivResults button[data-range]:hover{background:#32323a}
+#ivResults button[aria-pressed=true]{background:#3c1c26;border-color:#ae4054;color:#fff}
+#ivResults strong{color:#ff8e9a;font:11px OpenMono,monospace}
+#ivResults span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+#ivResults small{color:var(--muted);overflow-wrap:anywhere}
+#ivResults em{color:#f5bd80;font-size:11px;font-style:normal}
+.ivEmpty{background:#15151a;border-radius:9px;padding:22px;margin-top:4px}
+.ivEmpty b{font-size:16px}
+#ivPreview{object-fit:contain;aspect-ratio:16/9;max-height:28vh}
+#interviews :is(#ivIn,#ivOut){display:block;width:92px}
+#interviews label{color:#d9d9e0;font-size:12px;min-width:0}
+#ivLength{margin-left:auto;font-family:OpenMono,monospace}
+#ivText{overflow:auto;max-height:18vh;display:grid;gap:5px}
+#ivText p{margin:3px 0;font-size:12px;color:var(--muted)}
+.ivLine{display:grid;grid-template-columns:72px 19% 1fr;align-items:center;gap:6px}
+#interviews .ivLine textarea{height:48px;resize:vertical}
+.ivLine button{font:11px OpenMono,monospace;color:#ff8893}
+#interviews .ivCheck textarea{border-color:#bd8843}
+#ivDrafts .ivRow{margin:5px 0}
+#ivDrafts label{flex:1;overflow-wrap:anywhere}
+#ivDownloads{padding-top:12px}
+#ivDownloads a{color:#ff879b}
+#interviews footer{position:sticky;bottom:0;z-index:3;padding:12px 0;align-items:center;justify-content:space-between;margin:0;background:#1b1b20;border-top:1px solid #fff1;color:var(--muted);font-size:12px}
+@media(max-width:880px){
+ #modal:has(#interviews){padding:14px 13px 0}
+ .ivWork{grid-template-columns:minmax(0,1fr);gap:12px}
+ .ivWork section+section{border:0;padding:0}
+ #ivResults{max-height:34vh}
+ #ivText{max-height:27vh}
+ .ivColumns{gap:6px}
+ #ivResults button[data-range]{padding:7px}
+ .ivLine{grid-template-columns:58px 22% 1fr}
+}
+
+#ivHint{margin-right:auto;min-width:0;overflow-wrap:anywhere}
+#ivJump{color:#ffabb6}
+@media(max-width:560px){#interviews footer{flex-wrap:wrap;gap:6px}#ivHint{max-width:100%}}

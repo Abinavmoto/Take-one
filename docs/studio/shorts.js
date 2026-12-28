@@ -1,3 +1,4 @@
+import {interviewPanel} from './interview.js'
 import {media,ingest} from './media.js'
 import {FPS,clamp,end,parseSRT,frameText} from './edit.js'
 import {analyzeSources,speechFrames} from './analyze.js'
@@ -23,6 +24,7 @@ export function shortPanel(api){
       <section>
         <div class="cutTabs"><button data-tab="talk" aria-pressed="true">Talk or machine</button><button data-tab="demo" aria-pressed="false">Screen + webcam</button></div>
         ${pick('primaryAsset','Main video','video/*')}
+        <button id="indexInterview" class="outline">Index full interview · search &amp; batch export</button>
         <video id="cutPreview" playsinline controls preload="metadata"></video>
         <div class="cutRow">
           ${secondsInput('cutIn','In · seconds')} ${secondsInput('cutOut','Out · seconds')}
@@ -172,6 +174,10 @@ export function shortPanel(api){
     v.pause();v.removeAttribute('src');v.load()
     api.refresh()
   },{once:true})
+  el('indexInterview').onclick=()=>{
+    v.pause()
+    interviewPanel(api,main(),el('cutSrt').files[0])
+  }
   el('cutCancel').onclick=leave
   el('recordTake').onclick=()=>{api.close();setTimeout(()=>api.record(false),0)}
   el('primaryAsset').onchange=sourceChanged

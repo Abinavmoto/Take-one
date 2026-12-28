@@ -27,7 +27,7 @@ if(typeof registerProcessor==='function'){
 // MediaElementAudioSourceNode delegates demux and seek to the local browser.
 // Capture at normal speed. The output has an exact frame count. The in-point
 // follows the media playback clock and may differ by a device latency.
-export async function extractAudio(asset,start,len,{signal,progress=()=>{}}={}){
+export async function extractAudio(asset,start,len,{signal,progress=()=>{},interview=false}={}){
   const aborted=()=>new DOMException('Audio capture cancelled.','AbortError')
   if(signal?.aborted)throw aborted()
   if(!Number.isSafeInteger(start)||start<0||!Number.isSafeInteger(len)||len<1||len>300*FPS)
@@ -85,6 +85,15 @@ export async function extractAudio(asset,start,len,{signal,progress=()=>{}}={}){
             },start*1000/rate)
             if(pos+n>=want){
               const result=clock.finish(duration*1000)
+              // For indexing, silence is a valid checkpoint only when the
+              // browser confirms that a real audio stream was decoded.
+              if(interview&&result){
+                if(result.sync.missing>.002||result.sync.offset>1/FPS||result.sync.tail>.002||
+                    media.currentTime<from+duration-.15)
+                  throw Error('Missing playback samples. Keep the tab active and retry this interval.')
+                if(!audible&&(media.webkitAudioDecodedByteCount>0||media.audioTracks?.length||media.mozHasAudio))
+                  audible=true
+              }
               if(!result||!audible)throw Error('No audible samples in this range. Choose a different range or add a separate soundtrack.')
               progress('Audio ready',1)
               resolve(result.blob)

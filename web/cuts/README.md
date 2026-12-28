@@ -2,6 +2,10 @@
 
 [Open Make shorts](https://abinavmoto.github.io/Take-one/docs/studio/?shorts=1) in a current desktop browser. The same tool is under **File → Make shorts**. Keep your source files. Save the final movie before replacing an edit. The editor stores one project and its preceding timeline locally, subject to browser storage quotas.
 
+## Index an entire interview
+
+Use **Index full interview** for a searchable, resumable local index. The [interview guide](INTERVIEWS.md) covers speech packs, offline recovery, context review, independent timelines and batch exports. The steps below describe the separate, quick range editor.
+
 ## Start with an interview
 
 1. Select **Talk or machine**. Choose an existing video or use **+** next to **Main video**. A time range is measured in seconds from the beginning of the recording. Play the range to listen to the original audio. You can also pause and use **Set in here** and **Set out here**.
@@ -12,7 +16,7 @@
 6. **Build timeline** makes an editable draft. Check the preview, spelling, timing, crop, levels and attribution. Undo or **File → Restore previous edit** returns to the earlier timeline. Use **Export** for 16:9, 9:16 or both. The Blood encoder writes H.264 and ALAC. Compact can use AAC on compatible hosts. Test the file with the publishing platform before posting.
 7. Reopen **Make shorts** and select **Reuse last suggestions** for a second cut from the same source. Suggested ranges are available in the same tab until reload. After reload, the edit keeps the source range and timeline clips. To search again, reload the SRT or use the local speech pack.
 
-### Long recordings
+### Long recordings in the quick range editor
 
 The browser needs to support the original container and codecs. Video metadata is accepted up to eight hours. A timeline can hold an hour. For files over 512 MiB or 15 minutes, the studio avoids decoding the entire soundtrack into RAM. Use **Make shorts**, select a window of up to five minutes, and keep the tab active while Web Audio reads it at playback speed. The in-point may vary by device latency. Ordinary imports outside this tool need a separate audio track for these sources. Monitor storage before saving large source files. The separate microphone route supports audio up to one hour and 512 MiB, subject to available memory.
 

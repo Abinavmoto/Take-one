@@ -4,6 +4,8 @@
 
 Make an engineering video locally. Open [Take One Studio](https://abinavmoto.github.io/Take-one/docs/studio/) in a desktop browser. Record screen, camera and voice, edit a multitrack timeline and export a 1080p MP4. The geometry engine, speech filters, pause classifier, compressed H.264 encoder and MP4 writer run [Blood](https://blood-lang.org/) compiled to WebAssembly.
 
+**[Index an entire interview](web/cuts/INTERVIEWS.md)** · Run `python3 scripts/interview.py` or open **File → Interview index & batch export** in this build. Search local English or Tamil speech and timed subtitles, check answers against the original, and queue reviewed edits in both orientations. A saved checkpoint survives a reload while browser storage is available.
+
 **[Turn a long talk into shorts](web/cuts/)** · Load timed subtitles or transcribe a selected range in English or Tamil. Review up to five continuous excerpts, keep the speaker's own words, choose a look and build a timeline. For a walkthrough, select **Screen + webcam** and add a separate mic. For a machine, [track a part with Covryn](web/tracking/) and attach [a motion graphic](web/motion/).
 
 [Mac renderer installer](https://github.com/Abinavmoto/Take-one/releases/download/v0.1.0-alpha.1/Take-One-0.1.0-alpha.1-macOS-arm64-unsigned.pkg) (unsigned alpha) · [Website](https://abinavmoto.github.io/Take-one/) · [Try the studio](https://abinavmoto.github.io/Take-one/docs/studio/) · [Build for Mac](#start-on-a-mac) · [Codex MCP](mcp/README.md) · [Portable renderer](portable/README.md) · [Recording setup](CAST-SETUP.md)

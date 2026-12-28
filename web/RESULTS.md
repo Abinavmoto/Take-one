@@ -2,6 +2,42 @@
 
 Tested 27 December 2026 on shared Linux x86-64 with Chromium 158.0.8127.0, GPU acceleration disabled. The editor ran from localhost. All movie encoding, assembly and speech processing ran locally. FFprobe and FFmpeg were independent test tools for inspecting streams, decoding frames and comparing samples. They are absent from the studio runtime.
 
+## Local interview indexing · 28 December 2026
+
+[Interview guide](cuts/INTERVIEWS.md) · Linux x86-64 shared host, Chromium 158.0.8127.0, GPU disabled. The two-hour fixture has a static 1080p picture at 1 fps and three inserts of the same approximately 11-second English reference speech. One insert straddles minute 60. The remaining audio is silence. These single runs establish checkpoint coverage and recovery on a long time axis. They cannot predict throughput, recognition quality, or the editorial value of highlights on a two-hour conversation.
+
+| Check | Observed |
+| --- | --- |
+| Full two-hour WebM with speech pack | 60/60 cores, 56 silent, 66 merged words and one flagged join. Paused after core 1, reloaded and completed the remaining 59. Zero external requests. 96.202 s including the restart and cache check. |
+| Warm speech cache | 26.3 ms to verify and reuse all 60 checkpoint rows for the sparse fixture. No recognition calls. File verification and UI startup are separate. |
+| Process-tree memory | Two-hour sparse run peaked at 836.62 MiB PSS and 1,106.68 MiB summed RSS over 438 samples. This includes browser startup and the model. Summed RSS double-counts shared pages. |
+| Continuous speech control | A separate 120-second clip looping the English reference yielded 241 words in 50.296 s including model initialization and cached reload. Peak 841.06 MiB PSS. This short file used Studio's decoded audio path. |
+| Audio reader only | On another two-hour WebM containing one reference insert every 120 seconds, all 60 intervals returned the requested sample counts in 95.943 s. No inference. WebM/Opus and MP4/AAC pulse fixtures were within 55 samples at 48 kHz. Missing packets were reported, verified silence was retained and forced playback fallback worked. |
+| Search and ranking | Node 24.24.0, 18,000 synthetic words, 4,500 cues, 30 queries and 30 single-theme rankings. Merge 23.35 ms. Index plus first phrase search 14.43 ms. Warm p95 phrase search 3.49 ms. Median rerank 58.13 ms, p95 138.62 ms. These measurements exclude UI drawing and recognition. |
+| Speech recovery | Verified cross-tab writer exclusion and interruption before and after an IndexedDB commit. Padded English fixture had 1 word edit out of 22 per repeat. Padded Tamil fixture had 4 out of 13 per repeat. Check words and seams manually. |
+| Editor and export | SRT search found a 45 s answer crossing minute 60. Corrected text and timeline name survived reload. Five separate 0.2 s cuts rendered as 10 Blood H.264/ALAC 1080p movies in both orientations. Interrupted during job 2 and resumed without rewriting job 1. Independent FFmpeg decode and FFprobe checks passed for every movie with six frames each. Cross-correlation against source audio measured 7.04 ms displacement for all ten. |
+
+The queue test used a real browser origin-private directory in place of the system picker. It checks the worker, streaming files, receipts, sidecars and resume logic. The short exports do not measure minute-long batch speed. The audio was compared to decoded source speech, not a physical camera. A real interview, Mac hardware, platform compatibility, and human review of top-five quality are outstanding. For a real editorial benchmark, label answers with surrounding qualifications before viewing the results. Aim for at least four usable suggestions among five per theme with no materially misleading cuts. Sample 15 minutes of speech across the beginning, middle, end, technical vocabulary and speaker changes. Report word errors and missed terminology separately.
+
+### Reproduce the interview checks
+
+Use the [pinned speech fixtures](transcription/README.md), Python Playwright, NumPy, Linux psutil for memory sampling, FFmpeg with VP9, H.264, AAC and Opus, FFprobe, Node 24 and Chromium. Use an empty temporary directory. The synthetic subtitle text tests timing only and does not describe the spoken fixture.
+
+```sh
+export CHROMIUM=/path/to/chromium
+speech=/path/to/english-fixtures
+tmp="$(mktemp -d)"
+INTERVIEW_BENCH=1 node --test web/cuts/*.test.mjs web/cuts/check.mjs web/transcription/*.test.mjs web/transcription/check.mjs
+python3 web/tests/interview_audio.py
+python3 web/tests/interview_speech.py "$speech"
+ASR_TAMIL=1 python3 web/tests/interview_speech.py /path/to/tamil-fixtures
+sh web/tests/interview_fixture.sh "$speech/jfk.wav" "$tmp/two.webm"
+python3 web/tests/interview_memory.py -- python3 web/tests/interview_long.py "$tmp/two.webm" "$speech"
+INTERVIEW_SIZE=1080 python3 web/tests/interview.py "$tmp/two.webm"
+```
+
+To test another video, pass its path to `interview_long.py`. Omit the fixture directory for audio extraction only. The test expects a local source with a playable audio track. Recognition and manual quality scoring require distinct checks. FFmpeg and FFprobe are used only by the test tooling.
+
 ## Real machine footage at 1080p
 
 The test uses **02:00–03:00** of [The Barrett Adding Machine](https://commons.wikimedia.org/wiki/File:The_Barrett_Adding_Machine.webm) by Jaap Scherphuis, listed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Changes include a one-minute excerpt, a tracked 1.08× crop, an animated title, a keypad callout, an end credit and a new encoding. The original has 1920 × 1080 VP9 video and Opus audio. No source media is bundled with this repository.
@@ -23,7 +59,7 @@ To repeat the production test, save the [original WebM](https://upload.wikimedia
 CHROMIUM=/path/to/chromium OPENBLAS_NUM_THREADS=1 python3 web/tests/machine.py /tmp/take-one balanced 60 /path/to/adding.webm
 ```
 
-**Editing checks** used [Make shorts](cuts/) to remove a reviewed filler and restore the previous edit, then combined two instances of a video fixture with a separate microphone WAV, an offset of +0.1 s for the camera and −0.1 s for the mic, B-roll, tracking, signature and title. The saved edit reloaded and rendered all 90 frames at 640 × 360. The English speech-to-short path produced the expected 22 reference words. See [speech fixtures](transcription/) for separate English and Tamil results. The long-source path skipped full audio decoding for a padded 538,788,872-byte fixture and read a 1.5-second, 72,000-frame WAV. This exercises the file-size threshold only. Multi-hour recordings and real independent webcam hardware remain field checks.
+**Editing checks** used [Make shorts](cuts/) to remove a reviewed filler and restore the previous edit, then combined two instances of a video fixture with a separate microphone WAV, an offset of +0.1 s for the camera and −0.1 s for the mic, B-roll, tracking, signature and title. The saved edit reloaded and rendered all 90 frames at 640 × 360. The English speech-to-short path produced the expected 22 reference words. See [speech fixtures](transcription/) for separate English and Tamil results. The long-source path skipped full audio decoding for a padded 538,788,872-byte fixture and read a 1.5-second, 72,000-frame WAV. This exercises the file-size threshold only. The two-hour synthetic interview check is documented above. Real interviews and independent webcam hardware remain field checks.
 
 ## A synthetic minute at 1080p
 
@@ -79,7 +115,7 @@ PSNR compares the first independently decoded RGB frame with its original canvas
 
 ## Operating limits
 
-Use a Chromium desktop browser for testing. Oversized H.264 streams and ALAC in MP4 can exceed player capabilities. Try Compact for distribution. On this build the browser lacked AAC encoding, so Compact used ALAC for the sound test. AAC and hardware acceleration remain unverified. The file picker streams directly to the chosen destination. Without that API, output is capped at 512 MiB in memory. Video files over 512 MiB or 15 minutes use the [range audio workflow](cuts/). Other source files are limited to 512 MiB, OBJ to 8 MB, and timelines to an hour. Decoded audio, the offline mix, artwork and video frames still consume memory. Use short takes. This is an alpha, with no measured performance on Apple Silicon.
+Use a Chromium desktop browser for testing. Oversized H.264 streams and ALAC in MP4 can exceed player capabilities. Try Compact for distribution. On this build the browser lacked AAC encoding, so Compact used ALAC for the sound test. AAC and hardware acceleration remain unverified. The file picker streams directly to the chosen destination. Without that API, output is capped at 512 MiB in memory. Video files over 512 MiB or 15 minutes use the [interview index](cuts/INTERVIEWS.md) or [range audio workflow](cuts/). Other source files are limited to 512 MiB, OBJ to 8 MB, and timelines to an hour. Decoded audio, the offline mix, artwork and video frames still consume memory. Use short takes. This is an alpha, with no measured performance on Apple Silicon.
 
 ## Reproduce from the repository root
 

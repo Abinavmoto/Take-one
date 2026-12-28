@@ -1,3 +1,4 @@
+import {changeView} from './interview-store.js'
 import {videoPool} from './fast-video.js'
 import {benchmarkScene} from './lesson.js'
 import {gpuStatus} from './gpu.js'
@@ -7,6 +8,10 @@ import {prepare,draw,mix,stopSound} from './media.js'
 // Render at delivery resolution, independent of the CSS size, preview scale or
 // monitor refresh rate. Keep at most two unacknowledged frames in flight.
 export async function render(p,{short=1080,mode='blood',file=null,audioSources,signal,progress=()=>{},onFrame}={}){
+  if(p.interview&&!audioSources){
+    const {draftAudio}=await import('./interview-batch.js')
+    audioSources=await draftAudio(p,{signal})
+  }
   const start=performance.now(),frames=duration(p),long=short*16/9
   const [width,height]=p.tall?[short,long]:[long,short]
   const canvas=document.createElement('canvas')
@@ -90,7 +95,7 @@ async function renderPair({p,modal,title,close,refresh},mode,short,base){
     for(const [i,view] of views.entries()){
       signal.throwIfAborted()
       const project=structuredClone(p)
-      project.tall=i===1
+      changeView(project,i===1)
       const label=(i+1)+' of 2 · '+view.label+' · '
       info.textContent=label+'Preparing audio and video…'
       const result=await render(project,{short,mode,signal,progress:m=>{
