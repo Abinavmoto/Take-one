@@ -21,6 +21,8 @@ Open the studio over HTTP, for example `python3 -m http.server 8000 --bind 127.0
 | `await takeone.parts(modelClipId)` | Named parts from `mesh.parts` |
 | `await takeone.addCallout(modelClipId, {part, text, time, duration})` | Add a part callout on a Motion track, same as Inspector → Part callouts |
 | `await takeone.export({short, mode, audio, download, onProgress})` | Render an MP4. Resolves with `blob`, `arrayBuffer`, `progress`, duration and stream info |
+| `await takeone.speakScript(script, {voice, captions}?)` | Speak a script locally, place the WAV on the timeline, and add phrase-timed captions unless `captions` is false |
+| `await takeone.transcribe(clipId, {language, apply}?)` | Transcribe an imported audio or video clip locally. Adds editable caption clips unless `apply` is false |
 
 Export defaults match the panel: 1080p, Compact (`compact`) and AAC-LC, the X-ready choice. `short` is 360, 720 or 1080. `mode` is `compact`, `balanced` or `blood`. `download: true` also saves the file. `onProgress({processed, frames, size, elapsed})` runs in the page.
 
@@ -125,4 +127,4 @@ The test runs the same sequence in headless Chrome and uses ffprobe to confirm H
 
 ## Limits
 
-The API covers project load, import, clips, keys, part callouts and MP4 export. It does not drive recording, Interviews, transcription or the 3D designer. URL import follows the browser CORS rules. `loadProject` does not embed media bytes. Export still uses the studio renderer, so a missing encoder or a movie over the in-memory download limit rejects with the same message as the export panel.
+The API covers project load, import, clips, keys, part callouts, local voice-over, local transcription and MP4 export. It does not drive recording, Interviews or the 3D designer. URL import follows the browser CORS rules. `loadProject` does not embed media bytes. Export still uses the studio renderer, so a missing encoder or a movie over the in-memory download limit rejects with the same message as the export panel. The first `speakScript` or `transcribe` call downloads the matching speech pack; later calls reuse the cache.

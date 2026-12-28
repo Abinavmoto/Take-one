@@ -20,7 +20,7 @@ Run **Start Studio.command** on a Mac with Python 3 or run `python3 scripts/inte
 | Edit | Choose a clip and link overlapping picture, audio and caption clips. Moving, splitting, duplicating and removing a group uses one undo step. Edge trims remain individual. Ripple delete closes the selected time span across **every** track, including hidden tracks. Use Undo to reverse it. |
 | Effects | Add a motion graphic, title or 3D design. Keyframe the selected clip or follow a visual detail with Covryn. |
 | Color | Inspect the sampled program RGB histogram and adjust brightness, contrast and saturation. Preview bypass affects only the selected clip and always leaves the exported grade intact. |
-| Audio | Control track gain, mute and solo for both playback and export. Use the Inspector for clip volume. Review pauses, transcribe or record a voice-over. |
+| Audio | Control track gain, mute and solo for both playback and export. Use the Inspector for clip volume. Review pauses, transcribe, generate a voice-over from a script, or record a voice-over. |
 | Deliver | Save a frame, subtitles, a single MP4 or both views. Open the interview queue for reviewed drafts. Blood encodes H.264 and packages the movie locally. |
 
 On a narrow display the **More** menu contains Effects, Color, Audio and Deliver. Use the media and Inspector buttons above the viewer to reopen a panel. Use Escape to dismiss it. Resize the timeline by dragging its separator or focusing it and using the up and down arrow keys.

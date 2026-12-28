@@ -75,7 +75,7 @@ export function openDirector(api){
         <div class="dMedia"><strong>Source files</strong><span class="push"></span>
          <button id="dRecord">Record</button><button id="dVoice">Voice-over</button>
          <button id="browse">+ Import</button>
-         <input type="file" hidden multiple id="dFiles" accept="image/*,audio/*,video/*,.obj,.mtl,.glb,.gltf"></div>
+         <input type="file" hidden multiple id="dFiles" accept="image/*,audio/*,video/*,.obj,.mtl,.glb,.gltf,.step,.stp"></div>
         <div id="dAssets"></div>
         <div id="dLong" hidden><p>Long recordings provide picture only in a storyboard. Use Interviews to keep the original sound and search the transcript.</p>
           <button class="outline" id="dIndexLong">Open recording in Interviews</button></div>
@@ -184,7 +184,7 @@ export function openDirector(api){
     language.onchange()
     function sourceList(){
       const list=$('dAssets')
-      list.innerHTML=media.size?[...media.values()].map(a=>`<label><input type="checkbox" data-source="${esc(a.id)}" ${cfg.ids.has(a.id)?'checked':''}><span>${esc(a.name)}</span><small>${a.kind} ${a.video||a.audio?sec(a.len)+'s':''}</small></label>`).join(''):'<small>Optional for 3D. Import footage, voice, images or an OBJ.</small>'
+      list.innerHTML=media.size?[...media.values()].map(a=>`<label><input type="checkbox" data-source="${esc(a.id)}" ${cfg.ids.has(a.id)?'checked':''}><span>${esc(a.name)}</span><small>${a.kind} ${a.video||a.audio?sec(a.len)+'s':''}</small></label>`).join(''):'<small>Optional for 3D. Import footage, voice, images, an OBJ or a STEP file.</small>'
       for(const c of list.querySelectorAll('input'))c.onchange=()=>{
         const id=c.dataset.source
         if(c.checked){cfg.ids.add(id);if(!cfg.audio&&media.get(id)?.audio)cfg.audio=id}
@@ -206,7 +206,7 @@ export function openDirector(api){
         if(disposed)break
         if(/\.mtl$/i.test(file.name))continue
         try{
-          const a=await ingest(file,file.name,0,undefined,undefined,libraries)
+          const a=await ingest(file,file.name,0,undefined,undefined,libraries,message=>{if(!disposed)build.textContent=message})
           cfg.ids.add(a.id)
           if(a.audio&&(!cfg.audio||a.kind==='audio'))cfg.audio=a.id
           const silent=silentVideoNote(a)

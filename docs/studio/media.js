@@ -5,6 +5,7 @@ import {renderMotion} from './motion.js'
 import {FPS,uid,active,source,clamp,evaluated,duration} from './edit.js'
 import {renderModel,parseOBJ,parseMTL,modelPixels,paintPixels,drawBackdrop,locatePart} from './model.js'
 import {loadGLTF} from './gltf.js'
+import {parseSTEP,stepFile} from './step.js'
 export const media=new Map()
 export const offline=new Map()
 export async function relinkLocal(id,file){
@@ -52,7 +53,7 @@ export function clearMedia(){
   media.clear();offline.clear()
 }
 function kindOf(blob,name){
-  if(/\.(obj|glb|gltf)$/i.test(name))return 'model'
+  if(/\.(obj|glb|gltf)$/i.test(name)||stepFile(name))return 'model'
   const type=blob.type.split('/')[0]
   if(['image','audio','video'].includes(type))return type
   if(/\.(mov|mp4|webm|m4v|ogv|mkv)$/i.test(name))return 'video'
@@ -154,14 +155,16 @@ function companion(text,name,libraries){
 export function wantsLibrary(asset,name){
   return asset.kind==='model'&&!asset.mtl&&!!asset.missingMTL&&base(asset.missingMTL)===base(name)
 }
-async function load(blob,name,hint,id,kind,libraries=[]){
+async function load(blob,name,hint,id,kind,libraries=[],progress){
   if(!Number.isFinite(hint)||hint<0)throw Error('Invalid capture duration.')
   kind=kind||kindOf(blob,name)
-  if(!['image','audio','video','model'].includes(kind))throw Error('Use a browser-readable video, image, audio file, 3D model (OBJ, GLB, glTF), SRT or TXT script.')
+  if(!['image','audio','video','model'].includes(kind))throw Error('Use a browser-readable video, image, audio file, 3D model (OBJ, GLB, glTF, STEP), SRT or TXT script.')
   if(kind!=='video'&&blob.size>536870912)throw Error('Choose a file under 512 MiB.')
   const a={id,kind,blob,name,hint,len:180}
   try{
-    if(kind==='model'&&/\.(glb|gltf)$/i.test(name)){
+    if(kind==='model'&&stepFile(name)){
+      a.mesh=await parseSTEP(blob,{name,progress})
+    }else if(kind==='model'&&/\.(glb|gltf)$/i.test(name)){
       if(blob.size>64e6)throw Error('GLB or glTF must be smaller than 64 MB.')
       a.mesh=await loadGLTF(await blob.arrayBuffer())
     }else if(kind==='model'){
@@ -225,8 +228,8 @@ async function load(blob,name,hint,id,kind,libraries=[]){
 }
 // `libraries` are imported .mtl files as [{name, text}]. An OBJ keeps the
 // one it uses, and saved projects store its text with the OBJ.
-export async function ingest(blob,name=blob.name,hint=0,id=uid(),kind,libraries){
-  const a=await load(blob,name,hint,id,kind,libraries)
+export async function ingest(blob,name=blob.name,hint=0,id=uid(),kind,libraries,progress){
+  const a=await load(blob,name,hint,id,kind,libraries,progress)
   if(media.has(id))release(media.get(id))
   media.set(id,a);offline.delete(id)
   return a
@@ -481,7 +484,7 @@ function partAnchor(scenes,m,w,h,placed){
   for(const {c,seconds} of scenes){
     const at=locatePart(w,h,seconds,modelParams(c),m.part,m.at)
     const x=px=>.5+c.x/100+(px/w-.5)*c.scale,y=py=>.5+c.y/100+(py/h-.5)*c.scale
-    if(at)return {x:x(at.x),y:y(at.y),cx:x(at.cx),cy:y(at.cy),visible:at.visible,placed}
+    if(at)return {x:x(at.x),y:y(at.y),cx:x(at.cx),cy:y(at.cy),vx:x(at.vx??at.x),vy:y(at.vy??at.y),visible:at.visible,hidden:!!at.hidden,placed}
   }
   return null
 }
