@@ -150,6 +150,10 @@ Height runs from 0 to 1 down the canvas. Size runs from 0.5 to 1.5. Timings use 
 
 [Core and caption tests](tests/README.md) cover the mixer, timing, text, geometry and generated scenes. [MCP tests](mcp/README.md) use an isolated client and a CLI fixture. [Portable tests](portable/README.md) inspect the rendered output. On macOS, Verify.command also checks native libraries and decodes two frames of a freshly encoded one-second MP4. Try a short non-sensitive recording before a full session.
 
+## License
+
+Take One is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). Third-party software, models, fonts and media are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Credits
 
 - [Bloodline](https://github.com/iway1/bloodline/tree/2d64b81ef3962d3575af74569ba1892541be1d3b) by Isaac Way, adapted for Take One. [MIT license](studio/LICENSE).

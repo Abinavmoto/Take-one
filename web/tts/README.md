@@ -48,4 +48,4 @@ Headless Chrome 157 on shared Linux x86-64 opened the studio with no Kokoro or V
 
 ## License notices
 
-kokoro-js and Kokoro-82M declare Apache License 2.0. ONNX Runtime and Transformers.js are MIT. Models and runtime files are downloaded separately and are not checked in.
+kokoro-js and Kokoro-82M declare Apache License 2.0. Transformers.js 3.5.1 is Apache-2.0. ONNX Runtime is MIT. The speech pack also loads phonemizer (Apache-2.0) and eSpeak NG (GPL-3.0) inside `kokoro.web.js`. Models and runtime files are downloaded separately and are not checked in. See [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
