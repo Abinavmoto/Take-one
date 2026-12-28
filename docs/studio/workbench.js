@@ -335,7 +335,7 @@ function library(){
   for(const a of media.values()){
     const b=document.createElement('button')
     b.className='asset';b.title=a.rangeAudio?'Open interview · '+a.name:'Add '+a.name+' at playhead'
-    const detail=a.rangeAudio?'Interview · '+frameText(a.len).slice(0,-3):a.kind+' · '+(a.len/FPS).toFixed(1)+' s'
+    const detail=a.rangeAudio?'Interview · '+frameText(a.len).slice(0,-3):a.mesh?.format==='step'?'STEP · '+a.mesh.parts.length+' parts':a.kind+' · '+(a.len/FPS).toFixed(1)+' s'
     b.innerHTML=`<span>${esc(a.name)}<small>${detail}</small></span>`
     b.prepend(thumb(a))
     b.onclick=()=>{
@@ -370,7 +370,7 @@ async function importOne(file){
 }
 async function importFiles(files){
   if(!files.length||modal.open)return
-  title('Reading local files','<progress></progress>')
+  title('Reading local files','<progress></progress><p id="importStatus" role="status"></p>')
   modal.oncancel=e=>e.preventDefault()
   const items=[],long=[],captions=[],errors=[],libraries=[]
   for(const file of files.filter(file=>/\.mtl$/i.test(file.name))){
@@ -382,7 +382,12 @@ async function importFiles(files){
     try{
       if(/\.srt$/i.test(file.name)){captions.push(file);continue}
       if(/\.mtl$/i.test(file.name))continue
-      const a=await ingest(file,file.name,0,undefined,undefined,libraries)
+      const a=await ingest(file,file.name,0,undefined,undefined,libraries,(message,share)=>{
+        const bar=modal.querySelector('progress'),line=$('importStatus')
+        if(!bar||!line)return
+        line.textContent=file.name+' · '+message
+        if(share===undefined)bar.removeAttribute('value');else bar.value=share
+      })
       if(a.rangeAudio){long.push(a);continue}
       items.push(a)
       if(a.kind==='video'&&!a.audio)errors.push(file.name+' has no decodable audio. Add a separate WAV track if needed.')

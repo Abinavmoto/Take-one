@@ -120,17 +120,35 @@ function geometry(radius,rod,mesh,draft) {
     push(c,n,m);push(d,n,m);push(a,n,m)
   }
   if(mesh){
-    const {vertices:v,indices:f}=mesh
-    if(!Array.isArray(v)||!Array.isArray(f)||v.length>300000||f.length>300000||
+    // CAD imports carry typed arrays, vertex normals and triangle colours.
+    const {vertices:v,indices:f,normals:nv,colors}=mesh
+    const list=a=>Array.isArray(a)||a instanceof Float32Array||a instanceof Uint32Array
+    const limit=mesh.format==='step'?1800000:300000
+    if(!list(v)||!list(f)||v.length>limit||f.length>limit||
       !v.length||v.length%3||!f.length||f.length%3||v.some(t=>!Number.isFinite(t)||abs(t)>1e12)||
-      f.some(t=>!Number.isInteger(t)||t<0||t>=v.length/3)) throw Error('Invalid model data.')
+      f.some(t=>!Number.isInteger(t)||t<0||t>=v.length/3)||nv&&nv.length!==v.length||
+      colors&&colors.length!==f.length) throw Error('Invalid model data.')
     const {center,size}=bounds(v)
     const pt=i=>[(v[3*i]-center[0])*size,(v[3*i+1]-center[1])*size,(v[3*i+2]-center[2])*size]
-    for(let i=0;i<f.length;i+=3){
-      group=mesh.groups?.[i/3]||FIX
-      tri(pt(f[i]),pt(f[i+1]),pt(f[i+2]),mesh.materials?.[i/3]||red)
+    if(!nv&&!colors){
+      for(let i=0;i<f.length;i+=3){
+        group=mesh.groups?.[i/3]||FIX
+        tri(pt(f[i]),pt(f[i+1]),pt(f[i+2]),mesh.materials?.[i/3]||red)
+      }
+      return new Float32Array(data)
     }
-    return new Float32Array(data)
+    const out=new Float32Array(f.length*11)
+    for(let i=0,o=0;i<f.length;i+=3){
+      const a=pt(f[i]),b=pt(f[i+1]),c=pt(f[i+2])
+      const flat=normalize(cross(minus(b,a),minus(c,a)))
+      const m=colors&&colors[i]>=0?[colors[i],colors[i+1],colors[i+2],.3]:mesh.materials?.[i/3]||red
+      for(const [k,p] of [a,b,c].entries()){
+        const j=3*f[i+k],n=nv&&(nv[j]||nv[j+1]||nv[j+2])?[nv[j],nv[j+1],nv[j+2]]:flat
+        out.set(p,o);out.set(n,o+3);out.set(m,o+6);out[o+10]=mesh.groups?.[i/3]||FIX
+        o+=11
+      }
+    }
+    return out
   }
 
   // Closed surface of revolution with square or bevelled shoulders.
