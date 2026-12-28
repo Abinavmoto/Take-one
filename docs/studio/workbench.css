@@ -88,12 +88,15 @@ main:fullscreen{background:black}
 #properties{padding:0;flex:1}
 .group{padding:13px 15px;border-bottom:1px solid var(--line)}
 .group h4:first-child{margin:0 0 10px}
-.group .row{gap:6px;justify-content:space-between;min-height:33px}
-.group input[type=range]{flex:1}
-.row>span:first-child{min-width:70px}
-.group output{width:39px;text-align:right}
-.group input[type=number]{width:78px}
-.group input[type=text]{width:100%}
+.group .row{gap:6px;justify-content:space-between;align-items:center;min-height:33px;flex-wrap:wrap}
+.group input[type=range]{flex:1 1 72px;min-width:56px}
+.row>span:first-child,.group label.row>span:first-child{flex:0 0 auto;min-width:0;max-width:100%;white-space:normal;line-height:1.25}
+.group .row.check{justify-content:flex-start;gap:8px}
+.group .row.check span{flex:1 1 auto}
+.group select,.group input[type=search]{flex:1 1 8em;min-width:0}
+.group output{width:39px;flex:0 0 39px;text-align:right}
+.group input[type=number]{width:78px;flex:0 0 78px}
+.group input[type=text],.group input[type=search]{flex:1 1 8em;width:auto;min-width:0}
 .group label{font-size:12px;color:#c8c8cf}
 .group h3{font-size:14px;margin:0 0 5px;overflow-wrap:anywhere}
 .group p{margin:5px 0}
@@ -132,6 +135,10 @@ nav{height:40px;border-bottom:1px solid #36363b;gap:4px;padding:0 11px;flex-shri
 .clip i{width:8px;background:#fff2;position:absolute;top:0;bottom:0;left:0;cursor:ew-resize;z-index:1}
 .clip i:last-child{right:0;left:auto}
 .clip .diamond{width:7px;height:7px;background:#ffd386;position:absolute;bottom:4px;transform:translateX(-50%) rotate(45deg);pointer-events:none}
+.clip .trackMark{position:absolute;top:2px;height:5px;pointer-events:none;border-radius:1px;opacity:.95}
+.clip .trackMark.tracked{background:#7ccd8e}
+.clip .trackMark.lost{background:#c45a5a}
+.clip .trackMark.cut{background:#ffd386;width:2px!important;height:11px;top:1px}
 .track.off .bed{opacity:.38}
 #needle{position:absolute;left:0;top:0;bottom:8px;background:#ff3650;width:2px;z-index:7;pointer-events:none}
 #needle:before{content:"";display:block;position:relative;left:-5px;border-radius:2px;width:12px;height:12px;background:#ff3650;clip-path:polygon(0 0,100% 0,100% 65%,50% 100%,0 65%)}
@@ -147,6 +154,12 @@ dialog .menu{display:flex;flex-direction:column;gap:6px}
 dialog .menu button,dialog .menu a{justify-content:flex-start;padding:10px 12px}
 dialog video{width:100%;max-height:36vh;border-radius:5px;background:#111}
 progress{width:100%;height:9px;accent-color:var(--red)}
+.trackStrip{display:flex;height:12px;margin:8px 0 4px;border-radius:4px;overflow:hidden;background:#111}
+.trackStrip i{flex:1;min-width:1px}
+.trackStrip .tracked{background:#7ccd8e}
+.trackStrip .lost{background:#8a3a3a}
+.trackStrip .cut{flex:0 0 3px;background:#ffd386}
+.trackLegend{margin:0 0 8px;color:#c0c0ca;font-size:12px;line-height:1.45}
 #alert{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);padding:12px 18px;background:#f0efef;color:#161619;border-radius:8px;box-shadow:0 5px 24px #0008;z-index:10;max-width:90vw;pointer-events:none}
 body.over:after{content:"Drop files to import";position:fixed;inset:14px;background:#18171aeb;display:grid;place-items:center;border:2px dashed var(--red);z-index:14;font-size:20px;pointer-events:none}
 @media(max-width:990px){
