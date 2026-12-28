@@ -176,8 +176,8 @@ export function recordPanel(api, voiceOnly = false) {
           const span=endpoint-Math.round(offset*FPS)
           const len = Math.min(type==='video'||sync?Math.max(1,span):a.len,108000-start)
           if (len<1) throw Error('No space at the end of the timeline.')
-          const inset = kind==='camera' && clips.some(x=>x.kind==='screen')
-          const props = inset ? {scale:.28,x:32,y:30} : {}
+          const inset = kind==='camera' && parts.some(x=>x.kind==='screen')
+          const props = inset ? {inset:'right'} : {}
           const clip = make(a.kind,a.name,start,len,{src:a.id,max:Math.max(a.len,len),...props,...(sync?{sync}:{})})
           clips.push({kind,clip})
         } catch (error) {
