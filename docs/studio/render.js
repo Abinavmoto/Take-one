@@ -7,7 +7,7 @@ import {prepare,draw,mix,stopSound} from './media.js'
 
 // Render at delivery resolution, independent of the CSS size, preview scale or
 // monitor refresh rate. Keep at most two unacknowledged frames in flight.
-export async function render(p,{short=1080,mode='blood',file=null,audioSources,signal,progress=()=>{},onFrame}={}){
+export async function render(p,{short=1080,mode='blood',audio='aac',file=null,audioSources,signal,progress=()=>{},onFrame}={}){
   if(p.interview&&!audioSources){
     const {draftAudio}=await import('./interview-batch.js')
     audioSources=await draftAudio(p,{signal})
@@ -41,7 +41,7 @@ export async function render(p,{short=1080,mode='blood',file=null,audioSources,s
   const ack=m=>progress({...m,frames,elapsed:performance.now()-start})
   try{
     stopSound(); signal?.throwIfAborted()
-    await post({type:'start',width,height,fps:FPS,mode,frames,file,accelerated:/webgl|webgpu/i.test(gpuStatus())})
+    await post({type:'start',width,height,fps:FPS,mode,audio,frames,file,accelerated:/webgl|webgpu/i.test(gpuStatus())})
     const pcm=await mix(p,audioSources)
     let prev
     for(let i=0;i<frames;i++){
@@ -71,9 +71,18 @@ export async function render(p,{short=1080,mode='blood',file=null,audioSources,s
   }
 }
 const mb=n=>(n/1e6).toFixed(1)+' MB'
+// X web upload limits: H.264 with AAC-LC or no sound, 512 MB, 25 Mbps, 1920 × 1200.
+function forX(r){
+  const mbps=r.bytes*8/(r.frames/FPS)/1e6,issues=[]
+  if(r.audio==='ALAC')issues.push('ALAC audio')
+  if(r.bytes>512e6)issues.push('larger than 512 MB')
+  if(mbps>25)issues.push(mbps.toFixed(0)+' Mbps, above 25 Mbps')
+  if(Math.max(r.width,r.height)>1920||Math.min(r.width,r.height)>1200)issues.push('larger than 1920 × 1200')
+  return issues.length?'Not ready for X: '+issues.join(', ')+'. Choose Compact.':'Ready for X · faststart MP4 · '+mbps.toFixed(1)+' Mbps'
+}
 // Paired delivery uses two independent compositor passes. Keep the first
 // download available while the second runs, including cancellation or failure.
-async function renderPair({p,modal,title,close,refresh},mode,short,base){
+async function renderPair({p,modal,title,close,refresh},mode,short,base,audio){
   const controller=new AbortController(),{signal}=controller
   const frames=duration(p)
   title('Rendering two movies','<progress id="progress" value="0" max="'+2*frames+'"></progress><p id="info" role="status"></p><div id="pairFiles"></div><footer><button id="cancel">Cancel export</button></footer>')
@@ -98,7 +107,7 @@ async function renderPair({p,modal,title,close,refresh},mode,short,base){
       changeView(project,i===1)
       const label=(i+1)+' of 2 · '+view.label+' · '
       info.textContent=label+'Preparing audio and video…'
-      const result=await render(project,{short,mode,signal,progress:m=>{
+      const result=await render(project,{short,mode,audio,signal,progress:m=>{
         if(signal.aborted)return
         bar.value=i*frames+m.processed
         info.textContent=label+(m.processed===frames?'Finalizing movie…':
@@ -114,7 +123,8 @@ async function renderPair({p,modal,title,close,refresh},mode,short,base){
       link.download=base+'-'+view.name+'.mp4'
       link.textContent='Download '+view.label+' MP4'
       row.append(link,document.createElement('br'),
-        result.width+' × '+result.height+' · '+result.frames+' frames · '+mb(result.bytes)+' · '+(result.elapsed/1000).toFixed(2)+' s render')
+        result.width+' × '+result.height+' · '+result.frames+' frames · '+mb(result.bytes)+' · '+(result.elapsed/1000).toFixed(2)+' s render',
+        document.createElement('br'),forX(result))
       files.append(row)
       if(i===0)cancel.textContent='Cancel vertical'
     }
@@ -148,7 +158,7 @@ export function exportPanel({p,modal,title,close,refresh,esc},benchmark=false){
   title(benchmark?'1080p benchmark':'Export MP4','<label class="row">Resolution<select id="size">'+[1080,720,360].map(s=>{
     const dims=[s*16/9,s]
     return '<option value="'+s+'">'+(p.tall?dims.reverse():dims).join(' × ')+' · 30 fps</option>'
-  }).join('')+'</select></label><label class="row">Encoder<select id="encoder"><option value="balanced">Blood · Compressed H.264</option><option value="blood">Blood · Exact YUV</option><option value="compact">Compact · browser H.264</option></select></label><p id="note"></p><p>'+time.toFixed(2)+' seconds · '+duration(p)+' frames · '+(window.showSaveFilePicker?'Direct to disk':'In-memory download, 512 MiB limit')+'</p><footer><button id="cancel">Cancel</button><button class="primary" id="run">Render MP4</button></footer>')
+  }).join('')+'</select></label><label class="row">Encoder<select id="encoder"><option value="balanced">Blood · Compressed H.264</option><option value="blood">Blood · Exact YUV</option><option value="compact">Compact · browser H.264</option></select></label><label class="row">Audio<select id="audio"><option value="aac">AAC-LC · for X and players</option><option value="alac">ALAC · lossless master</option></select></label><p id="note"></p><p>'+time.toFixed(2)+' seconds · '+duration(p)+' frames · '+(window.showSaveFilePicker?'Direct to disk':'In-memory download, 512 MiB limit')+'</p><footer><button id="cancel">Cancel</button><button class="primary" id="run">Render MP4</button></footer>')
   const get=id=>modal.querySelector('#'+id)
   if(benchmark){
     get('size').disabled=true
@@ -181,17 +191,20 @@ export function exportPanel({p,modal,title,close,refresh,esc},benchmark=false){
     const time=benchmark?+get('benchLength').value:duration(p)/FPS
     const s=+get('size').value
     get('note').textContent=get('encoder').value==='balanced'?
-      'Blood compresses changes between frames on your device. More CPU time, smaller files than Exact YUV. Allow space for up to '+mb(time*96e6*(s/1080)**2)+'. For social video, choose Compact.':
+      'Blood compresses changes between frames on your device. More CPU time, smaller files than Exact YUV. Allow space for up to '+mb(time*96e6*(s/1080)**2)+'. For X and social video, choose Compact.':
       get('encoder').value==='blood'?
-      'Blood WebAssembly encodes video and lossless ALAC audio locally. Full motion can use up to about '+mb(time*96e6*(s/1080)**2)+' here. For sharing, try Compact.':
-      'Uses your browser’s H.264 encoder and AAC where supported, with ALAC as a fallback. Blood packages the MP4.'
+      'A master copy. Blood WebAssembly encodes exact 4:2:0 video locally. Full motion can use up to about '+mb(time*96e6*(s/1080)**2)+' here. Not for upload. For sharing, choose Compact.':
+      'Uses your browser’s H.264 encoder at up to 18 Mbps, in a faststart MP4 that X accepts. Blood packages the MP4.'
+    get('note').textContent+=get('audio').value==='aac'?
+      ' Audio is AAC-LC, 192 kbps stereo, from your browser’s encoder where it has one, otherwise from Blood.':
+      ' ALAC audio is lossless but X and many players reject it.'
   }
-  estimate();get('size').onchange=get('encoder').onchange=estimate
+  estimate();get('size').onchange=get('encoder').onchange=get('audio').onchange=estimate
   get('cancel').onclick=close
   get('run').onclick=async()=>{
-    const mode=get('encoder').value,short=+get('size').value
+    const mode=get('encoder').value,short=+get('size').value,audio=get('audio').value
     if(!benchmark&&get('exportViews').value==='both')
-      return renderPair({p,modal,title,close,refresh},mode,short,base)
+      return renderPair({p,modal,title,close,refresh},mode,short,base,audio)
     if(benchmark)({p,audioSources}=benchmarkScene(+get('benchLength').value))
     const name=benchmark?'Drive-gear-'+mode+'-'+duration(p)/FPS+'s.mp4':filename
     let file
@@ -207,12 +220,12 @@ export function exportPanel({p,modal,title,close,refresh,esc},benchmark=false){
     modal.oncancel=e=>{e.preventDefault();controller.abort()}
     get('cancel').onclick=()=>controller.abort()
     try{
-      const r=await render(p,{short,mode,file,audioSources,signal:controller.signal,progress:m=>{
+      const r=await render(p,{short,mode,audio,file,audioSources,signal:controller.signal,progress:m=>{
         get('progress').value=m.processed
         get('info').textContent=m.processed+' / '+m.frames+' frames · '+(m.processed*1000/m.elapsed).toFixed(1)+' fps · '+mb(m.size)
         if(m.processed===m.frames){get('cancel').disabled=true;get('info').textContent='Finalizing movie…'}
       }})
-      title('Movie ready','<p>'+r.width+' × '+r.height+' · '+r.frames+' frames · '+mb(r.bytes)+'<br>H.264 · '+(r.audio==='none'?'Silent':r.audio+' stereo')+' · '+(r.elapsed/1000).toFixed(2)+' s render time</p><footer>'+(r.blob?'<a id="download">Download MP4</a>':'<span>Saved to '+esc(file.name)+'</span>')+'<span class="push"></span><button id="done">Done</button></footer>')
+      title('Movie ready','<p>'+r.width+' × '+r.height+' · '+r.frames+' frames · '+mb(r.bytes)+'<br>H.264 · '+(r.audio==='none'?'Silent':r.audio+' stereo')+' · '+(r.elapsed/1000).toFixed(2)+' s render time<br>'+forX(r)+'</p><footer>'+(r.blob?'<a id="download">Download MP4</a>':'<span>Saved to '+esc(file.name)+'</span>')+'<span class="push"></span><button id="done">Done</button></footer>')
       if(r.blob){
         const url=URL.createObjectURL(r.blob)
         get('download').href=url;get('download').download=name
