@@ -115,7 +115,7 @@ with sync_playwright() as pw:
     page.wait_for_selector('#cancelTranscribe')
     click('#cancelTranscribe')
     click('#export')
-    assert page.input_value('#encoder')=='balanced'
+    assert page.input_value('#encoder')=='compact'
     capture('deliver')
     click('#cancel')
     page.set_viewport_size({'width':390,'height':844})

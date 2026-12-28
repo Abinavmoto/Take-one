@@ -9,8 +9,8 @@ import {meshFor} from './solid.js'
 import {openMotion,motionPanel} from './motion.js'
 import {interviewPanel} from './interview.js'
 import {shortPanel} from './shorts.js'
-import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,subtitles,all,hasSavedView} from './edit.js'
-import {media,offline,relinkLocal,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound,wantsLibrary} from './media.js'
+import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,parseScript,subtitles,all,hasSavedView} from './edit.js'
+import {media,offline,relinkLocal,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound,wantsLibrary,silentVideoNote} from './media.js'
 import {renderModel} from './model.js'
 import {icons,icon} from './icons.js'
 import {inspect,sync} from './inspector.js'
@@ -25,6 +25,7 @@ import {transcribePanel} from './transcribe.js'
 import {ttsPanel} from './tts.js'
 import {recordPanel,autoPanel} from './record-panel.js'
 import {installAutomation} from './automation.js'
+import {resolveImport,relayUrl,setRelayUrl,autoTranscribe,setAutoTranscribe,importPanelMarkup,captionOfferMarkup,transcribeOfferMarkup,classifyUrl} from './url-import.js'
 
 const automation=installAutomation()
 icons()
@@ -346,16 +347,33 @@ function library(){
     list.append(b)
   }
 }
-async function importOne(file){
-  if(modal.open)throw Error('Close the open dialog before importing.')
-  if(/\.srt$/i.test(file.name)){
-    if(file.size>1000000)throw Error('SRT exceeds 1 MB.')
-    const cues=parseSRT(await file.text())
-    commit(()=>{
-      const t=newLane('text','Subtitles')
-      t.clips=cues;id=t.clips[0]?.id
-    })
-    return {name:file.name,kind:'srt',mediaId:null,clipId:cues[0]?.id||null,clipIds:cues.map(c=>c.id),duration:cues.length?end(cues.at(-1))/FPS:0}
+function scriptWindow(){
+  const total=duration(p)
+  if(total>FPS){
+    const remain=total-f
+    if(remain>FPS)return {start:f,span:remain/FPS}
+    return {start:0,span:total/FPS}
+  }
+  return {start:f,span:0}
+}
+function captionFile(file){return /\.(srt|txt)$/i.test(file.name)}
+async function readCaptions(file){
+  if(file.size>1000000)throw Error(/\.txt$/i.test(file.name)?'Script exceeds 1 MB.':'SRT exceeds 1 MB.')
+  const text=await file.text()
+  return /\.txt$/i.test(file.name)?parseScript(text,scriptWindow()):parseSRT(text)
+}
+function placeCaptions(cues,name){
+  const empty=p.tracks.find(t=>t.type==='text'&&t.name===name&&!t.clips.length&&!t.hidden)
+  const t=empty||newLane('text',name)
+  t.clips=cues;id=t.clips[0]?.id
+}
+async function importOne(file,{force}={}){
+  if(modal.open&&!force)throw Error('Close the open dialog before importing.')
+  if(captionFile(file)){
+    const cues=await readCaptions(file)
+    const kind=/\.txt$/i.test(file.name)?'txt':'srt'
+    commit(()=>placeCaptions(cues,kind==='txt'?'Captions':'Subtitles'))
+    return {name:file.name,kind,mediaId:null,clipId:cues[0]?.id||null,clipIds:cues.map(c=>c.id),duration:cues.length?end(cues.at(-1))/FPS:0}
   }
   const a=await ingest(file)
   if(a.rangeAudio)throw Error('This recording is longer than the timeline. Open it in Interviews.')
@@ -366,14 +384,112 @@ async function importOne(file){
     clipId=id
     f=before
   })
-  const warning=a.kind==='video'&&!a.audio?file.name+' has no decodable audio. Add a separate WAV track if needed.':undefined
+  const warning=silentVideoNote(a,file.name)
   return {name:a.name,kind:a.kind,mediaId:a.id,clipId,clipIds:[clipId],duration:a.len/FPS,parts:a.mesh?.parts?.map(p=>p.name)||[],warning}
+}
+function applySrt(text){
+  const cues=parseSRT(text)
+  commit(()=>{
+    const t=newLane('text','Subtitles')
+    t.clips=cues;id=t.clips[0]?.id
+  })
+  return cues
+}
+function offerAfterImport(imported,resolved,opts={}){
+  const captions=resolved?.captions||[]
+  const auto=opts.transcribe??autoTranscribe()
+  if(captions.length&&opts.captions!==false){
+    title('Captions available',captionOfferMarkup(captions))
+    $('useCaptions').onclick=()=>{
+      try{applySrt(captions[0].srt);close();notify('Added the platform captions as an SRT track.')}
+      catch(e){notify(e.message)}
+    }
+    $('transcribeInstead').onclick=()=>{close();transcribePanel(api)}
+    $('skipCaptions').onclick=close
+    return
+  }
+  if(auto){
+    transcribePanel(api)
+    return
+  }
+  if(opts.offerTranscribe===false)return
+  title('Imported',transcribeOfferMarkup())
+  $('transcribeNow').onclick=()=>{close();transcribePanel(api)}
+  $('skipTranscribe').onclick=close
+}
+async function importFromUrl(url,opts={}){
+  const progress=(info)=>{
+    const bar=$('importBar'),status=$('importStatus')
+    if(bar){
+      bar.hidden=false
+      if(info.total){bar.max=info.total;bar.value=info.loaded}
+      else bar.removeAttribute('value')
+    }
+    if(status)status.textContent=info.total?
+      'Downloading '+Math.round(info.loaded/1048576)+' / '+Math.round(info.total/1048576)+' MiB':
+      'Downloading '+Math.round(info.loaded/1048576)+' MiB'
+    opts.onProgress?.(info)
+  }
+  const resolved=await resolveImport(url,{relay:opts.relayUrl,signal:opts.signal,onProgress:progress})
+  progress({loaded:resolved.blob.size,total:resolved.blob.size,ratio:1})
+  const type=resolved.blob.type||(/\.(mp3|wav|m4a|aac|ogg)$/i.test(resolved.filename)?'audio/mpeg':'video/mp4')
+  const file=new File([resolved.blob],resolved.filename||'download.mp4',{type})
+  if(modal.open)close()
+  const imported=await importOne(file,{force:true})
+  if(opts.captions!==false&&resolved.captions?.length&&opts.applyCaptions){
+    applySrt(resolved.captions[0].srt)
+  }
+  return {...imported,source:resolved.parsed.kind,captions:resolved.captions||[],via:resolved.via,filename:file.name}
+}
+function openImportPanel(message=''){
+  title('Import files',importPanelMarkup({relay:relayUrl(),auto:autoTranscribe()}))
+  const urlField=$('importUrl'),relayField=$('relayUrl'),error=$('importError')
+  const rights=$('youtubeRights')
+  error.textContent=message
+  const syncRights=()=>{
+    const kind=classifyUrl(urlField.value).kind
+    rights.hidden=kind!=='youtube'
+  }
+  urlField.oninput=syncRights
+  $('relayUrl').onchange=()=>setRelayUrl(relayField.value)
+  $('autoTranscribe').onchange=e=>setAutoTranscribe(e.target.checked)
+  $('chooseFiles').onclick=()=>{close();$('files').click()}
+  $('back').onclick=close
+  $('startUrlImport').onclick=async()=>{
+    setRelayUrl(relayField.value)
+    setAutoTranscribe($('autoTranscribe').checked)
+    error.textContent=''
+    $('importProgress').hidden=false
+    $('startUrlImport').disabled=true
+    const auto=$('autoTranscribe').checked
+    try{
+      const imported=await importFromUrl(urlField.value,{
+        transcribe:auto,
+        onProgress:info=>{
+          const bar=$('importBar'),status=$('importStatus')
+          if(!bar)return
+          if(info.total){bar.max=info.total;bar.value=info.loaded}
+          if(status)status.textContent=info.total?
+            'Downloading '+Math.round(info.loaded/1e6)+' / '+Math.round(info.total/1e6)+' MB':
+            'Downloading…'
+        }
+      })
+      offerAfterImport(imported,{captions:imported.captions},{transcribe:auto})
+    }catch(e){
+      if(!$('importError'))openImportPanel(e.message)
+      else{
+        $('importError').textContent=e.message
+        $('startUrlImport').disabled=false
+      }
+    }
+  }
+  urlField.focus()
 }
 async function importFiles(files){
   if(!files.length||modal.open)return
   title('Reading local files','<progress></progress><p id="importStatus" role="status"></p>')
   modal.oncancel=e=>e.preventDefault()
-  const items=[],long=[],captions=[],errors=[],libraries=[]
+  const items=[],long=[],captions=[],errors=[],notes=[],libraries=[]
   for(const file of files.filter(file=>/\.mtl$/i.test(file.name))){
     if(file.size>1048576)errors.push(file.name+' — MTL exceeds 1 MB.')
     else libraries.push({name:file.name,text:await file.text()})
@@ -381,7 +497,7 @@ async function importFiles(files){
   const objects=files.some(file=>/\.obj$/i.test(file.name))
   for(const file of files){
     try{
-      if(/\.srt$/i.test(file.name)){captions.push(file);continue}
+      if(captionFile(file)){captions.push(file);continue}
       if(/\.mtl$/i.test(file.name))continue
       const a=await ingest(file,file.name,0,undefined,undefined,libraries,(message,share)=>{
         const bar=modal.querySelector('progress'),line=$('importStatus')
@@ -391,7 +507,8 @@ async function importFiles(files){
       })
       if(a.rangeAudio){long.push(a);continue}
       items.push(a)
-      if(a.kind==='video'&&!a.audio)errors.push(file.name+' has no decodable audio. Add a separate WAV track if needed.')
+      const silent=silentVideoNote(a,file.name)
+      if(silent)notes.push(silent)
       if(a.missingMTL)errors.push(file.name+' uses '+a.missingMTL+'. Import both files together for its original colors. It shows in the accent color for now.')
     }catch(e){errors.push(file.name+' — '+e.message)}
   }
@@ -408,23 +525,23 @@ async function importFiles(files){
   // The interview importer validates SRT times against the full source.
   // The one-hour timeline parser would reject cues past minute 60.
   let supplied
+  const srtFiles=captions.filter(file=>/\.srt$/i.test(file.name))
   if(long.length){
-    if(long.length===1&&captions.length===1&&!items.some(a=>a.kind==='video'))supplied=captions[0]
+    if(long.length===1&&srtFiles.length===1&&captions.length===1&&!items.some(a=>a.kind==='video'))supplied=srtFiles[0]
     else if(captions.length)errors.push('Multiple sources or subtitle files. Use Load SRT in each interview to select its subtitles.')
     if(long.length>1)errors.push('Opening the first interview. Select another recording from the interview list.')
   }else for(const file of captions){
     try{
-      if(file.size>1000000)throw Error('SRT exceeds 1 MB.')
-      items.push({cues:parseSRT(await file.text())})
+      items.push({cues:await readCaptions(file),script:/\.txt$/i.test(file.name)})
     }catch(e){errors.push(file.name+' — '+e.message)}
   }
   modal.oncancel=null
+  if(notes.length)notify(notes.join(' '))
   if(items.length)commit(()=>{
     const before=f
     for(const a of items){
       if(a.cues){
-        const t=newLane('text','Subtitles')
-        t.clips=a.cues;id=t.clips[0]?.id
+        placeCaptions(a.cues,a.script?'Captions':'Subtitles')
       }else{
         if(f>=108000)f=before
         addAsset(a)
@@ -541,7 +658,7 @@ $('full').onclick=async()=>{
   try{if(document.fullscreenElement)await document.exitFullscreen();else await $('monitor').requestFullscreen()}
   catch{notify('Full screen is unavailable here.')}
 }
-$('drop').onclick=$('import').onclick=()=>$('files').click()
+$('drop').onclick=$('import').onclick=$('pasteLink').onclick=()=>openImportPanel()
 $('files').onchange=()=>{importFiles([...$('files').files]);$('files').value=''}
 document.ondragover=e=>{e.preventDefault();if(!modal.open)document.body.classList.add('over')}
 document.ondragleave=e=>{if(!e.relatedTarget)document.body.classList.remove('over')}
@@ -652,7 +769,8 @@ async function init(){
     get frame(){return f},
     get blocked(){return blocked},
     modalOpen:()=>modal.open,
-    commit,put,select,seek,pause,activate,importOne,
+    commit,put,select,seek,pause,activate,importOne,importFromUrl,applySrt,offerAfterImport,
+    transcribe:()=>transcribePanel(api),
     download:(blob,ext)=>saveAs(blob,ext)
   })
   document.body.inert=false;document.body.dataset.ready='true'

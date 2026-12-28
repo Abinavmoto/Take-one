@@ -218,6 +218,40 @@ export function subtitles(p){
   }
   return result.join('\n')
 }
+// Plain scripts become caption cards. Prefer one card per non-empty line;
+// a single paragraph is split on sentence endings. Timing is weighted by
+// reading speed and scaled to `span` seconds when the timeline already has
+// a length, otherwise the natural reading time is used.
+export function scriptLines(text){
+  const body=String(text||'').replace(/^\uFEFF/,'').replaceAll('\r','').trim()
+  if(!body)throw Error('The script is empty.')
+  let lines=body.split('\n').map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean)
+  if(lines.length===1){
+    const sentences=lines[0].match(/[^.!?…]+[.!?…]+["'”’)]*|[^.!?…]+$/g)
+    if(sentences&&sentences.length>1)lines=sentences.map(s=>s.trim()).filter(Boolean)
+  }
+  if(!lines.length)throw Error('The script is empty.')
+  if(lines.length>2000)throw Error('Use a shorter script, up to 2000 caption lines.')
+  if(lines.some(s=>s.length>500))throw Error('Keep each caption line under 500 characters.')
+  return lines
+}
+export function parseScript(text,{start=0,span=0,limit=108000}={}){
+  const lines=scriptLines(text)
+  const weights=lines.map(line=>Math.max(1.6,line.split(/\s+/).filter(Boolean).length/2.5))
+  const natural=weights.reduce((n,w)=>n+w,0)
+  const total=span>0?span:natural
+  const frames=Math.max(lines.length,Math.round(total*FPS))
+  let used=0
+  const cues=lines.map((line,i)=>{
+    const share=i===lines.length-1?frames-used:Math.max(1,Math.round(frames*weights[i]/natural))
+    const cueStart=start+used
+    used+=share
+    return make('text',line,cueStart,share,{size:52,y:35,highlight:'',color:'#ff594d'})
+  })
+  if(start<0||cues.some((c,i)=>c.len<1||end(c)>limit||(i&&c.start<end(cues[i-1]))))
+    throw Error('The script does not fit on the timeline.')
+  return cues
+}
 export function parseSRT(text,limit=108000){
   const frames=s=>{const [h,m,n,ms]=s.split(/[:,.]/).map(Number);if(m>59||n>59)throw Error('Invalid subtitle time.');return Math.round((h*3600+m*60+n+ms/1000)*FPS)}
   const cues=text.trim().replaceAll('\r','').split(/\n\s*\n/).map(block=>{

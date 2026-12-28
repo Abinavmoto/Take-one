@@ -1,5 +1,5 @@
 import {FPS,clamp,end,frameText,modelDefaults} from './edit.js'
-import {ingest,media,prepare,draw} from './media.js'
+import {ingest,media,prepare,draw,silentVideoNote} from './media.js'
 import {examples,subjects,intent,assembly,draft,audioPlan,durationOf,frameProject} from './director-plan.js'
 import {analyzeSources} from './analyze.js'
 import {loadScorer} from './score.js'
@@ -8,6 +8,7 @@ import {localModel,suggest} from './director-ai.js'
 import {renderModel} from './model.js'
 import {icon} from './icons.js'
 import {interviewPanel} from './interview.js'
+import {resolveImport,relayUrl,setRelayUrl,autoTranscribe,setAutoTranscribe,classifyUrl} from './url-import.js'
 
 const sec=f=>+(f/FPS).toFixed(2)
 const clock=f=>frameText(f).slice(3,8)
@@ -75,7 +76,16 @@ export function openDirector(api){
         <div class="dMedia"><strong>Source files</strong><span class="push"></span>
          <button id="dRecord">Record</button><button id="dVoice">Voice-over</button>
          <button id="browse">+ Import</button>
+         <button id="dPaste">Paste a link</button>
          <input type="file" hidden multiple id="dFiles" accept="image/*,audio/*,video/*,.obj,.mtl,.glb,.gltf,.step,.stp"></div>
+        <div id="dLinkBox" hidden>
+          <label class="row">Link<input id="dUrl" type="url" placeholder="YouTube, X or direct media URL" spellcheck="false"></label>
+          <label class="row">Relay URL<input id="dRelay" type="url" placeholder="Optional relay" spellcheck="false"></label>
+          <p class="tip" id="dRights" hidden>Import only YouTube videos you own or have rights to.</p>
+          <label class="check"><input id="dAutoAsr" type="checkbox"> Transcribe after import</label>
+          <p role="alert" id="dLinkError"></p>
+          <button id="dImportUrl">Import link</button>
+        </div>
         <div id="dAssets"></div>
         <div id="dLong" hidden><p>Long recordings provide picture only in a storyboard. Use Interviews to keep the original sound and search the transcript.</p>
           <button class="outline" id="dIndexLong">Open recording in Interviews</button></div>
@@ -195,6 +205,35 @@ export function openDirector(api){
     }
     sourceList()
     $('browse').onclick=()=>$('dFiles').click()
+    $('dPaste').onclick=()=>{
+      $('dLinkBox').hidden=!$('dLinkBox').hidden
+      $('dRelay').value=relayUrl()
+      $('dAutoAsr').checked=autoTranscribe()||cfg.transcribe
+      $('dUrl').focus()
+    }
+    $('dUrl').oninput=()=>{$('dRights').hidden=classifyUrl($('dUrl').value).kind!=='youtube'}
+    $('dImportUrl').onclick=async()=>{
+      const build=$('buildScenes'),body=modal.querySelector('.dBrief')
+      setRelayUrl($('dRelay').value)
+      setAutoTranscribe($('dAutoAsr').checked)
+      if($('dAutoAsr').checked)cfg.transcribe=true
+      $('dLinkError').textContent=''
+      build.disabled=body.inert=true
+      try{
+        const resolved=await resolveImport($('dUrl').value,{relay:$('dRelay').value})
+        const file=new File([resolved.blob],resolved.filename||'download.mp4',{type:resolved.blob.type||'video/mp4'})
+        const a=await ingest(file,file.name)
+        cfg.ids.add(a.id)
+        if(a.audio&&(!cfg.audio||a.kind==='audio'))cfg.audio=a.id
+        if(resolved.captions?.[0]?.srt){
+          cfg.script=resolved.captions[0].srt.replace(/\d+\n\d\d:\d\d:\d\d,\d{3} --> .*\n/g,'').trim().slice(0,3100)
+          cfg.transcribe=false
+        }
+        sourceList()
+      }catch(err){$('dLinkError').textContent=err.message}
+      if(disposed){api.refresh();return}
+      build.disabled=body.inert=false
+    }
     $('dFiles').onchange=async e=>{
       const errors=[]
       const build=$('buildScenes'),body=modal.querySelector('.dBrief')
@@ -209,7 +248,8 @@ export function openDirector(api){
           const a=await ingest(file,file.name,0,undefined,undefined,libraries,message=>{if(!disposed)build.textContent=message})
           cfg.ids.add(a.id)
           if(a.audio&&(!cfg.audio||a.kind==='audio'))cfg.audio=a.id
-          if(a.kind==='video'&&!a.audio&&!a.rangeAudio)errors.push(a.name+' has no decoded sound.')
+          const silent=silentVideoNote(a)
+          if(silent)errors.push(a.name+' has no decoded sound.')
           if(a.missingMTL)errors.push(a.name+' needs '+a.missingMTL+' for its original colors.')
         }catch(err){errors.push(err.message)}
       }

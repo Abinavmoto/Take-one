@@ -5,7 +5,7 @@ import {media,modelParams} from './media.js'
 import {locatePart,modelParts} from './model.js'
 import {render} from './render.js'
 
-export const VERSION='1.0.0'
+export const VERSION='1.1.0'
 const MODES=new Set(['balanced','blood','compact'])
 const AUDIO=new Set(['aac','alac'])
 const SIZES=new Set([360,720,1080])
@@ -151,6 +151,16 @@ export function installAutomation(){
         return h.importOne(file)
       })
     },
+    importUrl(url,options={}){
+      return withHost(async h=>{
+        if(h.modalOpen())fail('Close the open dialog before importing.')
+        const imported=await h.importFromUrl(url,options)
+        if(options.captions!==false&&imported.captions?.length&&options.applyCaptions!==false)
+          h.applySrt(imported.captions[0].srt)
+        if(options.transcribe)h.transcribe()
+        return imported
+      })
+    },
     addClip(options={}){
       return withHost(async h=>{
         if(h.modalOpen())fail('Close the open dialog before adding a clip.')
@@ -273,7 +283,7 @@ export function installAutomation(){
         h.pause()
         const short=settings.short??settings.resolution??1080
         if(!SIZES.has(short))fail('Resolution must be 360, 720 or 1080.')
-        const mode=settings.mode||settings.encoder||'balanced'
+        const mode=settings.mode||settings.encoder||'compact'
         if(!MODES.has(mode))fail('Encoder must be balanced, blood or compact.')
         const audio=settings.audio||'aac'
         if(!AUDIO.has(audio))fail('Audio must be aac or alac.')

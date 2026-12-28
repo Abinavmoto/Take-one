@@ -1,0 +1,7 @@
+This object started as a digital model.
+A 3D printer builds it one layer at a time.
+The print head lays down melted plastic.
+Each new layer joins the one below.
+Support structures hold up the overhangs.
+No voice needed. Just watch and read.
+Made with Take One.

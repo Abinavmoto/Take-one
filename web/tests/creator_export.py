@@ -30,7 +30,7 @@ with sync_playwright() as pw:
     page.click('#applyPlan')
     assert page.inner_text('#total')=='00:00:16:00'
     page.click('#export')
-    assert page.input_value('#exportViews')=='both' and page.input_value('#encoder')=='balanced' and page.input_value('#size')=='1080'
+    assert page.input_value('#exportViews')=='both' and page.input_value('#encoder')=='compact' and page.input_value('#size')=='1080'
     page.click('#run')
     print('Rendering',flush=True)
     for control,filename,dims in [('downloadWide','Gear-Ratio-YouTube.mp4',(1920,1080)),('downloadTall','Gear-Ratio-X.mp4',(1080,1920))]:

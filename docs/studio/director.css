@@ -26,6 +26,10 @@
 .dGrid label,.dMonitor label{display:grid;gap:6px;min-width:0;color:#bbbcc5;font-size:12px}
 .dGrid input,.dGrid select,.dMonitor input{color:#fff;font-size:13px;height:35px}
 .dMedia{gap:6px}
+#dLinkBox{margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px}
+#dLinkBox label.row{display:grid;gap:6px;margin:8px 0}
+#dLinkBox input{width:100%}
+#dLinkError{min-height:1.2em;color:#ffb4bc}
 #dAssets{display:grid;max-height:120px;overflow:auto;margin:6px 0 13px}
 #dAssets label{padding:3px 0;min-width:0;overflow:hidden}
 #dAssets label span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

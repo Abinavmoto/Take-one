@@ -76,7 +76,7 @@ with sync_playwright() as pw:
     page.click('#export')
     assert page.input_value('#exportViews')=='both'
     page.select_option('#size','360')
-    assert page.input_value('#encoder')=='balanced'
+    assert page.input_value('#encoder')=='compact'
     page.click('#run')
     page.wait_for_selector('#done',timeout=300000)
     assert page.locator('#pairFiles a').count()==2,page.inner_text('dialog')
