@@ -804,10 +804,17 @@ export function interviewPanel(api,initial,supplied,resumeDigest,showQueue=false
     if(!review.allowed)throw Error('Review the context before using this cut.')
     const saved=rows.find(r=>r.draft.shortSource.first===first&&r.draft.shortSource.last===last&&r.draft.interview.mode===record.mode)
     const name=el('DraftName').value.trim()
-    if(saved&&!name&&!confirm('This excerpt is already saved. Make a separate draft?')){
-      if(edit)await openSavedDraft(saved,signal)
-      else {el('Queue').open=true;say('Kept the saved draft.')}
-      return
+    if(saved&&!name){
+      // Edit timeline continues the cut that was just saved. Opening that
+      // draft is the expected next step, so do not ask about a second copy.
+      if(edit){
+        await openDraft(bindSource(saved.draft,asset),signal)
+        return
+      }
+      if(!confirm('This excerpt is already saved. Make a separate draft?')){
+        el('Queue').open=true;say('Kept the saved draft.')
+        return
+      }
     }
     const removed=Array.from(el('Text').querySelectorAll('[data-remove]:checked'),b=>b.word)
     const ranges=await approvedRanges(first,last,removed)

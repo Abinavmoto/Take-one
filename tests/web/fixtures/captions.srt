@@ -1,0 +1,27 @@
+1
+00:00:00,000 --> 00:00:02,800
+This object started as a digital model.
+
+2
+00:00:02,800 --> 00:00:05,800
+A 3D printer builds it one layer at a time.
+
+3
+00:00:05,800 --> 00:00:08,800
+The print head lays down melted plastic.
+
+4
+00:00:08,800 --> 00:00:11,800
+Each new layer joins the one below.
+
+5
+00:00:11,800 --> 00:00:14,800
+Support structures hold up the overhangs.
+
+6
+00:00:14,800 --> 00:00:17,800
+No voice needed. Just watch and read.
+
+7
+00:00:17,800 --> 00:00:21,000
+Made with Take One.

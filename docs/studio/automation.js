@@ -283,7 +283,7 @@ export function installAutomation(){
         h.pause()
         const short=settings.short??settings.resolution??1080
         if(!SIZES.has(short))fail('Resolution must be 360, 720 or 1080.')
-        const mode=settings.mode||settings.encoder||'balanced'
+        const mode=settings.mode||settings.encoder||'compact'
         if(!MODES.has(mode))fail('Encoder must be balanced, blood or compact.')
         const audio=settings.audio||'aac'
         if(!AUDIO.has(audio))fail('Audio must be aac or alac.')

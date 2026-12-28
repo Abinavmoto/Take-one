@@ -25,7 +25,7 @@ Open the studio over HTTP, for example `python3 -m http.server 8000 --bind 127.0
 | `await takeone.speakScript(script, {voice, captions}?)` | Speak a script locally, place the WAV on the timeline, and add phrase-timed captions unless `captions` is false |
 | `await takeone.transcribe(clipId, {language, apply}?)` | Transcribe an imported audio or video clip locally. Adds editable caption clips unless `apply` is false |
 
-Export defaults match the panel: 1080p, Blood Compressed (`balanced`), AAC-LC. `short` is 360, 720 or 1080. `mode` is `compact`, `balanced` or `blood`. `download: true` also saves the file. `onProgress({processed, frames, size, elapsed})` runs in the page.
+Export defaults match the panel: 1080p, Compact (`compact`) and AAC-LC, the X-ready choice. `short` is 360, 720 or 1080. `mode` is `compact`, `balanced` or `blood`. `download: true` also saves the file. `onProgress({processed, frames, size, elapsed})` runs in the page.
 
 Project JSON stores clip ids and media ids, not the original files. Import media again after `loadProject` unless those assets are already in the page.
 

@@ -9,8 +9,8 @@ import {meshFor} from './solid.js'
 import {openMotion,motionPanel} from './motion.js'
 import {interviewPanel} from './interview.js'
 import {shortPanel} from './shorts.js'
-import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,subtitles,all,hasSavedView} from './edit.js'
-import {media,offline,relinkLocal,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound,wantsLibrary} from './media.js'
+import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,parseScript,subtitles,all,hasSavedView} from './edit.js'
+import {media,offline,relinkLocal,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound,wantsLibrary,silentVideoNote} from './media.js'
 import {renderModel} from './model.js'
 import {icons,icon} from './icons.js'
 import {inspect,sync} from './inspector.js'
@@ -347,16 +347,33 @@ function library(){
     list.append(b)
   }
 }
+function scriptWindow(){
+  const total=duration(p)
+  if(total>FPS){
+    const remain=total-f
+    if(remain>FPS)return {start:f,span:remain/FPS}
+    return {start:0,span:total/FPS}
+  }
+  return {start:f,span:0}
+}
+function captionFile(file){return /\.(srt|txt)$/i.test(file.name)}
+async function readCaptions(file){
+  if(file.size>1000000)throw Error(/\.txt$/i.test(file.name)?'Script exceeds 1 MB.':'SRT exceeds 1 MB.')
+  const text=await file.text()
+  return /\.txt$/i.test(file.name)?parseScript(text,scriptWindow()):parseSRT(text)
+}
+function placeCaptions(cues,name){
+  const empty=p.tracks.find(t=>t.type==='text'&&t.name===name&&!t.clips.length&&!t.hidden)
+  const t=empty||newLane('text',name)
+  t.clips=cues;id=t.clips[0]?.id
+}
 async function importOne(file,{force}={}){
   if(modal.open&&!force)throw Error('Close the open dialog before importing.')
-  if(/\.srt$/i.test(file.name)){
-    if(file.size>1000000)throw Error('SRT exceeds 1 MB.')
-    const cues=parseSRT(await file.text())
-    commit(()=>{
-      const t=newLane('text','Subtitles')
-      t.clips=cues;id=t.clips[0]?.id
-    })
-    return {name:file.name,kind:'srt',mediaId:null,clipId:cues[0]?.id||null,clipIds:cues.map(c=>c.id),duration:cues.length?end(cues.at(-1))/FPS:0}
+  if(captionFile(file)){
+    const cues=await readCaptions(file)
+    const kind=/\.txt$/i.test(file.name)?'txt':'srt'
+    commit(()=>placeCaptions(cues,kind==='txt'?'Captions':'Subtitles'))
+    return {name:file.name,kind,mediaId:null,clipId:cues[0]?.id||null,clipIds:cues.map(c=>c.id),duration:cues.length?end(cues.at(-1))/FPS:0}
   }
   const a=await ingest(file)
   if(a.rangeAudio)throw Error('This recording is longer than the timeline. Open it in Interviews.')
@@ -367,7 +384,7 @@ async function importOne(file,{force}={}){
     clipId=id
     f=before
   })
-  const warning=a.kind==='video'&&!a.audio?file.name+' has no decodable audio. Add a separate WAV track if needed.':undefined
+  const warning=silentVideoNote(a,file.name)
   return {name:a.name,kind:a.kind,mediaId:a.id,clipId,clipIds:[clipId],duration:a.len/FPS,parts:a.mesh?.parts?.map(p=>p.name)||[],warning}
 }
 function applySrt(text){
@@ -472,7 +489,7 @@ async function importFiles(files){
   if(!files.length||modal.open)return
   title('Reading local files','<progress></progress><p id="importStatus" role="status"></p>')
   modal.oncancel=e=>e.preventDefault()
-  const items=[],long=[],captions=[],errors=[],libraries=[]
+  const items=[],long=[],captions=[],errors=[],notes=[],libraries=[]
   for(const file of files.filter(file=>/\.mtl$/i.test(file.name))){
     if(file.size>1048576)errors.push(file.name+' — MTL exceeds 1 MB.')
     else libraries.push({name:file.name,text:await file.text()})
@@ -480,7 +497,7 @@ async function importFiles(files){
   const objects=files.some(file=>/\.obj$/i.test(file.name))
   for(const file of files){
     try{
-      if(/\.srt$/i.test(file.name)){captions.push(file);continue}
+      if(captionFile(file)){captions.push(file);continue}
       if(/\.mtl$/i.test(file.name))continue
       const a=await ingest(file,file.name,0,undefined,undefined,libraries,(message,share)=>{
         const bar=modal.querySelector('progress'),line=$('importStatus')
@@ -490,7 +507,8 @@ async function importFiles(files){
       })
       if(a.rangeAudio){long.push(a);continue}
       items.push(a)
-      if(a.kind==='video'&&!a.audio)errors.push(file.name+' has no decodable audio. Add a separate WAV track if needed.')
+      const silent=silentVideoNote(a,file.name)
+      if(silent)notes.push(silent)
       if(a.missingMTL)errors.push(file.name+' uses '+a.missingMTL+'. Import both files together for its original colors. It shows in the accent color for now.')
     }catch(e){errors.push(file.name+' — '+e.message)}
   }
@@ -507,23 +525,23 @@ async function importFiles(files){
   // The interview importer validates SRT times against the full source.
   // The one-hour timeline parser would reject cues past minute 60.
   let supplied
+  const srtFiles=captions.filter(file=>/\.srt$/i.test(file.name))
   if(long.length){
-    if(long.length===1&&captions.length===1&&!items.some(a=>a.kind==='video'))supplied=captions[0]
+    if(long.length===1&&srtFiles.length===1&&captions.length===1&&!items.some(a=>a.kind==='video'))supplied=srtFiles[0]
     else if(captions.length)errors.push('Multiple sources or subtitle files. Use Load SRT in each interview to select its subtitles.')
     if(long.length>1)errors.push('Opening the first interview. Select another recording from the interview list.')
   }else for(const file of captions){
     try{
-      if(file.size>1000000)throw Error('SRT exceeds 1 MB.')
-      items.push({cues:parseSRT(await file.text())})
+      items.push({cues:await readCaptions(file),script:/\.txt$/i.test(file.name)})
     }catch(e){errors.push(file.name+' — '+e.message)}
   }
   modal.oncancel=null
+  if(notes.length)notify(notes.join(' '))
   if(items.length)commit(()=>{
     const before=f
     for(const a of items){
       if(a.cues){
-        const t=newLane('text','Subtitles')
-        t.clips=a.cues;id=t.clips[0]?.id
+        placeCaptions(a.cues,a.script?'Captions':'Subtitles')
       }else{
         if(f>=108000)f=before
         addAsset(a)

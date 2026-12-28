@@ -167,11 +167,12 @@ export function exportPanel({p,modal,title,close,refresh,esc},benchmark=false){
   title(benchmark?'1080p benchmark':'Export MP4','<label class="row">Resolution<select id="size">'+[1080,720,360].map(s=>{
     const dims=[s*16/9,s]
     return '<option value="'+s+'">'+(p.tall?dims.reverse():dims).join(' × ')+' · 30 fps</option>'
-  }).join('')+'</select></label><label class="row">Encoder<select id="encoder"><option value="balanced">Blood · Compressed H.264</option><option value="blood">Blood · Exact YUV</option><option value="compact">Compact · browser H.264</option></select></label><label class="row">Audio<select id="audio"><option value="aac">AAC-LC · for X and players</option><option value="alac">ALAC · lossless master</option></select></label><p id="note"></p><p>'+time.toFixed(2)+' seconds · '+duration(p)+' frames · '+(window.showSaveFilePicker?'Direct to disk':'In-memory download, 512 MiB limit')+'</p><footer><button id="cancel">Cancel</button><button class="primary" id="run">Render MP4</button></footer>')
+  }).join('')+'</select></label><label class="row">Encoder<select id="encoder"><option value="compact">Compact · browser H.264</option><option value="balanced">Blood · Compressed H.264</option><option value="blood">Blood · Exact YUV</option></select></label><label class="row">Audio<select id="audio"><option value="aac">AAC-LC · for X and players</option><option value="alac">ALAC · lossless master</option></select></label><p id="note"></p><p>'+time.toFixed(2)+' seconds · '+duration(p)+' frames · '+(window.showSaveFilePicker?'Direct to disk':'In-memory download, 512 MiB limit')+'</p><footer><button id="cancel">Cancel</button><button class="primary" id="run">Render MP4</button></footer>')
   const get=id=>modal.querySelector('#'+id)
   if(benchmark){
     get('size').disabled=true
     get('encoder').querySelector('[value=blood]').remove()
+    get('encoder').value='balanced'
     get('size').parentElement.insertAdjacentHTML('beforebegin','<p>Render the drive gear with a test click every five seconds. Your current edit stays open. The renderer and timings appear after the export.</p>')
     get('run').textContent='Run benchmark'
     get('note').nextElementSibling.id='benchSummary'
@@ -203,7 +204,7 @@ export function exportPanel({p,modal,title,close,refresh,esc},benchmark=false){
       'Blood compresses changes between frames on your device. More CPU time, smaller files than Exact YUV. Allow space for up to '+mb(time*96e6*(s/1080)**2)+'. For X and social video, choose Compact.':
       get('encoder').value==='blood'?
       'A master copy. Blood WebAssembly encodes exact 4:2:0 video locally. Full motion can use up to about '+mb(time*96e6*(s/1080)**2)+' here. Not for upload. For sharing, choose Compact.':
-      'Uses your browser’s H.264 encoder at up to 18 Mbps, in a faststart MP4 that X accepts. Blood packages the MP4.'
+      'X-ready default: browser H.264 at up to 18 Mbps, in a faststart MP4 that X accepts. Blood packages the MP4. Other encoders stay available.'
     get('note').textContent+=get('audio').value==='aac'?
       ' Audio is AAC-LC, 192 kbps stereo, from your browser’s encoder where it has one, otherwise from Blood.':
       ' ALAC audio is lossless but X and many players reject it.'
