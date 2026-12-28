@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {rankShorts,approvedRanges,mappedClip,buildShort} from '../../docs/studio/cuts.js'
+import {rankShorts,approvedRanges,mappedClip,buildShort,thoughtStart} from '../../docs/studio/cuts.js'
+import {captionYForInset} from '../../docs/studio/inset.js'
 import {active,all,source,duration,end,subtitles,parseSRT} from '../../docs/studio/edit.js'
 import {focusAt} from '../../docs/studio/focus.js'
 
@@ -36,6 +37,44 @@ test('Blood scores contiguous excerpts and retains spoken order inside each pick
   assert.equal((await rankShorts(tamil,30,{bytes}))[0].start,60)
   const many=Array.from({length:12},(_,i)=>cue(i*60,30,'Go.'))
   assert.deepEqual((await rankShorts(many,30,{bytes})).map(p=>p.start),[0,60,120,180,240])
+})
+
+test('Highlight suggestions snap off mid-sentence caption fragments',async()=>{
+  const cues=[
+    cue(0,40,'Design rules matter.'),
+    cue(50,40,'They will'),
+    cue(100,50,'probably lead to better parts and these'),
+    cue(160,40,'rules help over time.'),
+    cue(220,40,'What can a designer change?'),
+    cue(270,50,'Make the holes bigger and the printer'),
+    cue(330,40,'can manufacture the part.'),
+    cue(400,80,'Keep the excerpt near thirty seconds of speech.')
+  ]
+  const ranked=await rankShorts(cues,90,{bytes,theme:'engineering',keywords:'design rules holes'})
+  assert.ok(ranked.length)
+  for(const pick of ranked){
+    const start=cues.find(c=>c.start===pick.start)
+    assert.ok(start,'Pick starts on a cue '+pick.start)
+    assert.doesNotMatch(pick.text,/^probably /)
+    assert.doesNotMatch(start.text,/^probably /)
+    assert.ok(thoughtStart(cues,cues.indexOf(start)))
+  }
+})
+
+test('Talk SRT highlights start on a thought or cue boundary',async()=>{
+  const text=await readFile(new URL('../../tests/web/fixtures/design-for-3d-printing.srt',import.meta.url),'utf8')
+  const cues=parseSRT(text,864000).map(c=>({start:c.start,len:c.len,text:c.name}))
+  const picks=await rankShorts(cues,30*30,{bytes,theme:'engineering',
+    keywords:'3d printing, share designs, mechanical parts, manufacturing'})
+  assert.equal(picks.length,5)
+  const banned=['probably lead','see come on','as i mentioned']
+  for(const pick of picks){
+    const i=cues.findIndex(c=>c.start===pick.start)
+    assert.ok(i>=0,'Start is a cue boundary '+pick.start)
+    assert.ok(thoughtStart(cues,i),'Suggestion starts mid-thought: '+pick.text)
+    assert.ok(cues.some(c=>end(c)===pick.end),'End is a cue boundary '+pick.end)
+    for(const bad of banned)assert.equal(pick.text.toLowerCase().startsWith(bad),false,pick.text)
+  }
 })
 
 test('Ranking accepts adjacent cues and rejects overlapping or invalid cue times',async()=>{
@@ -136,6 +175,12 @@ test('SRT includes trimmed captions only and rejoins phrases across deleted paus
   assert.ok(clips(clean,'Captions').every(c=>!c.motion))
   assert.deepEqual(parseSRT(subtitles(clean)).map(c=>[c.name,c.start,end(c)]),
     [['Build.',0,15],['Learn again.',15,105],['Change.',105,115]])
+  assert.equal(clips(p,'Headline')[0].motion.hold,true)
+  const inset=buildShort({main,cam,first:0,last:90,ranges:[[0,90]],cues,format:'wide',screen:true,look:'clean'})
+  assert.equal(clips(inset,'Captions')[0].y,captionYForInset(960,540,{side:'right',lines:2}))
+  assert.ok(clips(inset,'Captions')[0].y<15)
+  const tall=buildShort({main,cam,first:0,last:90,ranges:[[0,90]],cues,format:'tall',screen:true,look:'clean'})
+  assert.equal(clips(tall,'Captions')[0].y,captionYForInset(540,960,{side:'right',lines:2}))
 })
 
 test('Removing repeated fillers refers to occurrences in the original phrase',async()=>{

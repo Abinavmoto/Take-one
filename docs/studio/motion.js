@@ -79,6 +79,7 @@ function pen(ctx,u){
 function typography(ctx,w,h,c,u,accent){
   const size=clamp(c.size||64,20,150)*u,words=c.name.trim().split(/\s+/).slice(0,64)
   const p=pose(c.frame,c.span,words.length)
+  const hold=!!c.motion?.hold
   ctx.font='800 '+size+'px Arial,sans-serif'
   const gap=ctx.measureText(' ').width,rows=[[]]
   let extent=0
@@ -97,7 +98,7 @@ function typography(ctx,w,h,c,u,accent){
   const centre=clamp(h*(.5+(c.y||0)/100),height*factor/2+20*u,h-height*factor/2-20*u)
   ctx.translate(w/2,centre);ctx.scale(factor,factor)
   ctx.textAlign='left';ctx.textBaseline='middle'
-  ctx.globalAlpha*=p[0]
+  ctx.globalAlpha*=hold?1:p[0]
   rows.forEach((row,i)=>{
     const y=(i-(rows.length-1)/2)*step
     const width=row.reduce((v,r)=>v+r.width+gap,-gap)
@@ -105,7 +106,7 @@ function typography(ctx,w,h,c,u,accent){
     ctx.beginPath();ctx.roundRect(x-18*u,y-box/2,width+36*u,box,8*u)
     ctx.fillStyle='#07090de8';ctx.fill()
     for(const token of row){
-      const a=p[16+token.i*3]
+      const a=hold?1:p[16+token.i*3]
       ctx.save();ctx.globalAlpha*=a;ctx.fillStyle=token.mark?accent:white
       ctx.fillText(token.word,x,y+(1-a)*size*.3,Math.max(1,token.width));ctx.restore()
       x+=token.width+gap

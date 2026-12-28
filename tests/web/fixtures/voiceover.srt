@@ -1,0 +1,27 @@
+1
+00:00:00,150 --> 00:00:02,660
+This whole video studio runs in your browser.
+
+2
+00:00:03,800 --> 00:00:06,237
+Start a new project and import your footage.
+
+3
+00:00:08,000 --> 00:00:09,969
+Split the clip right on the timeline.
+
+4
+00:00:11,500 --> 00:00:13,726
+Add a title, then switch to vertical.
+
+5
+00:00:16,500 --> 00:00:18,206
+Your edits stay on your device.
+
+6
+00:00:20,000 --> 00:00:23,287
+Export a 1080p MP4, ready to share.
+
+7
+00:00:24,000 --> 00:00:24,970
+Try Take One.

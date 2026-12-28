@@ -30,6 +30,9 @@
 #shortForm .picks strong{font:11px OpenMono,monospace}
 #shortForm .picks span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;color:#eee;font-size:12px}
 #cutResults:empty{display:none}
+#openCutNotice{display:grid;gap:8px;padding:10px;border:1px solid #aa3c55;border-radius:6px;background:#2a1d21}
+#openCutNotice[hidden]{display:none}
+#openCutNotice p{margin:0}
 .cutDesk footer{position:sticky;bottom:0;background:#1b1b20;z-index:2;align-items:center;border-top:1px solid #ffffff14;padding:15px 0;margin-top:15px}
 #cutStatus{flex:1;font-size:12px;line-height:1.45;color:#cbcbcf;overflow-wrap:anywhere}
 #modal .cutDesk progress{width:100%}
