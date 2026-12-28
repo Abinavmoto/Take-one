@@ -879,13 +879,29 @@ export function locatePart(w,h,seconds,params,name,point){
   const anchor=toWorld(f,part.group,surface?point.map((x,a)=>(x-index.center[a])*index.size):part.center)
   const samples=surface?[[0,0],[1,0],[-1,0],[0,1],[0,-1]].map(([a,b])=>plus(anchor,plus(scale(f.right,a*1.5),scale(f.up,b*1.5)))):
     part.samples.map(l=>toWorld(f,part.group,l))
-  let seen=0
-  for(const p of samples){
+  let seen=0,centerSeen=false
+  const projected=[]
+  for(const [i,p] of samples.entries()){
     const ray=minus(camera,p),lift=surface?2/Math.hypot(...ray):2e-4
-    if(!cast(index,f,p,ray,lift,1,surface?-1:id,true)) seen++
+    const open=!cast(index,f,p,ray,lift,1,surface?-1:id,true)
+    const [sx,sy]=toScreen(f,p)
+    projected.push({sx,sy,open})
+    if(open){seen++;if(i===0)centerSeen=true}
   }
   const [x,y]=toScreen(f,anchor),[cx,cy]=toScreen(f,[0,0,0])
-  return {x,y,cx,cy,visible:seen/samples.length}
+  // When the centre is covered, keep a leader target on the nearest sample
+  // that still faces the camera so the callout can stay on screen.
+  let vx=x,vy=y
+  if(!centerSeen){
+    let best=null
+    for(const s of projected){
+      if(!s.open) continue
+      const d=(s.sx-x)**2+(s.sy-y)**2
+      if(!best||d<best.d) best={d,sx:s.sx,sy:s.sy}
+    }
+    if(best){vx=best.sx;vy=best.sy}
+  }
+  return {x,y,cx,cy,vx,vy,visible:seen/samples.length,hidden:!centerSeen}
 }
 export function pickPart(w,h,seconds,params,x,y){
   const scene=partScene(w,h,seconds,params)

@@ -16,13 +16,59 @@ function clipMesh(c){
 }
 const root=document.getElementById('properties')
 const partLabel=name=>name.replace(/_\d+$/,'').replace(/_/g,' ').trim()||name
-let lastPart,lastPoint
+const fastener=name=>/screw|bolt|nut|washer|fastener/i.test(name)
+const groupKey=name=>name.replace(/_\d+$/,'')
+let lastPart,lastPoint,partQuery='',hideFasteners=true
 // A design needs the model engine. Without it the clip has no part list.
 const partsOf=c=>{try{return modelParts(modelParams(c))}catch{return []}}
 function projectParts(p){
   const names=new Set()
   for(const c of all(p))if(c.kind==='model')for(const n of partsOf(c))names.add(n)
   return [...names]
+}
+function partChoices(parts,selected){
+  const q=partQuery.trim().toLowerCase()
+  return parts.filter(n=>{
+    if(n===selected)return true
+    const text=(n+' '+partLabel(n)).toLowerCase()
+    if(q)return text.includes(q)
+    return !(hideFasteners&&fastener(n))
+  })
+}
+function partOptions(parts,selected,esc){
+  const shown=partChoices(parts,selected),groups=new Map()
+  for(const n of shown){
+    const key=groupKey(n)
+    if(!groups.has(key))groups.set(key,[])
+    groups.get(key).push(n)
+  }
+  return [...groups].map(([key,names])=>{
+    const opts=names.map(n=>`<option value="${esc(n)}" ${n===selected?'selected':''}>${esc(n)}</option>`).join('')
+    return names.length>1?`<optgroup label="${esc(partLabel(key))} (${names.length})">${opts}</optgroup>`:opts
+  }).join('')
+}
+function anchorHidden(api,model,part,point){
+  if(!model||!part||!active(model,api.f))return false
+  const screen=document.getElementById('screen'),q=evaluated(model,api.f)
+  const at=locatePart(screen.width,screen.height,source(model,api.f)/FPS,modelParams(q),part,point)
+  return !!at?.hidden
+}
+function modelForPart(api,part){
+  return all(api.p).find(c=>c.kind==='model'&&active(c,api.f)&&partsOf(c).includes(part))
+    ||all(api.p).find(c=>c.kind==='model'&&partsOf(c).includes(part))
+}
+function paintAnchorStatus(api){
+  const note=root.querySelector('#anchorStatus')
+  if(!note)return
+  const c=api.selected
+  let hidden=false
+  if(c?.motion?.part)hidden=anchorHidden(api,modelForPart(api,c.motion.part),c.motion.part,c.motion.at)
+  else if(c?.kind==='model'){
+    const part=root.querySelector('#calloutPart')?.value||lastPart
+    hidden=anchorHidden(api,c,part,lastPoint)
+  }
+  note.hidden=!hidden
+  note.textContent=hidden?'anchor hidden behind the model at this angle':''
 }
 // One click on the preview, mapped back through the clip transform.
 // A click anywhere else cancels with false.
@@ -48,14 +94,14 @@ export function inspect(api){
   }
   const q=evaluated(c,api.f),a=media.get(c.src)
   const field=(name,k,min,max,step=1)=>`<label class="row"><span>${name}</span><input data-prop="${k}" type="range" min="${min}" max="${max}" step="${step}" value="${q[k]}"><output></output></label>`
-  const tint='<label class="row">Accent<input data-prop="color" type="color" value="'+c.color+'"></label>'
+  const tint='<label class="row"><span>Accent</span><input data-prop="color" type="color" value="'+c.color+'"></label>'
   let html=`<div class="group"><h4>${c.kind==='model'?'3D scene':c.kind}<span class="push mono">${frameText(c.start)}</span></h4>
     ${c.kind==='text'?`<textarea data-prop="name" aria-label="Caption" maxlength="600">${esc(c.name)}</textarea>`:`<h3>${esc(c.name)}</h3>`}
-    <label class="row">Length (s)<input id="length" type="number" min=".03" step=".01" value="${+(c.len/FPS).toFixed(2)}"></label></div>`
+    <label class="row"><span>Length (s)</span><input id="length" type="number" min=".03" step=".01" value="${+(c.len/FPS).toFixed(2)}"></label></div>`
   if(c.group)html+='<div class="group"><h4>Grouped · '+groupMembers(api.p,c).length+' clips</h4><p class="tip">Move, split or delete together. Trim this clip separately.</p></div>'
-  if(c.kind==='video')html+='<div class="group"><button id="trackAction">'+(c.tracking?'Review tracking':'Track subject')+'</button><p class="tip">Covryn · Follow a detail or split at scene changes.</p><label class="row">Layout<select id="insetMode"><option value="">Full frame</option><option value="left">Camera left</option><option value="right">Camera right</option></select></label></div>'
+  if(c.kind==='video')html+='<div class="group"><button id="trackAction">'+(c.tracking?'Review tracking':'Track subject')+'</button><p class="tip">Covryn · Follow a detail or split at scene changes.</p><label class="row"><span>Layout</span><select id="insetMode"><option value="">Full frame</option><option value="left">Camera left</option><option value="right">Camera right</option></select></label></div>'
   if(c.motion)html+='<div class="group"><button id="editMotion">Edit motion graphic</button></div>'
-  if(c.kind==='text'&&(!c.motion||c.motion.kind==='title'))html+=`<div class="group"><label>Highlight words<input type="text" data-prop="highlight" value="${esc(c.highlight)}"></label>${tint}${field('Type size','size',20,150)}</div>`
+  if(c.kind==='text'&&(!c.motion||c.motion.kind==='title'))html+=`<div class="group"><label class="row"><span>Highlight words</span><input type="text" data-prop="highlight" value="${esc(c.highlight)}"></label>${tint}${field('Type size','size',20,150)}</div>`
   const colored=!c.design&&!!a?.mesh?.materials
   if(c.kind==='model')html+=`<div class="group"><h4>${c.design?'Assembly':a?'Mesh':'Mechanism'}</h4>${c.design?'<button id="designAction">Edit 3D design</button>':''}
     ${field('Orbit °','orbit',-180,180)}${field('Tilt °','tilt',-70,70)}${field('Zoom','zoom',.5,2,.01)}
@@ -63,27 +109,31 @@ export function inspect(api){
     <p class="tip">Fit scales every zoom key by the same amount so a push-in stays a push-in. Orbit and tilt keys stay as they are.</p>
     ${a?'':field('Explode','explode',0,1,.01)}
     ${field(c.design?'Orbit / s':'Turns / s','speed',-2,2,.01)}${field('Phase °','rotation',0,360)}
-    ${colored?`<label class="row">Colors<select id="paint"><option value="">Original materials</option><option value="accent" ${c.paint==='accent'?'selected':''}>Accent color</option></select></label>`:''}
+    ${colored?`<label class="row"><span>Colors</span><select id="paint"><option value="">Original materials</option><option value="accent" ${c.paint==='accent'?'selected':''}>Accent color</option></select></label>`:''}
     ${c.design||colored&&c.paint!=='accent'?'':tint}
-    <label class="row">Background<select data-prop="backdrop"><option value="none">Transparent</option><option value="studio" ${modelBackdrop(c)?'selected':''}>Studio · full frame</option></select></label>
+    <label class="row"><span>Background</span><select data-prop="backdrop"><option value="none">Transparent</option><option value="studio" ${modelBackdrop(c)?'selected':''}>Studio · full frame</option></select></label>
     ${a||c.design?'':`<details><summary>Dimensions</summary>${field('Crank mm','radius',20,50)}${field('Rod mm','rod',100,170)}</details>`}</div>`
   const parts=c.kind==='model'?partsOf(c):[]
   if(c.kind==='model'&&(a||c.design))html+=`<div class="group"><h4>Part callouts<span class="push">${parts.length} parts</span></h4>${parts.length?`
-    <label class="row">Part<select id="calloutPart">${parts.map(n=>`<option>${esc(n)}</option>`).join('')}</select></label>
-    <label class="row">Label<input id="calloutText" type="text" maxlength="80"></label>
+    <label class="row"><span>Find</span><input id="calloutSearch" type="search" maxlength="80" placeholder="Search parts" value="${esc(partQuery)}"></label>
+    <label class="row check"><input id="hideFasteners" type="checkbox" ${hideFasteners?'checked':''}><span>Hide fasteners</span></label>
+    <label class="row"><span>Part</span><select id="calloutPart">${partOptions(parts,parts.includes(lastPart)?lastPart:parts[0],esc)}</select></label>
+    <label class="row"><span>Label</span><input id="calloutText" type="text" maxlength="80"></label>
     <div class="row"><button id="pickPart">Pick on preview</button><button id="addCallout" class="primary">Add callout</button></div>
-    <p class="tip">The label follows its part through orbit and keyframes. Trim or move it on the Motion track.</p>`:
+    <p class="tip" id="anchorStatus" hidden></p>
+    <p class="tip">The label follows its part through orbit and keyframes. Trim or move it on the Motion track. Search, hide screws and other fasteners, or pick a part on the preview.</p>`:
     '<p class="tip">This model has no named parts. Export the OBJ with object or group names, or the glTF with node names, to add callouts.</p>'}</div>`
   if(c.motion?.part){
     const m=c.motion,names=projectParts(api.p)
     if(!names.includes(m.part))names.unshift(m.part)
     html+=`<div class="group"><h4>3D anchor</h4>
-    <label class="row">Part<select id="anchorPart">${names.map(n=>`<option ${n===m.part?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
-    <label class="row">Placement<select id="place"><option value="auto">Auto · away from model</option><option value="fixed" ${m.place==='fixed'?'selected':''}>Fixed offset</option></select></label>
-    <label class="row">Label X %<input id="labelX" type="number" min="-60" max="60" step="1" value="${Math.round((m.labelX??.16)*100)}"></label>
-    <label class="row">Label Y %<input id="labelY" type="number" min="-60" max="60" step="1" value="${Math.round((m.labelY??-.14)*100)}"></label>
-    <label class="row">Fade when hidden<input id="occlude" type="checkbox" ${m.occlude!==false?'checked':''}></label>
-    <p class="tip">Anchored at ${m.at?'the point you picked':'the centre of the part'}. The offset sets the label distance. Auto turns it away from the model as the camera moves. The label fades when other parts cover the anchor or it leaves the frame.</p></div>`
+    <label class="row"><span>Part</span><select id="anchorPart">${partOptions(names,m.part,esc)}</select></label>
+    <label class="row"><span>Placement</span><select id="place"><option value="auto">Auto · away from model</option><option value="fixed" ${m.place==='fixed'?'selected':''}>Fixed offset</option></select></label>
+    <label class="row"><span>Label X %</span><input id="labelX" type="number" min="-60" max="60" step="1" value="${Math.round((m.labelX??.16)*100)}"></label>
+    <label class="row"><span>Label Y %</span><input id="labelY" type="number" min="-60" max="60" step="1" value="${Math.round((m.labelY??-.14)*100)}"></label>
+    <label class="row"><span>Fade when hidden</span><input id="occlude" type="checkbox" ${m.occlude!==false?'checked':''}></label>
+    <p class="tip" id="anchorStatus" hidden></p>
+    <p class="tip">Anchored at ${m.at?'the point you picked':'the centre of the part'}. The offset sets the label distance. Auto turns it away from the model as the camera moves. If other parts cover the anchor, the callout stays visible and this panel says so.</p></div>`
   }
   if(c.kind!=='audio'){
     html+=`<div class="group"><h4>Animation <span class="push" id="keyCount"></span></h4>
@@ -92,7 +142,7 @@ export function inspect(api){
     <p class="tip">After the first keyframe, moving a slider for position, size, opacity or camera adds a key at the playhead.</p></div>
     <div class="group"><h4>Transform · ${api.p.tall?'9:16':'16:9'}</h4>
     <div class="row"><span>Layout & keys</span><button id="copyView" title="Copy this clip’s framing and animation keys to the other layout">Copy to ${api.p.tall?'16:9':'9:16'}</button></div>
-    ${['video','image'].includes(c.kind)?`<label class="row">Framing<select data-prop="fit"><option value="contain">Fit</option><option value="cover" ${clipFit(c)==='cover'?'selected':''}>Fill</option></select></label>`:''}
+    ${['video','image'].includes(c.kind)?`<label class="row"><span>Framing</span><select data-prop="fit"><option value="contain">Fit</option><option value="cover" ${clipFit(c)==='cover'?'selected':''}>Fill</option></select></label>`:''}
     ${c.kind==='text'?'':field('Scale','scale',.05,4,.01)}
     ${field('X %','x',-100,100,.1)}${field('Y %','y',-100,100,.1)}
     ${c.kind==='text'?'<div class="row"><button id="safePlace" title="Move this overlay into the title-safe area">Keep in safe area</button></div>':''}
@@ -162,10 +212,33 @@ export function inspect(api){
   const partSelect=root.querySelector('#calloutPart')
   if(partSelect){
     const text=root.querySelector('#calloutText')
-    const choose=(name,point=null)=>{partSelect.value=lastPart=name;lastPoint=point;text.value=partLabel(name)}
+    const search=root.querySelector('#calloutSearch')
+    const hide=root.querySelector('#hideFasteners')
+    const refreshParts=selected=>{
+      const keep=selected||partSelect.value||lastPart
+      partSelect.innerHTML=partOptions(parts,parts.includes(keep)?keep:parts[0],esc)
+      if(parts.includes(keep))partSelect.value=keep
+    }
+    const choose=(name,point=null)=>{
+      if(!parts.includes(name))return
+      lastPart=name;lastPoint=point
+      refreshParts(name)
+      partSelect.value=name
+      text.value=partLabel(name)
+      paintAnchorStatus(api)
+    }
     if(parts.includes(lastPart))choose(lastPart,lastPoint)
-    else choose(parts[0])
+    else choose(partSelect.value||parts[0])
     partSelect.onchange=()=>choose(partSelect.value)
+    search.oninput=()=>{
+      partQuery=search.value
+      const q=partQuery.trim().toLowerCase()
+      const match=q&&parts.find(n=>(n+' '+partLabel(n)).toLowerCase().includes(q))
+      if(match&&!(partSelect.value+' '+partLabel(partSelect.value)).toLowerCase().includes(q))choose(match)
+      else refreshParts(partSelect.value)
+      paintAnchorStatus(api)
+    }
+    hide.onchange=()=>{hideFasteners=hide.checked;refreshParts(partSelect.value);paintAnchorStatus(api)}
     root.querySelector('#pickPart').onclick=e=>{
       e.target.textContent='Click a part…'
       pickOnPreview(api,c,hit=>{
@@ -186,7 +259,7 @@ export function inspect(api){
         motion:{kind:'arrow',span:len,part:name,...point&&{at:point},targetX:x,targetY:y,labelX:x>.5?.14:-.14,labelY:y>.42?-.13:.13,occlude:true}})
       commit(()=>api.put(callout,'Motion'))
       api.select(c.id)
-      notify('Added a callout for '+name+' on the Motion track.')
+      notify(at?.hidden?'Added a callout for '+name+'. The anchor is hidden behind the model at this angle.':'Added a callout for '+name+' on the Motion track.')
     }
   }
   const anchorPart=root.querySelector('#anchorPart')
@@ -255,6 +328,7 @@ export function inspect(api){
     })
     root.querySelector('#clearKeys').onclick=()=>commit(()=>Object.assign(c,evaluated(c,api.f),{keys:[]}))
   }
+  paintAnchorStatus(api)
   sync(api)
 }
 export function sync(api){
@@ -265,6 +339,7 @@ export function sync(api){
     if(input!==document.activeElement||!input.matches(':active'))input.value=q[input.dataset.prop]
     input.nextSibling.textContent=input.value
   }
+  paintAnchorStatus(api)
   if(c.kind!=='audio'){
     const keys=c.keys.filter(k=>k.at>=c.off&&k.at<c.off+c.len)
     const key=root.querySelector('#key')
