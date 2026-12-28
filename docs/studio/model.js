@@ -497,11 +497,13 @@ function software() {
   const panels=lightTable(),xy=new Float64Array(9)
   const buffers=new Map()
   const tone=x=>x<=.77?x*255:255-58.65/(1+5*(x-.77))
-  return (dest,f,v,fullFrame)=>{
+  return (dest,f,v,fullFrame,backdrop)=>{
     const {w,h,transforms:t,center,right,up,eye,k,accent,mesh}=f
     const {canvas,ctx,pixels,background,zbuf}=cached(buffers,w+'x'+h,()=>raster(w,h))
     const buf=pixels.data
-    buf.set(background);zbuf.fill(-Infinity)
+    if(backdrop)buf.set(background)
+    else buf.fill(0)
+    zbuf.fill(-Infinity)
     for(let j=0;j<v.length;j+=33){
       const b=16*v[j+10],c=t[b],s=t[b+1]
       const nx=c*v[j+3]-s*v[j+4],ny=s*v[j+3]+c*v[j+4],nz=v[j+5]
@@ -566,14 +568,14 @@ function software() {
         for(let i=base+start;i<base+stop;i++,depth+=dzdx,fade+=dx){
           if(depth<=zbuf[i]) continue
           zbuf[i]=depth
-          buf[4*i]=rc+fr*fade;buf[4*i+1]=gc+fg*fade;buf[4*i+2]=bc+fb*fade
+          buf[4*i]=rc+fr*fade;buf[4*i+1]=gc+fg*fade;buf[4*i+2]=bc+fb*fade;buf[4*i+3]=255
         }
       }
     }
     // putImageData bypasses transforms and compositing. Opt in only for an
     // unclipped, opaque full-frame draw to avoid an intermediate canvas
     // copy and deferred readback during software encoding.
-    if(fullFrame&&dest.globalAlpha===1&&dest.globalCompositeOperation==='source-over'&&
+    if(fullFrame&&backdrop&&dest.globalAlpha===1&&dest.globalCompositeOperation==='source-over'&&
        (!dest.filter||dest.filter==='none')&&dest.getTransform().isIdentity){
       dest.putImageData(pixels,0,0)
       return
@@ -636,22 +638,23 @@ export async function modelPixels(w,h,seconds,params={}){
   }
 }
 let overlay
+// Readback pixels hold only the model, on transparent pixels.
 export function paintPixels(ctx,data){
   const {width:w,height:h}=data
   overlay??=surface()
   if(overlay.width!==w)overlay.width=w
   if(overlay.height!==h)overlay.height=h
   overlay.getContext('2d').putImageData(data,0,0)
-  composite??=surface()
-  if(composite.width!==w)composite.width=w
-  if(composite.height!==h)composite.height=h
-  const out=composite.getContext('2d')
-  out.drawImage(cached(backgrounds,w+'x'+h,()=>backdrop(w,h)),0,0)
-  out.drawImage(overlay,0,0)
-  ctx.drawImage(composite,0,0)
+  ctx.drawImage(overlay,0,0)
+}
+export function drawBackdrop(ctx,width,height){
+  const w=width|0,h=height|0
+  if(w>0&&h>0)ctx.drawImage(cached(backgrounds,w+'x'+h,()=>backdrop(w,h)),0,0)
 }
 
-export function renderModel(ctx,width,height,seconds,params={},fullFrame=false) {
+// Without the backdrop, only model pixels are painted, so lower layers
+// show through and the caller can transform the model on its own.
+export function renderModel(ctx,width,height,seconds,params={},fullFrame=false,withBackdrop=true) {
   const w=width|0,h=height|0
   if(w<1||h<1) return
   if(params.design&&resolveDesign)params={...params,mesh:resolveDesign(params.design)}
@@ -667,25 +670,25 @@ export function renderModel(ctx,width,height,seconds,params={},fullFrame=false) 
     // A fade or grade should apply to the clip exactly once, including
     // where the model occludes its backdrop.
     let target=ctx
-    if(ctx.globalAlpha!==1||(ctx.filter&&ctx.filter!=='none')){
+    if(withBackdrop&&(ctx.globalAlpha!==1||(ctx.filter&&ctx.filter!=='none'))){
       composite??=surface()
       if(composite.width!==w) composite.width=w
       if(composite.height!==h) composite.height=h
       target=composite.getContext('2d')
     }
-    target.drawImage(cached(backgrounds,w+'x'+h,()=>backdrop(w,h)),0,0)
+    if(withBackdrop) drawBackdrop(target,w,h)
     if(accelerator?.draw?accelerator.draw(target,f,vertices):drawGPU(target,f,vertices)){
       if(target!==ctx) ctx.drawImage(composite,0,0)
       return
     }
     if(accelerator?.draw){
       accelerator=null
-      return renderModel(ctx,width,height,seconds,params,fullFrame)
+      return renderModel(ctx,width,height,seconds,params,fullFrame,withBackdrop)
     }
     useGL=false
   }
   drawCPU??=software()
-  drawCPU(ctx,f,vertices,fullFrame)
+  drawCPU(ctx,f,vertices,fullFrame,withBackdrop)
 }
 
 // Named parts in the space the renderers draw: normalized like geometry(),
