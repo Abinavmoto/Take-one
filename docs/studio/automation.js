@@ -5,7 +5,7 @@ import {media,modelParams} from './media.js'
 import {locatePart,modelParts} from './model.js'
 import {render} from './render.js'
 
-export const VERSION='1.0.0'
+export const VERSION='1.1.0'
 const MODES=new Set(['balanced','blood','compact'])
 const AUDIO=new Set(['aac','alac'])
 const SIZES=new Set([360,720,1080])
@@ -149,6 +149,16 @@ export function installAutomation(){
       return withHost(async h=>{
         const file=await asFile(input,options)
         return h.importOne(file)
+      })
+    },
+    importUrl(url,options={}){
+      return withHost(async h=>{
+        if(h.modalOpen())fail('Close the open dialog before importing.')
+        const imported=await h.importFromUrl(url,options)
+        if(options.captions!==false&&imported.captions?.length&&options.applyCaptions!==false)
+          h.applySrt(imported.captions[0].srt)
+        if(options.transcribe)h.transcribe()
+        return imported
       })
     },
     addClip(options={}){

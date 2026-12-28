@@ -2,7 +2,7 @@
 
 Take One Studio exposes a small scripting API on `window.takeone` so a headless browser can edit and export without clicking the inspector. Every call is async, waits for the studio when needed, and uses the same import, undo and export paths as the UI. Failures reject with an `Error`; they are not limited to the toast.
 
-`takeone.version` is the API version (`1.0.0`). `takeone.ready` resolves when the editor has finished starting.
+`takeone.version` is the API version (`1.1.0`). `takeone.ready` resolves when the editor has finished starting.
 
 Open the studio over HTTP, for example `python3 -m http.server 8000 --bind 127.0.0.1` and `http://127.0.0.1:8000/docs/studio/`.
 
@@ -15,6 +15,7 @@ Open the studio over HTTP, for example `python3 -m http.server 8000 --bind 127.0
 | `await takeone.loadProject(json)` | Replace the timeline from a version 1 project object or string |
 | `await takeone.blankProject()` | Empty version 1 project JSON |
 | `await takeone.importFile(source, {name}?)` | Import like the file picker. `source` is a URL, `Blob`/`File`, or `{data, name}` / `ArrayBuffer` with a filename. Returns `mediaId`, `clipId`, `kind`, `parts` |
+| `await takeone.importUrl(url, opts?)` | Paste-a-link import. Accepts a YouTube watch, `youtu.be` or Shorts URL, an X or Twitter post URL, or a direct media URL. `opts.relayUrl` overrides the saved relay. `opts.transcribe` opens Transcribe after import. `opts.applyCaptions` defaults to true when the platform has captions. Returns the same ids as `importFile`, plus `captions` and `via` |
 | `await takeone.addClip({track, time, mediaId, duration, text, …})` | Place a clip. `time` is seconds. `track` is a name, id or index |
 | `await takeone.updateClip(clipId, {x, y, scale, text, duration, …})` | Change clip properties. Animated properties write a key at the playhead when the clip already has keys |
 | `await takeone.setKeyframes(clipId, [{time, orbit, tilt, zoom, x, y, opacity, …}])` | Add keys. `time` is timeline seconds |
@@ -125,4 +126,4 @@ The test runs the same sequence in headless Chrome and uses ffprobe to confirm H
 
 ## Limits
 
-The API covers project load, import, clips, keys, part callouts and MP4 export. It does not drive recording, Interviews, transcription or the 3D designer. URL import follows the browser CORS rules. `loadProject` does not embed media bytes. Export still uses the studio renderer, so a missing encoder or a movie over the in-memory download limit rejects with the same message as the export panel.
+The API covers project load, import, clips, keys, part callouts and MP4 export. It does not drive recording, Interviews or the 3D designer. `importUrl` can open Transcribe when `opts.transcribe` is true. Direct media URLs follow the browser CORS rules. YouTube and X posts need a relay URL saved in the studio or passed as `opts.relayUrl`. `loadProject` does not embed media bytes. Export still uses the studio renderer, so a missing encoder or a movie over the in-memory download limit rejects with the same message as the export panel.
