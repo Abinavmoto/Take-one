@@ -394,7 +394,7 @@ export function shortPanel(api){
       }
       results.append(detail)
     }
-    if(!only)choose(0)
+    if(!only&&picks.length)choose(0)
     await checkOpening(signal)
     say(picks.length+(picks.length===1?' suggestion · ':' suggestions · ')+time(from)+' to '+time(to)+' · Check the context before publishing.')
   }
