@@ -18,13 +18,20 @@ const rgb = c => {
   return [(n>>16)/255,((n>>8)&255)/255,(n&255)/255]
 }
 
-// Take only triangle geometry from OBJ. Files are never executed and
-// material paths, external texturing and remote references are ignored.
+// Take only triangle geometry and object/group names from OBJ. Files are
+// never executed and material paths, external texturing and remote
+// references are ignored.
+//
+// Any mesh may carry `parts: [{name, start, end}]`, where start and end
+// index `indices` (multiples of 3, end exclusive). A name may repeat across
+// several ranges. Callouts anchor to these names, whatever the importer.
 export function parseOBJ(text) {
   if(typeof text!=='string'||text.length>8*1024*1024) throw Error('Use a text OBJ up to 8 MiB.')
-  const vertices=[], indices=[]
+  const vertices=[], indices=[], parts=[]
+  let name=''
   for (const raw of text.split(/\r?\n/)) {
     const line=raw.split('#',1)[0].trim()
+    if(/^[og](\s|$)/.test(line)){name=partName(line.slice(1));continue}
     if(!/^(v|f)\s/.test(line)) continue
     const [key,...args]=line.split(/\s+/)
     if(key==='v'){
@@ -39,12 +46,26 @@ export function parseOBJ(text) {
         if(!Number.isInteger(v)||v===0) throw Error('Invalid OBJ index.')
         return v<0?vertices.length/3+v:v-1
       })
+      const start=indices.length
       for(let i=2;i<face.length;i++) indices.push(face[0],face[i-1],face[i])
       if(indices.length>300000) throw Error('Use a model with at most 100,000 triangles.')
+      const last=parts.at(-1)
+      if(last?.name===name&&last.end===start) last.end=indices.length
+      else if(name&&parts.length<4096) parts.push({name,start,end:indices.length})
     }
   }
   if(!indices.length||indices.some(i=>i<0||i>=vertices.length/3)) throw Error('OBJ contains missing vertices or faces.')
-  return {vertices,indices}
+  return parts.length?{vertices,indices,parts}:{vertices,indices}
+}
+function partName(s){
+  return s.replace(/[\u0000-\u001f\u007f]/g,'').replace(/\s+/g,' ').trim().slice(0,120)
+}
+function bounds(v){
+  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
+  for(let i=0;i<v.length;i++) {
+    lo[i%3]=min(lo[i%3],v[i]);hi[i%3]=max(hi[i%3],v[i])
+  }
+  return {center:scale(plus(lo,hi),.5), size:116/(Math.hypot(...minus(hi,lo))||1)}
 }
 
 function geometry(radius,rod,mesh,draft) {
@@ -67,11 +88,7 @@ function geometry(radius,rod,mesh,draft) {
     if(!Array.isArray(v)||!Array.isArray(f)||v.length>300000||f.length>300000||
       !v.length||v.length%3||!f.length||f.length%3||v.some(t=>!Number.isFinite(t)||abs(t)>1e12)||
       f.some(t=>!Number.isInteger(t)||t<0||t>=v.length/3)) throw Error('Invalid model data.')
-    const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
-    for(let i=0;i<v.length;i++) {
-      lo[i%3]=min(lo[i%3],v[i]);hi[i%3]=max(hi[i%3],v[i])
-    }
-    const center=scale(plus(lo,hi),.5), size=116/(Math.hypot(...minus(hi,lo))||1)
+    const {center,size}=bounds(v)
     const pt=i=>[(v[3*i]-center[0])*size,(v[3*i+1]-center[1])*size,(v[3*i+2]-center[2])*size]
     for(let i=0;i<f.length;i+=3){
       group=mesh.groups?.[i/3]||FIX
@@ -669,4 +686,145 @@ export function renderModel(ctx,width,height,seconds,params={},fullFrame=false) 
   }
   drawCPU??=software()
   drawCPU(ctx,f,vertices,fullFrame)
+}
+
+// Named parts in the space the renderers draw: normalized like geometry(),
+// moved by the body transform of the part's first triangle, then projected
+// with the same perspective. All rays converge on the camera at eye/PERSPECTIVE.
+const PERSPECTIVE=.00057
+const partCache=new WeakMap()
+function partIndex(mesh){
+  if(partCache.has(mesh)) return partCache.get(mesh)
+  const {vertices:v,indices:f}=mesh,n=f.length/3
+  const {center,size}=bounds(v)
+  const pos=new Float32Array(v.length)
+  for(let i=0;i<v.length;i++) pos[i]=(v[i]-center[i%3])*size
+  const names=[],byName=new Map(),owner=new Int32Array(n).fill(-1)
+  for(const r of Array.isArray(mesh.parts)?mesh.parts:[]){
+    if(typeof r?.name!=='string'||!r.name||!Number.isInteger(r.start)||!Number.isInteger(r.end)||
+      r.start%3||r.end%3||r.start<0||r.end>f.length||r.start>=r.end) continue
+    let id=byName.get(r.name)
+    if(id===undefined){
+      id=names.length;byName.set(r.name,id)
+      names.push({name:r.name,group:mesh.groups?.[r.start/3]||0,lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity],ext:[]})
+    }
+    owner.fill(id,r.start/3,r.end/3)
+  }
+  // Contiguous runs of one owner and one body, each with a local box.
+  const ranges=[]
+  for(let t=0;t<n;t++){
+    const id=owner[t],group=mesh.groups?.[t]||0,last=ranges.at(-1)
+    if(!last||last.id!==id||last.group!==group||last.end!==t)
+      ranges.push({id,group,start:t,end:t,lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]})
+    const r=ranges.at(-1),part=names[id]
+    r.end=t+1
+    for(let j=0;j<3;j++){
+      const k=3*f[3*t+j]
+      for(let a=0;a<3;a++){
+        const x=pos[k+a]
+        r.lo[a]=min(r.lo[a],x);r.hi[a]=max(r.hi[a],x)
+        if(!part) continue
+        if(x<part.lo[a]){part.lo[a]=x;part.ext[2*a]=k}
+        if(x>part.hi[a]){part.hi[a]=x;part.ext[2*a+1]=k}
+      }
+    }
+  }
+  for(const part of names){
+    part.center=scale(plus(part.lo,part.hi),.5)
+    part.samples=[part.center,...new Set(part.ext)].map(k=>Array.isArray(k)?k:[pos[k],pos[k+1],pos[k+2]])
+  }
+  const index={names,byName,ranges,pos,f,center,size}
+  partCache.set(mesh,index)
+  return index
+}
+function partScene(w,h,seconds,params){
+  if(params.design&&resolveDesign) params={...params,mesh:resolveDesign(params.design)}
+  if(!params.mesh?.parts) return null
+  return {f:frame(w,h,seconds,params),index:partIndex(params.mesh)}
+}
+function toWorld(f,group,l){
+  const t=f.transforms,b=16*group,c=t[b],s=t[b+1]
+  return [c*l[0]-s*l[1]+t[b+12]-f.center[0],s*l[0]+c*l[1]+t[b+13]-f.center[1],l[2]+t[b+14]-f.center[2]]
+}
+function toScreen(f,p){
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+  const inv=1/(1-dot(f.eye,p)*PERSPECTIVE)
+  return [f.w*.5+f.k*inv*dot(f.right,p),f.h*.472-f.k*inv*dot(f.up,p)]
+}
+function slab(o,d,lo,hi,t0,t1){
+  for(let a=0;a<3;a++){
+    if(abs(d[a])<1e-12){if(o[a]<lo[a]||o[a]>hi[a]) return false;continue}
+    let near=(lo[a]-o[a])/d[a],far=(hi[a]-o[a])/d[a]
+    if(near>far) [near,far]=[far,near]
+    t0=max(t0,near);t1=min(t1,far)
+    if(t0>t1) return false
+  }
+  return true
+}
+// With `any`, report the first hit in (t0,t1). Otherwise the hit with the
+// largest t, which is nearest the camera.
+function cast(index,f,origin,dir,t0,t1,skip,any){
+  const {ranges,pos,f:tri}=index,t=f.transforms
+  let best=null
+  for(const r of ranges){
+    if(r.id===skip&&skip>=0) continue
+    const b=16*r.group,c=t[b],s=t[b+1]
+    const X=origin[0]+f.center[0]-t[b+12],Y=origin[1]+f.center[1]-t[b+13],Z=origin[2]+f.center[2]-t[b+14]
+    const o=[c*X+s*Y,c*Y-s*X,Z],d=[c*dir[0]+s*dir[1],c*dir[1]-s*dir[0],dir[2]]
+    if(!slab(o,d,r.lo,r.hi,best?max(t0,best.t):t0,t1)) continue
+    for(let i=3*r.start;i<3*r.end;i+=3){
+      const a=3*tri[i],p=3*tri[i+1],q=3*tri[i+2]
+      const e1x=pos[p]-pos[a],e1y=pos[p+1]-pos[a+1],e1z=pos[p+2]-pos[a+2]
+      const e2x=pos[q]-pos[a],e2y=pos[q+1]-pos[a+1],e2z=pos[q+2]-pos[a+2]
+      const px=d[1]*e2z-d[2]*e2y,py=d[2]*e2x-d[0]*e2z,pz=d[0]*e2y-d[1]*e2x
+      const det=e1x*px+e1y*py+e1z*pz
+      if(abs(det)<1e-12) continue
+      const inv=1/det,sx=o[0]-pos[a],sy=o[1]-pos[a+1],sz=o[2]-pos[a+2]
+      const u=(sx*px+sy*py+sz*pz)*inv
+      if(u<0||u>1) continue
+      const qx=sy*e1z-sz*e1y,qy=sz*e1x-sx*e1z,qz=sx*e1y-sy*e1x
+      const w=(d[0]*qx+d[1]*qy+d[2]*qz)*inv
+      if(w<0||u+w>1) continue
+      const hit=(e2x*qx+e2y*qy+e2z*qz)*inv
+      if(hit<=t0||hit>=t1||best&&hit<=best.t) continue
+      best={t:hit,id:r.id,local:[o[0]+hit*d[0],o[1]+hit*d[1],o[2]+hit*d[2]]}
+      if(any) return best
+    }
+  }
+  return best
+}
+export function modelParts(params={}){
+  if(params.design&&resolveDesign) params={...params,mesh:resolveDesign(params.design)}
+  return params.mesh?.parts?partIndex(params.mesh).names.map(p=>p.name):[]
+}
+// Pixel position of a part's anchor in a width×height frame, the model
+// centre, and the share of sample points nobody hides. Without `point` the
+// anchor is the part's bounding-box centre, which only other parts can hide.
+// A picked surface `point`, in the mesh's own coordinates, can also be
+// hidden by its own part, so it is sampled on a small disc facing the camera.
+export function locatePart(w,h,seconds,params,name,point){
+  const scene=partScene(w,h,seconds,params)
+  const id=scene?.index.byName.get(name)
+  if(id===undefined) return null
+  const {f,index}=scene,part=index.names[id],camera=scale(f.eye,1/PERSPECTIVE)
+  const surface=Array.isArray(point)&&point.length===3&&point.every(Number.isFinite)
+  const anchor=toWorld(f,part.group,surface?point.map((x,a)=>(x-index.center[a])*index.size):part.center)
+  const samples=surface?[[0,0],[1,0],[-1,0],[0,1],[0,-1]].map(([a,b])=>plus(anchor,plus(scale(f.right,a*1.5),scale(f.up,b*1.5)))):
+    part.samples.map(l=>toWorld(f,part.group,l))
+  let seen=0
+  for(const p of samples){
+    const ray=minus(camera,p),lift=surface?2/Math.hypot(...ray):2e-4
+    if(!cast(index,f,p,ray,lift,1,surface?-1:id,true)) seen++
+  }
+  const [x,y]=toScreen(f,anchor),[cx,cy]=toScreen(f,[0,0,0])
+  return {x,y,cx,cy,visible:seen/samples.length}
+}
+export function pickPart(w,h,seconds,params,x,y){
+  const scene=partScene(w,h,seconds,params)
+  if(!scene) return null
+  const {f,index}=scene
+  const o=plus(scale(f.right,(x-w*.5)/f.k),scale(f.up,(h*.472-y)/f.k))
+  const hit=cast(index,f,o,minus(f.eye,scale(o,PERSPECTIVE)),-1e9,.999/PERSPECTIVE,-1,false)
+  if(!hit||hit.id<0) return null
+  return {name:index.names[hit.id].name,point:hit.local.map((x,a)=>x/index.size+index.center[a])}
 }

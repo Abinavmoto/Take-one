@@ -3,7 +3,7 @@ import {saveDraft,fingerprint} from './interview-store.js'
 import {renderInset,renderPicture} from './inset.js'
 import {renderMotion} from './motion.js'
 import {FPS,uid,active,source,clamp,evaluated,duration} from './edit.js'
-import {renderModel,parseOBJ,modelPixels,paintPixels} from './model.js'
+import {renderModel,parseOBJ,modelPixels,paintPixels,locatePart} from './model.js'
 export const media=new Map()
 export const offline=new Map()
 export async function relinkLocal(id,file){
@@ -336,10 +336,23 @@ function title(ctx,w,h,c){
   }
 }
 export const sourceImage=c=>sources(c)?.image||clipVideo.get(c)||sources(c)?.video
+export const modelParams=(c,asset=sources(c))=>asset?.mesh?{...c,mesh:asset.mesh}:c
+// A part callout follows the topmost model below it that has the part.
+// The point is in frame fractions, including that model clip's transform.
+// Callouts drawn later on the same frame avoid the labels in `placed`.
+function partAnchor(scenes,m,w,h,placed){
+  for(const {c,seconds} of scenes){
+    const at=locatePart(w,h,seconds,modelParams(c),m.part,m.at)
+    const x=px=>.5+c.x/100+(px/w-.5)*c.scale,y=py=>.5+c.y/100+(py/h-.5)*c.scale
+    if(at)return {x:x(at.x),y:y(at.y),cx:x(at.cx),cy:y(at.cy),visible:at.visible,placed}
+  }
+  return null
+}
 export function draw(ctx,p,f,{bypassColor}={}){
   const {width:w,height:h}=ctx.canvas
   ctx.fillStyle='#090a0d';ctx.fillRect(0,0,w,h)
   let anchor,tracked=false
+  const scenes=[],placed=[]
   for(let i=p.tracks.length-1;i>=0;i--){
     const t=p.tracks[i]
     if(t.hidden||t.type==='audio')continue
@@ -351,7 +364,10 @@ export function draw(ctx,p,f,{bypassColor}={}){
       ctx.globalAlpha=c.opacity*(c.fade?clamp(Math.min(f-c.start,c.start+c.len-1-f)/c.fade,0,1):1)
       if(c.kind==='text'){
         if(!c.motion)title(ctx,w,h,c)
-        else if(!(c.motion.track&&tracked&&!anchor))renderMotion(ctx,w,h,c,source(c,f),c.motion.track?anchor:null)
+        else if(c.motion.part){
+          const point=partAnchor(scenes,c.motion,w,h,placed)
+          if(point)renderMotion(ctx,w,h,c,source(c,f),point)
+        }else if(!(c.motion.track&&tracked&&!anchor))renderMotion(ctx,w,h,c,source(c,f),c.motion.track?anchor:null)
         continue
       }
       ctx.translate(w*(.5+c.x/100),h*(.5+c.y/100))
@@ -362,7 +378,8 @@ export function draw(ctx,p,f,{bypassColor}={}){
         if(prefetched?.f===f&&prefetched.output===ctx){
           offscreenFrames.delete(raw)
           paintPixels(ctx,prefetched.data)
-        }else renderModel(ctx,w,h,source(c,f)/FPS,asset?.mesh?{...c,mesh:asset.mesh}:c,true)
+        }else renderModel(ctx,w,h,source(c,f)/FPS,modelParams(c,asset),true)
+        scenes.unshift({c,seconds:source(c,f)/FPS})
       }
       else{
         const img=asset?.image||clipVideo.get(raw)||asset?.video
