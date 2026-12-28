@@ -317,6 +317,42 @@ export function installAutomation(){
         if(!c||c.kind!=='model')fail('Select a 3D clip to list parts.')
         return modelParts(modelParams(c))
       })
+    },
+    speakScript(script,options={}){
+      return withHost(async h=>{
+        if(h.modalOpen())fail('Close the open dialog before generating a voice-over.')
+        const {speakScript,captionClipsFromSpeech,captionLane}=await import('./speech.js')
+        const spoken=await speakScript(script,options)
+        const voice=options.voice||spoken.voice||'af_heart'
+        const imported=await h.importOne(new File([spoken.wav],'Voice-over · '+voice+'.wav',{type:'audio/wav'}))
+        const audio=clip(h.project,imported.clipId)
+        let captionIds=[]
+        if(options.captions!==false){
+          h.commit(()=>{
+            const clips=captionClipsFromSpeech(spoken,{start:audio.start})
+            h.project.tracks.unshift(captionLane(clips))
+            captionIds=clips.map(c=>c.id)
+          })
+        }
+        return {...imported,duration:spoken.duration,voice,phrases:spoken.phrases,captionIds,cached:spoken.cached}
+      })
+    },
+    transcribe(clipId,options={}){
+      return withHost(async h=>{
+        const c=clip(h.project,clipId)
+        if(!c)fail('No clip with id '+clipId+'.')
+        const {transcribeClips,captionClipsFromCues,captionLane}=await import('./speech.js')
+        const result=await transcribeClips(h.project,c,options)
+        let captionIds=[]
+        if(options.apply!==false&&result.cues.length){
+          h.commit(()=>{
+            const clips=captionClipsFromCues(result.cues)
+            h.project.tracks.unshift(captionLane(clips,'Transcript'))
+            captionIds=clips.map(item=>item.id)
+          })
+        }
+        return {cues:json(result.cues),words:json(result.words),captionIds,cached:result.cached}
+      })
     }
   }
 

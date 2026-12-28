@@ -87,11 +87,11 @@ export function workspace(api,{panels,render,draw,queue,copy}){
       if(control)$('properties').scrollTop=control.closest('.group').offsetTop-$('properties').offsetTop
     }
     if(page==='audio'){
-      tools.innerHTML=`<h4>Dialogue</h4>${action('editSilence','Edit pauses','cut')}${action('writeCaptions','Transcribe','cc')}${action('voiceTrack','Record voice-over','wave')}
+      tools.innerHTML=`<h4>Dialogue</h4>${action('editSilence','Edit pauses','cut')}${action('writeCaptions','Transcribe','cc')}${action('speakScript','Generate voice-over','wave')}${action('voiceTrack','Record voice-over','wave')}
         <h4>Clip level</h4>${action('audioSelection','Edit selected clip','sliders')}
         <p class="tip">Adjust track levels in the mixer. Use the clip Inspector for individual volume and the timeline to align recordings.</p>`
       bind('editSilence',trigger('assist'));bind('writeCaptions',trigger('transcribe'))
-      bind('voiceTrack',()=>api.record(true));bind('audioSelection',()=>{set('edit');$('inspector').hidden=false;$('properties').querySelector('[data-prop=volume]')?.focus()})
+      bind('speakScript',trigger('tts'));bind('voiceTrack',()=>api.record(true));bind('audioSelection',()=>{set('edit');$('inspector').hidden=false;$('properties').querySelector('[data-prop=volume]')?.focus()})
     }
     if(page==='deliver'){
       tools.innerHTML=`<h4>Current timeline</h4><p class="clipName">${esc(p.name)}</p>

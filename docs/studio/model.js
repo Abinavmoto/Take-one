@@ -120,17 +120,35 @@ function geometry(radius,rod,mesh,draft) {
     push(c,n,m);push(d,n,m);push(a,n,m)
   }
   if(mesh){
-    const {vertices:v,indices:f}=mesh
-    if(!Array.isArray(v)||!Array.isArray(f)||v.length>300000||f.length>300000||
+    // CAD imports carry typed arrays, vertex normals and triangle colours.
+    const {vertices:v,indices:f,normals:nv,colors}=mesh
+    const list=a=>Array.isArray(a)||a instanceof Float32Array||a instanceof Uint32Array
+    const limit=mesh.format==='step'?1800000:300000
+    if(!list(v)||!list(f)||v.length>limit||f.length>limit||
       !v.length||v.length%3||!f.length||f.length%3||v.some(t=>!Number.isFinite(t)||abs(t)>1e12)||
-      f.some(t=>!Number.isInteger(t)||t<0||t>=v.length/3)) throw Error('Invalid model data.')
+      f.some(t=>!Number.isInteger(t)||t<0||t>=v.length/3)||nv&&nv.length!==v.length||
+      colors&&colors.length!==f.length) throw Error('Invalid model data.')
     const {center,size}=bounds(v)
     const pt=i=>[(v[3*i]-center[0])*size,(v[3*i+1]-center[1])*size,(v[3*i+2]-center[2])*size]
-    for(let i=0;i<f.length;i+=3){
-      group=mesh.groups?.[i/3]||FIX
-      tri(pt(f[i]),pt(f[i+1]),pt(f[i+2]),mesh.materials?.[i/3]||red)
+    if(!nv&&!colors){
+      for(let i=0;i<f.length;i+=3){
+        group=mesh.groups?.[i/3]||FIX
+        tri(pt(f[i]),pt(f[i+1]),pt(f[i+2]),mesh.materials?.[i/3]||red)
+      }
+      return new Float32Array(data)
     }
-    return new Float32Array(data)
+    const out=new Float32Array(f.length*11)
+    for(let i=0,o=0;i<f.length;i+=3){
+      const a=pt(f[i]),b=pt(f[i+1]),c=pt(f[i+2])
+      const flat=normalize(cross(minus(b,a),minus(c,a)))
+      const m=colors&&colors[i]>=0?[colors[i],colors[i+1],colors[i+2],.3]:mesh.materials?.[i/3]||red
+      for(const [k,p] of [a,b,c].entries()){
+        const j=3*f[i+k],n=nv&&(nv[j]||nv[j+1]||nv[j+2])?[nv[j],nv[j+1],nv[j+2]]:flat
+        out.set(p,o);out.set(n,o+3);out.set(m,o+6);out[o+10]=mesh.groups?.[i/3]||FIX
+        o+=11
+      }
+    }
+    return out
   }
 
   // Closed surface of revolution with square or bevelled shoulders.
@@ -861,13 +879,29 @@ export function locatePart(w,h,seconds,params,name,point){
   const anchor=toWorld(f,part.group,surface?point.map((x,a)=>(x-index.center[a])*index.size):part.center)
   const samples=surface?[[0,0],[1,0],[-1,0],[0,1],[0,-1]].map(([a,b])=>plus(anchor,plus(scale(f.right,a*1.5),scale(f.up,b*1.5)))):
     part.samples.map(l=>toWorld(f,part.group,l))
-  let seen=0
-  for(const p of samples){
+  let seen=0,centerSeen=false
+  const projected=[]
+  for(const [i,p] of samples.entries()){
     const ray=minus(camera,p),lift=surface?2/Math.hypot(...ray):2e-4
-    if(!cast(index,f,p,ray,lift,1,surface?-1:id,true)) seen++
+    const open=!cast(index,f,p,ray,lift,1,surface?-1:id,true)
+    const [sx,sy]=toScreen(f,p)
+    projected.push({sx,sy,open})
+    if(open){seen++;if(i===0)centerSeen=true}
   }
   const [x,y]=toScreen(f,anchor),[cx,cy]=toScreen(f,[0,0,0])
-  return {x,y,cx,cy,visible:seen/samples.length}
+  // When the centre is covered, keep a leader target on the nearest sample
+  // that still faces the camera so the callout can stay on screen.
+  let vx=x,vy=y
+  if(!centerSeen){
+    let best=null
+    for(const s of projected){
+      if(!s.open) continue
+      const d=(s.sx-x)**2+(s.sy-y)**2
+      if(!best||d<best.d) best={d,sx:s.sx,sy:s.sy}
+    }
+    if(best){vx=best.sx;vy=best.sy}
+  }
+  return {x,y,cx,cy,vx,vy,visible:seen/samples.length,hidden:!centerSeen}
 }
 export function pickPart(w,h,seconds,params,x,y){
   const scene=partScene(w,h,seconds,params)
