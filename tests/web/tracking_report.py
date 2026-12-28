@@ -76,6 +76,11 @@ def main():
         assert 'tracked' in data['cells'] and 'lost' in data['cells'] and 'cut' in data['cells'], data['cells']
         assert 'Tracked' in legend and 'Lost' in legend and 'Cut at' in legend, legend
         assert 'Split the clip and pick the target again' in report, report
+        page.locator('[data-cancel]').click()
+        page.wait_for_selector('.clip .trackMark.cut')
+        marks = page.evaluate("""() => [...document.querySelectorAll('.clip .trackMark')].map(el => el.className)""")
+        assert any('tracked' in m for m in marks) and any('lost' in m for m in marks) and any('cut' in m for m in marks), marks
+        page.screenshot(path=str(artifacts / 'tracking-timeline-markers.png'))
 
         measured = page.evaluate("""async (seed) => {
           const {ingest} = await import('/docs/studio/media.js')

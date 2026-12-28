@@ -132,6 +132,10 @@ nav{height:40px;border-bottom:1px solid #36363b;gap:4px;padding:0 11px;flex-shri
 .clip i{width:8px;background:#fff2;position:absolute;top:0;bottom:0;left:0;cursor:ew-resize;z-index:1}
 .clip i:last-child{right:0;left:auto}
 .clip .diamond{width:7px;height:7px;background:#ffd386;position:absolute;bottom:4px;transform:translateX(-50%) rotate(45deg);pointer-events:none}
+.clip .trackMark{position:absolute;top:2px;height:5px;pointer-events:none;border-radius:1px;opacity:.95}
+.clip .trackMark.tracked{background:#7ccd8e}
+.clip .trackMark.lost{background:#c45a5a}
+.clip .trackMark.cut{background:#ffd386;width:2px!important;height:11px;top:1px}
 .track.off .bed{opacity:.38}
 #needle{position:absolute;left:0;top:0;bottom:8px;background:#ff3650;width:2px;z-index:7;pointer-events:none}
 #needle:before{content:"";display:block;position:relative;left:-5px;border-radius:2px;width:12px;height:12px;background:#ff3650;clip-path:polygon(0 0,100% 0,100% 65%,50% 100%,0 65%)}

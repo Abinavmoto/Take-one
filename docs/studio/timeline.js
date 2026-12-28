@@ -3,6 +3,7 @@ import {renderModel} from './model.js'
 import {icon} from './icons.js'
 import {active,clamp,fit,duration,frameText,FPS,track,end,syncSourceRanges,groupMembers} from './edit.js'
 import {media,trackLevels,canUseAudio} from './media.js'
+import {trackingSegments} from './tracking.js'
 const $=id=>document.getElementById(id)
 const canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h})
 const thumbCache=new WeakMap()
@@ -40,6 +41,21 @@ function paintWave(ctx,values,level){
     ctx.fillStyle=peak>1?'#ff786e':level?'#62e2bf':'#abaeb5'
     ctx.fillRect(x,(h-bar)/2,1,bar)
   }
+}
+function trackMarks(c){
+  const track=c.tracking
+  if(!track?.path?.length||!c.len)return ''
+  const path=track.path.filter(p=>p.at>=c.off&&p.at<c.off+c.len)
+  if(!path.length)return ''
+  const cuts=(track.cuts||[]).filter(f=>f>c.off&&f<c.off+c.len)
+  return trackingSegments(path,cuts).map(segment=>{
+    const left=100*(segment.start-c.off)/c.len
+    const width=Math.max(.6,100*(segment.end-segment.start+(segment.status==='cut'?1:6))/c.len)
+    const label=segment.status==='cut'?'Scene change at '+frameText(segment.start):
+      (segment.status==='tracked'?'Tracked ':'Lost ')+frameText(segment.start)+
+      (segment.end!==segment.start?'–'+frameText(segment.end):'')
+    return `<b class="trackMark ${segment.status}" style="left:${left}%;width:${width}%" title="${label}"></b>`
+  }).join('')
 }
 const waves=[]
 export function refreshWaves(p){
@@ -104,7 +120,7 @@ export function timeline(api){
       return `<div class="track ${t.hidden||t.type==='audio'&&t.muted?'off':''}" data-track="${i}"><div class="trackName"><button class="trackLabel" data-lane="${i}" title="Edit ${esc(t.name)}"><span>${esc(t.name)}</span></button>
         ${t.type==='audio'?'':btn('hidden','Show or hide','eye','hidden')}
         ${t.type==='text'?'':btn('muted','Mute or unmute','sound','mute')}</div>
-        <div class="bed">${t.clips.map(c=>`<button class="clip ${c.kind} ${selected?.id===c.id||c.group&&c.group===selected?.group?'selected':''}" data-id="${esc(c.id)}" ${c.group?'data-group="'+esc(c.group)+'"':''} title="${esc(c.name)}"><i data-trim="in"></i><span>${esc(c.name)}</span>${c.keys.filter(k=>k.at>=c.off&&k.at<c.off+c.len).map(k=>`<b class="diamond" style="left:${100*(k.at-c.off)/c.len}%"></b>`).join('')}<i data-trim="out"></i></button>`).join('')}</div></div>`
+        <div class="bed">${t.clips.map(c=>`<button class="clip ${c.kind} ${selected?.id===c.id||c.group&&c.group===selected?.group?'selected':''}" data-id="${esc(c.id)}" ${c.group?'data-group="'+esc(c.group)+'"':''} title="${esc(c.name)}"><i data-trim="in"></i><span>${esc(c.name)}</span>${trackMarks(c)}${c.keys.filter(k=>k.at>=c.off&&k.at<c.off+c.len).map(k=>`<b class="diamond" style="left:${100*(k.at-c.off)/c.len}%"></b>`).join('')}<i data-trim="out"></i></button>`).join('')}</div></div>`
     }).join('')+'<div id="needle"></div>'
   if(p.editRange){
     const mark=document.createElement('div'),[first,last]=p.editRange
