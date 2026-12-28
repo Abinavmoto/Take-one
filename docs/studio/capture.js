@@ -1,4 +1,8 @@
-import {packetCapture} from './sync.js'
+import {packetCapture,prepareCapture} from './sync.js'
+// Prepare the local module before Record is enabled. Never await a fetch
+// between a click and the browser's device or screen permission prompt.
+// Failure disables timestamped recording, leaving the rest of Studio usable.
+const unavailable=await prepareCapture().then(()=>false,()=>true)
 // Invoke in the button's click handler. Never open a device before user consent.
 // Keep one stream per source so a voice-over can be replaced without
 // discarding camera footage or hearing the microphone twice.
@@ -40,6 +44,8 @@ export async function startCapture({
   if (!screen && !camera && !mic) throw new Error('Select a screen, camera or microphone.')
   if (!globalThis.isSecureContext) throw new Error('Use HTTPS or localhost to record.')
   if (!globalThis.MediaRecorder) throw new Error('This browser does not support media recording.')
+  if ((mic || screen && systemAudio) && unavailable && globalThis.MediaStreamTrackProcessor && globalThis.AudioData?.prototype.copyTo)
+    throw new Error('Blood capture unavailable. Reload the editor to record audio.')
   const media = navigator.mediaDevices
   if (screen && !media?.getDisplayMedia) throw new Error('Screen recording is unavailable here. Try a desktop browser.')
   if ((camera || mic) && !media?.getUserMedia) throw new Error('Camera and microphone capture are unavailable here.')
@@ -101,9 +107,10 @@ export async function startCapture({
           if(output){
             clips.push({kind,...output,offset:0,duration:(end-startedAt)/1000})
             const s=output.sync
-            const lost=s.missing+Math.max(0,s.tail)
-            if(lost>.08)warnings.push(kind+' had '+lost.toFixed(2)+' s of missing audio. Silence preserves timing. Review the take.')
-            else if(s.overlap>.08)warnings.push(kind+' had overlapping audio packets. Review the take.')
+            if(s.issue===1)warnings.push(kind+' had '+s.missingSeconds.toFixed(2)+' s of missing audio. Silence preserves timing. Review the take.')
+            if(s.issue===2)warnings.push(kind+' had overlapping audio packets. Review the take.')
+            if(s.issue===3)warnings.push(kind+' reached the audio size limit. Review the end of the take.')
+            if(s.issue===4)warnings.push(kind+' started '+s.offset.toFixed(2)+' s late. Review the start of the take.')
           }else warnings.push(error?.message||'No audio packets recorded for '+kind+'.')
           continue
         }
@@ -175,6 +182,7 @@ export async function startCapture({
         parts.push({kind,pcm,data:[],complete:Promise.resolve()})
         continue
       }
+      if(audio)warnings.push(kind+' uses the browser recorder. Packet timing and gap detection are unavailable.')
       const rec = recorderFor(stream, stream.getVideoTracks().length > 0)
       const part = { kind, rec, data: [] }
       part.complete = new Promise(resolve => {
@@ -199,8 +207,11 @@ export async function startCapture({
       else p.rec.start(1000)
     }
     active = true
-    const interruptedInputs=()=>parts.filter(p=>p.pcm?.missingSeconds>.08).map(p=>p.kind)
-    return { stop, abort, streams, warnings, startedAt, observeVideo, interruptedInputs }
+    const interruptedInputs=()=>parts.filter(p=>p.pcm?.issue).map(p=>p.kind)
+    const confirmedIssue=()=>parts.some(p=>p.pcm?.issue&&p.pcm.issue!==5)
+    const voice=parts.find(p=>p.kind==='voice')?.pcm
+    const voiceLevel=voice?()=>voice.level:null
+    return { stop, abort, streams, warnings, startedAt, observeVideo, interruptedInputs, confirmedIssue, voiceLevel }
   } catch (error) {
     for (const p of parts) if (p.rec?.state === 'inactive') p.cancelStart()
     abort()

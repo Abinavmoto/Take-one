@@ -1,0 +1,4 @@
+Package {
+    name: "capture", src: ".", entry: "capture.begin",
+    deps: [], caps: [], ffi: Ffi { symbols: ["capture_*"] }
+}

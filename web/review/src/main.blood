@@ -1,0 +1,142 @@
+namespace review
+
+// One private, zeroed 4096-word buffer per preview. Never persist it or
+// share it with a provider. All slices passed to this ABI must be disjoint.
+// The host supplies a trusted clock in seconds and a fresh SHA-256 binding
+// of the exact request bytes, model, destination (including any relay),
+// project, source, revisions, selected line table and request nonce.
+// Nothing in this kernel can read a file, contact a model or apply an edit.
+//
+// state[0] stage, [1] stage time, [2] response time, [3] line words,
+// [4] number of proposals, [8..16] binding, [16..616] original line table,
+// [616..656] verified rows. A bad transition burns the ticket, just like
+// cancellation. Never reuse a ticket after a timeout or network failure.
+priv const SIZE:u64=4096
+priv const TABLE:u64=16
+priv const ROWS:u64=616
+priv const PREVIEW:u32=1
+priv const SENT:u32=2
+priv const READY:u32=3
+priv const CLOSED:u32=4
+priv const MAX_ID:u32=1000000
+priv const MAX_SPAN:u32=8880
+
+// Digests here are the browser's 64-byte hexadecimal SHA-256 values.
+// Pin the opening project before editing redactions. A tab must not use its
+// stale local cues as a fresh baseline after another tab corrected them.
+@export("review_revision")
+pub fn revision(opened:[u8],live:[u8],loaded:[u8],stored:[u8])->u32 {
+    if opened.len()!=64 || live.len()!=64 || loaded.len()!=64 || stored.len()!=64 {return 0}
+    for i in 0..64u64 {
+        if opened[i]!=live[i] || loaded[i]!=stored[i] {return 0}
+    }
+    1
+}
+
+// Each group is [candidate, line ID, source start, exclusive end, section].
+// IDs are real transcript ordinals, never renumbered after deselection.
+// Candidates may be in rank order. A group cannot recur, overlap its own
+// previous cue or exceed the same 296-second limit as the local editor.
+priv fn valid_lines(lines:[u32])->bool {
+    if lines.len()==0 || lines.len()>600 || lines.len()%5!=0 { return false }
+    let groups=0u32
+    let anchor=0u32
+    for i in 0..lines.len()/5 {
+        let k=i*5
+        let candidate=lines[k]
+        let id=lines[k+1]
+        let start=lines[k+2]
+        let stop=lines[k+3]
+        if candidate==0 || candidate>MAX_ID || id==0 || id>MAX_ID || stop<=start || stop>864000 { return false }
+        if i==0 || lines[k-5]!=candidate {
+            groups+=1
+            if groups>5 { return false }
+            for j in 0..i { if lines[j*5]==candidate { return false } }
+            anchor=start
+        } else if id<=lines[k-4] || start<lines[k-2] { return false }
+        if stop-anchor>MAX_SPAN { return false }
+    }
+    true
+}
+
+priv fn same(state:[u32],digest:[u32])->bool {
+    if digest.len()!=8 { return false }
+    for i in 0..8u64 { if state[8+i]!=digest[i] { return false } }
+    true
+}
+
+// Consume first, including on malformed calls. Only a successful transition
+// sets a live stage again. An empty slice cannot point at a ticket.
+priv fn consume(mut state:[u32])->u32 {
+    if state.len()==0 { return CLOSED }
+    let stage=state[0]
+    state[0]=CLOSED
+    if state.len()!=SIZE { return CLOSED }
+    stage
+}
+
+@export("review_prepare")
+pub fn prepare(mut state:[u32],digest:[u32],lines:[u32],now:u32)->u32 {
+    let stage=consume(mut state)
+    if stage!=0 || digest.len()!=8 || !valid_lines(lines) { return 0 }
+    let used=0u32
+    for i in 0..8u64 { used=used|digest[i] }
+    if used==0 { return 0 }
+    for i in 0..8u64 { state[8+i]=digest[i] }
+    for i in 0..lines.len() { state[TABLE+i]=lines[i] }
+    state[3]=lines.len().to_u32()
+    state[1]=now
+    state[0]=PREVIEW
+    1
+}
+
+// Call synchronously at the one explicit send action, immediately before
+// dispatch. A second send cannot succeed even while a response is pending.
+@export("review_send")
+pub fn send(mut state:[u32],digest:[u32],now:u32)->u32 {
+    let stage=consume(mut state)
+    if stage!=PREVIEW || now<state[1] || now-state[1]>=300 || !same(state,digest) { return 0 }
+    state[1]=now
+    state[0]=SENT
+    1
+}
+
+// Only a complete, validated response can become visible to the editor.
+// Result rows are [start, end, candidate, first, last, theme, reason, risk].
+@export("review_accept")
+pub fn accept(mut state:[u32],digest:[u32],json:[u8],mut out:[u32],now:u32)->u32 {
+    if out.len()==40 { for i in 0..40u64 { out[i]=0 } }
+    let stage=consume(mut state)
+    if stage!=SENT || now<state[1] || now-state[1]>=600 || !same(state,digest) { return 0 }
+    if out.len()!=40 || json.len()==0 || json.len()>8192 || state[3]>600 { return 0 }
+    let rows=[0u32;40]
+    let n=parse_response(json,state[TABLE..TABLE+state[3].to_u64()],mut rows)
+    if n==0 { return 0 }
+    for i in 0..40u64 { state[ROWS+i]=rows[i]; out[i]=rows[i] }
+    state[4]=n
+    state[2]=now
+    state[0]=READY
+    n
+}
+
+// This separate local acceptance authorizes ONE reviewed candidate. Copy
+// it from private storage again, never from a mutable UI result or DOM.
+@export("review_apply")
+pub fn apply(mut state:[u32],digest:[u32],index:u32,mut out:[u32],now:u32)->u32 {
+    if out.len()==8 { for i in 0..8u64 { out[i]=0 } }
+    let stage=consume(mut state)
+    if stage!=READY || now<state[1] || now<state[2] || now-state[1]>=600 || !same(state,digest) { return 0 }
+    if out.len()!=8 || index>=state[4] || index>=5 { return 0 }
+    let at=ROWS+index.to_u64()*8
+    for i in 0..8u64 { out[i]=state[at+i] }
+    1
+}
+
+@export("review_cancel")
+pub fn cancel(mut state:[u32])->u32 {
+    let _=consume(mut state)
+    if state.len()!=SIZE { return 0 }
+    for i in 1..SIZE { state[i]=0 }
+    state[0]=CLOSED
+    1
+}

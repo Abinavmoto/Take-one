@@ -111,9 +111,10 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     if low_load:
         assert page.locator('#preview video').first.evaluate('v=>v.videoWidth<=1280 && v.videoHeight<=720')
     page.wait_for_timeout(5000)
-    interrupted = page.is_visible('#captureGap')
-    if interrupted:
-        assert 'Audio gap in Voice' in page.inner_text('#captureGap')
+    interrupted = False
+    if page.is_visible('#captureGap'):
+        interrupted = page.get_attribute('#captureGap', 'data-confirmed') == 'true'
+        assert 'Audio timing issue on Voice' in page.inner_text('#captureGap')
         print('Live warning', page.inner_text('#captureGap'))
     snap(page,'live-preview.png')
     if page.locator('#finishTake').count():
@@ -142,6 +143,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     if warning:
         page.click('#audioWarning')
         assert 'Missing sound' in page.inner_text('#properties')
+        assert page.is_visible('#replaceVoice')
     print('Local restore OK', before_reload, 'low load', low_load, 'audio warning', warning)
     browser.close()
     server.shutdown()

@@ -1,0 +1,137 @@
+namespace delivery
+
+// All clocks use half-open intervals of integer 30 fps frames. Early
+// recordings start at a negative offset on the main recording's clock.
+priv fn covered(first:i32,last:i32,start:i32,frames:i32)->u32 {
+    let a=std.num.max<i32>(first,start)
+    let b=std.num.min<i32>(last,start+frames)
+    if b<=a {return 0}
+    (b-a).to_u32()
+}
+
+// Coverage is measured AFTER agreed removals, including in disjoint runs.
+// Summary: edit duration, camera frames, mic frames, camera head/tail gaps,
+// mic head/tail gaps. A zero source length means that input is absent.
+// 0 invalid, 1 complete, 2/3 no camera/mic overlap, 4 partial coverage.
+@export("delivery_sync")
+pub fn coverage(keep:[u32],mut summary:[u32],main:u32,cam:u32,cam_at:i32,mic:u32,mic_at:i32)->u32 {
+    if keep.len()==0 || keep.len()%2!=0 || keep.len()>32002 || summary.len()!=7 {return 0}
+    if main==0 || main>864000 || cam>864000 || mic>864000 {return 0}
+    if cam_at< -864000 || cam_at>864000 || mic_at< -864000 || mic_at>864000 {return 0}
+    for i in 0..7 {summary[i]=0}
+    for i in 0..keep.len()/2 {
+        let a=keep[2*i]
+        let b=keep[2*i+1]
+        if b<=a || b>main || (i>0 && a<keep[2*i-1]) {return 0}
+        let first=a.to_i32()
+        let last=b.to_i32()
+        summary[0]+=b-a
+        if cam>0 {
+            summary[1]+=covered(first,last,cam_at,cam.to_i32())
+            if first<cam_at {summary[3]+=(std.num.min<i32>(last,cam_at)-first).to_u32()}
+        }
+        if mic>0 {
+            summary[2]+=covered(first,last,mic_at,mic.to_i32())
+            if first<mic_at {summary[5]+=(std.num.min<i32>(last,mic_at)-first).to_u32()}
+        }
+    }
+    if summary[0]>108000 {return 0}
+    if cam>0 {summary[4]=summary[0]-summary[1]-summary[3]}
+    if mic>0 {summary[6]=summary[0]-summary[2]-summary[5]}
+    if cam>0 && summary[1]==0 {return 2}
+    if mic>0 && summary[2]==0 {return 3}
+    if (cam>0 && summary[1]<summary[0]) || (mic>0 && summary[2]<summary[0]) {return 4}
+    1
+}
+
+// Rows in timeline lane order: lane, start, duration, source offset,
+// source length, flags (1 source, 2 text, 4 hidden, 8 motion,
+// 16 kinetic title, 32 decorative). Only visible subtitles count.
+// Result: width, height, frames, subtitle count, then source pairs.
+// 0 invalid preset or data, 1 OK, 2 invalid timing, 3 no original source.
+@export("delivery_plan")
+pub fn plan(clips:[u32],mut result:[u32],short:u32,tall:u32,mode:u32)->u32 {
+    if clips.len()==0 || clips.len()%6!=0 || result.len()<4+clips.len()/3 {return 0}
+    if tall>1 || mode>2 || (short!=360 && short!=720 && short!=1080) {return 0}
+    let long=short*16/9
+    result[0]=if tall==1 {short} else {long}
+    result[1]=if tall==1 {long} else {short}
+    result[2]=0
+    result[3]=0
+    let pos=4u64
+    let lane=0u32
+    let end=0u32
+    for i in 0..clips.len()/6 {
+        let j=6*i
+        let track=clips[j]
+        let start=clips[j+1]
+        let len=clips[j+2]
+        let off=clips[j+3]
+        let limit=clips[j+4]
+        let role=clips[j+5]
+        if role>63 || track<lane {return 0}
+        if len==0 || len>108000 || start>108000-len || limit>864000 || len>limit || off>limit-len {return 2}
+        if lane==track && start<end {return 2}
+        lane=track
+        end=start+len
+        result[2]=std.num.max<u32>(result[2],end)
+        if (role&1)!=0 {
+            result[pos]=off
+            result[pos+1]=off+len
+            pos+=2
+        }
+        if (role&2)!=0 && (role&4)==0 && ((role&8)==0 || ((role&16)!=0 && (role&32)==0)) {
+            result[3]+=1
+        }
+    }
+    if pos==4 {return 3}
+    1
+}
+
+priv fn equal(a:[u8],b:[u8])->bool {
+    if a.len()==0 || a.len()!=b.len() {return false}
+    for i in 0..a.len() {
+        if a[i]!=b[i] {return false}
+    }
+    true
+}
+
+// Late changes invalidate review even if a previously approved version
+// is restored with identical contents. Check before each queue item.
+@export("delivery_review")
+pub fn review(expected:[u8],snapshot:[u8],head:[u8],stored:[u8],approved:[u8],version:u32,current:u32)->u32 {
+    if version!=current || !equal(expected,snapshot) || !equal(expected,head) || !equal(expected,stored) || !equal(expected,approved) {return 0}
+    1
+}
+
+// Browser marshals immutable job identity (including source digest,
+// revision, preset, view and frame map), byte count and full file digest.
+// Missing values cannot certify a file. 1 render, 2 verified, 3 repair a
+// missing or damaged sidecar without re-encoding a verified movie.
+@export("delivery_decide")
+pub fn decide(job:[u8],record:[u8],wanted:[u8],actual:[u8],sidecar:[u8],found:[u8])->u32 {
+    if !equal(job,record) || !equal(wanted,actual) {return 1}
+    if sidecar.len()==0 && found.len()==0 {return 2}
+    if !equal(sidecar,found) {return 3}
+    2
+}
+
+// Use only portable ASCII stems for generated movie and sidecar names.
+// Never claim the stem of a pre-existing movie, subtitle or draft.
+@export("delivery_stem")
+pub fn stem(name:[u8],movie:u32,draft:u32,captions:u32)->u32 {
+    if name.len()<1 || name.len()>180 {return 0}
+    for i in 0..name.len() {
+        let c=name[i]
+        if !((c>=65 && c<=90) || (c>=97 && c<=122) || (c>=48 && c<=57) || c==45 || c==95) {return 0}
+    }
+    if movie!=0 || draft!=0 || captions!=0 {return 2}
+    1
+}
+
+// The byte count can exceed 4 GiB for direct-to-disk video.
+@export("delivery_complete")
+pub fn complete(width:u32,height:u32,frames:u32,w:u32,h:u32,n:u32,expected:f64,actual:f64)->u32 {
+    if width!=w || height!=h || frames!=n || !(expected>0.0) || expected!=actual {return 0}
+    1
+}

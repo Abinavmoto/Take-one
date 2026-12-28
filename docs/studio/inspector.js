@@ -1,7 +1,8 @@
 import {trackPanel} from './track-panel.js'
 import {motionPanel} from './motion.js'
-import {evaluated,animatable,source,end,keyframe,active,clamp,FPS,frameText,fit,groupMembers,copyToOtherView,syncSourceRanges} from './edit.js'
-import {media} from './media.js'
+import {all,evaluated,animatable,source,end,keyframe,active,clamp,FPS,frameText,fit,groupMembers,copyToOtherView,syncSourceRanges} from './edit.js'
+import {media,ingest} from './media.js'
+import {replacementPlan} from './sync.js'
 import {canUseAudio} from './clip-audio.js'
 import {clipFit} from './inset.js'
 const root=document.getElementById('properties')
@@ -49,10 +50,48 @@ export function inspect(api){
     <div class="row">Missing sound<code>${ms(gap)}</code></div>
     <p class="tip">${esc(c.sync.clock)}${gap>.01?'. Missing samples were replaced with silence. Listen before export. Try Reduce video load when recording again.':''}</p></div>`
   }
+  if(c.kind==='audio'&&a?.audio&&(c.sync||c.voiceReplacement)){
+    html+='<div class="group">'+(c.voiceReplacement?'<h4>Voice source</h4><p class="tip">'+esc(a.name)+'</p>':'')+
+      '<button id="replaceVoice">Replace voice from WAV</button><input type="file" id="voiceFile" accept=".wav,audio/wav,audio/x-wav" hidden>'+
+      '<p class="tip">Choose a '+(a.audio.numberOfChannels===1?'mono':'stereo')+' PCM WAV starting at the original take start. Include the full recording. Every split of this source keeps its timing and volume.</p></div>'
+  }
   const scroll=c.id===root.dataset.id?root.scrollTop:0
   root.dataset.id=c.id
   root.innerHTML=html
   root.scrollTop=scroll
+  const replace=root.querySelector('#replaceVoice')
+  if(replace){
+    const input=root.querySelector('#voiceFile')
+    replace.onclick=()=>{api.pause();input.click()}
+    input.onchange=async()=>{
+      const file=input.files[0]
+      if(!file)return
+      const project=api.p
+      let fresh
+      input.value='';replace.disabled=true;replace.textContent='Checking WAV…'
+      try{
+        const plan=await replacementPlan(file,a.audio)
+        fresh=await ingest(file,file.name,0,undefined,'audio')
+        if(!replace.isConnected||api.p!==project||media.get(c.src)!==a)
+          throw Error('The selected recording changed. Choose the WAV again.')
+        const pieces=plan(fresh.audio,all(project),a.id)
+        Object.assign(fresh,{take:a.take,takeOffset:a.takeOffset})
+        commit(()=>{
+          for(const piece of pieces){
+            piece.src=fresh.id
+            piece.voiceReplacement=true
+            delete piece.sync
+          }
+        })
+        notify('Replaced voice in '+pieces.length+' clip'+(pieces.length===1?'':'s')+'. Check sync before export. Undo restores the recording.')
+      }catch(error){
+        if(fresh)media.delete(fresh.id)
+        notify(error.message)
+      }finally{
+        replace.disabled=false;replace.textContent='Replace voice from WAV'
+      }
+    }
+  }
   if(c.kind==='video'){
     root.querySelector('#trackAction').onclick=()=>trackPanel(api)
     const layout=root.querySelector('#insetMode')

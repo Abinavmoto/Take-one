@@ -1,4 +1,4 @@
-import {CaptureClock} from './sync.js'
+import {CaptureClock,prepareCapture} from './sync.js'
 import {FPS} from './edit.js'
 
 // This same-origin module runs in the audio rendering thread too. Only the
@@ -39,7 +39,7 @@ export async function extractAudio(asset,start,len,{signal,progress=()=>{},inter
   const context=new AudioContext({sampleRate:48000,latencyHint:'interactive'})
   let src,node,url,timer,finished=false,origin,fail
   const rate=context.sampleRate,from=start/FPS,duration=len/FPS
-  const want=Math.round(duration*rate),clock=new CaptureClock(0)
+  const want=Math.round(duration*rate)
   const cancel=()=>fail(aborted())
   try{
     return await new Promise((resolve,reject)=>{
@@ -54,7 +54,8 @@ export async function extractAudio(asset,start,len,{signal,progress=()=>{},inter
       media.onerror=()=>reject(Error('This soundtrack cannot be decoded. Import a separate WAV file.'))
       media.preload='auto'
       media.src=asset.url?.startsWith('blob:')?asset.url:(url=URL.createObjectURL(asset.blob))
-      Promise.all([resumed,worklet,ready]).then(async()=>{
+      Promise.all([resumed,worklet,ready,prepareCapture()]).then(async()=>{
+        const clock=new CaptureClock(0)
         if(finished)return
         if(from+duration>media.duration+1/FPS)throw Error('The selection extends past the end of the video.')
         // Starting slightly early lets the decoder settle before the in-point.

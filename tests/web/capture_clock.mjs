@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {CaptureClock} from '../../docs/studio/sync.js'
+import {readFileSync} from 'node:fs'
+import {CaptureClock,prepareCapture} from '../../docs/studio/sync.js'
+
+const binary=readFileSync(new URL('../../docs/studio/blood-capture.wasm',import.meta.url))
+assert.deepEqual(WebAssembly.Module.imports(new WebAssembly.Module(binary)),[])
+await prepareCapture(binary)
 
 const rate=48000,start=3123
 function packet(at,value=.25,n=480,channels=1){
@@ -117,4 +122,65 @@ test('Stop drains an in-flight audio packet and discards samples beyond the comm
       else globalThis[key]=value
     }
   }
+})
+
+test('peak and real gap diagnostics come from received samples, including right-only stereo',async()=>{
+  const c=new CaptureClock(start)
+  const a=packet(0,.25,480,2)
+  a.copyTo=(dest,{planeIndex})=>dest.fill(planeIndex ? .25 : 0)
+  c.add(a,start)
+  assert.equal(c.level,.5)
+  assert.equal(c.level,0)
+  c.add(packet(5280,1,480,2),start+120)
+  const {samples,sync}=await finish(c,.15)
+  assert.equal(samples[0],0)
+  assert.equal(samples[1],8192)
+  assert.equal(samples[5280*2],32767)
+  assert.equal(samples[5280*2+1],-32768)
+  assert.equal(sync.gapCount,1)
+  assert.equal(sync.longestGap,.1)
+  assert.equal(sync.missingSeconds,.13)
+  assert.equal(sync.issue,1)
+})
+
+test('a failed host transfer cannot consume the preceding valid recording',async()=>{
+  const c=new CaptureClock(start)
+  c.add(packet(0),start)
+  assert.throws(()=>c.add({...packet(480),copyTo(){throw Error('device disconnected')}}),/disconnected/)
+  const {samples,sync}=await finish(c,.02)
+  assert.equal(sync.packets,1)
+  assert.equal(sync.tail,.01)
+  assert.ok(samples.slice(0,480).every(n=>n===8192))
+  assert.ok(samples.slice(480).every(n=>n===0))
+})
+
+test('several full PCM blocks, a long gap, and the final partial block are byte exact',async()=>{
+  const c=new CaptureClock(start)
+  c.add(packet(0,.5,96000,2),start+2000)
+  c.add(packet(192000,.75,96000,2),start+6000)
+  const {samples,sync}=await finish(c,5.5)
+  assert.equal(sync.missing,2)
+  assert.equal(samples.length,528000)
+  assert.ok(samples.subarray(0,192000).every((n,i)=>n===(i%2?-16384:16384)))
+  assert.ok(samples.subarray(192000,384000).every(n=>!n))
+  assert.ok(samples.subarray(384000).every((n,i)=>n===(i%2?-24576:24576)))
+})
+
+test('Blood rejects truncated, compressed, channel-mismatched or short WAV, including one sample short',async()=>{
+  const {replacementPlan}=await import('../../docs/studio/sync.js')
+  const clock=new CaptureClock(start)
+  clock.add(packet(0,.5,rate),start+1000)
+  const {blob}=clock.finish(start+1000)
+  const original={length:rate,sampleRate:rate,numberOfChannels:1}
+  const plan=await replacementPlan(blob,original)
+  const clips=[{src:'mic',off:0,len:12},{src:'video',off:0,len:30},{src:'mic',off:12,len:18}]
+  assert.deepEqual(plan(original,clips,'mic'),[clips[0],clips[2]])
+  assert.throws(()=>plan({...original,length:rate-1},clips,'mic'),/short/)
+  assert.throws(()=>plan(original,[{src:'mic',off:0,len:31}],'mic'),/short/)
+  await assert.rejects(replacementPlan(blob.slice(0,-1),original),/PCM WAV/)
+  const compressed=new Uint8Array(await blob.arrayBuffer())
+  compressed[20]=3
+  await assert.rejects(replacementPlan(new Blob([compressed]),original),/PCM WAV/)
+  await assert.rejects(replacementPlan(blob,{...original,numberOfChannels:2}),/channel/)
+  await assert.rejects(replacementPlan(blob,{...original,length:rate+1}),/short/)
 })

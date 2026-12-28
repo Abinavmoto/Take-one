@@ -1,0 +1,124 @@
+namespace review
+
+// The provider protocol is deliberately a small JSON subset. Parse raw
+// bytes without first creating a map (which could hide duplicate keys).
+// No free text, escapes, floats, exponents, unknown fields or nested tools.
+priv const FIELDS:[str;7]=["op","candidate","first","last","theme","reason","risk"]
+priv const THEMES:[str;3]=["motivation","engineering","general"]
+priv const REASONS:[str;6]=["lesson","challenge","decision","evidence","tradeoff","clarity"]
+priv const RISKS:[str;5]=["none","question","qualification","uncertain","context"]
+
+priv struct Cursor {
+    at:u64=0
+}
+
+priv fn space(mut c:Cursor,b:[u8]) {
+    while c.at<b.len() {
+        let x=b[c.at]
+        if x!=32 && x!=9 && x!=10 && x!=13 { break }
+        c.at+=1
+    }
+}
+
+priv fn take(mut c:Cursor,b:[u8],x:u8)->bool {
+    space(mut c,b)
+    if c.at>=b.len() || b[c.at]!=x { return false }
+    c.at+=1
+    true
+}
+
+priv fn literal(mut c:Cursor,b:[u8],word:str)->bool {
+    space(mut c,b)
+    let k=c.at
+    if k+word.len()+2>b.len() || b[k]!=34 || b[k+word.len()+1]!=34 { return false }
+    for i in 0..word.len() { if b[k+i+1]!=word.byte(i) { return false } }
+    c.at=k+word.len()+2
+    true
+}
+
+priv fn code(mut c:Cursor,b:[u8],words:[str])->u32 {
+    for i in 0..words.len() {
+        if literal(mut c,b,words[i]) { return i.to_u32()+1 }
+    }
+    0
+}
+
+priv fn number(mut c:Cursor,b:[u8])->u32 {
+    space(mut c,b)
+    if c.at>=b.len() || b[c.at]<'1' || b[c.at]>'9' { return 0 }
+    let id=0u32
+    while c.at<b.len() && b[c.at]>='0' && b[c.at]<='9' {
+        id=id*10+(b[c.at]-'0').to_u32()
+        if id>MAX_ID { return 0 }
+        c.at+=1
+    }
+    id
+}
+
+// A proposal names both inclusive endpoints. Walk each intervening
+// approved cue so omitted lines, missing speech sections and long
+// silences cannot be spliced into an apparent uninterrupted answer.
+priv fn resolve(lines:[u32],mut rows:[u32],k:u64)->bool {
+    let candidate=rows[k+2]
+    let first=rows[k+3]
+    let last=rows[k+4]
+    if first>last { return false }
+    for j in 0..k/8 { if rows[j*8+2]==candidate { return false } }
+    for i in 0..lines.len()/5 {
+        let start=i*5
+        if lines[start]!=candidate || lines[start+1]!=first { continue }
+        let length=(last-first).to_u64()+1
+        if i+length>lines.len()/5 { return false }
+        for j in 0..length {
+            let p=start+j*5
+            if lines[p]!=candidate || lines[p+1]!=first+j.to_u32() || lines[p+4]!=lines[start+4] { return false }
+            if j>0 && lines[p+2]-lines[p-2]>240 { return false }
+        }
+        rows[k]=lines[start+2]
+        rows[k+1]=lines[start+length*5-2]
+        return true
+    }
+    false
+}
+
+priv fn pick(mut c:Cursor,b:[u8],lines:[u32],mut rows:[u32],k:u64)->bool {
+    if !take(mut c,b,'{') { return false }
+    let seen=0u32
+    for i in 0..7u64 {
+        if i>0 && !take(mut c,b,',') { return false }
+        let field=code(mut c,b,FIELDS)
+        if field==0 || !take(mut c,b,':') { return false }
+        let mask=1u32<<field
+        if (seen&mask)!=0 { return false }
+        seen=seen|mask
+        if field==1 {
+            if !literal(mut c,b,"select") { return false }
+        } else {
+            let value=if field<=4 { number(mut c,b) }
+                else if field==5 { code(mut c,b,THEMES) }
+                else if field==6 { code(mut c,b,REASONS) }
+                else { code(mut c,b,RISKS) }
+            if value==0 { return false }
+            rows[k+field.to_u64()]=if field==7 { value-1 } else { value }
+        }
+    }
+    take(mut c,b,'}') && resolve(lines,mut rows,k)
+}
+
+priv fn parse_response(b:[u8],lines:[u32],mut rows:[u32])->u32 {
+    let c=Cursor {}
+    if !take(mut c,b,'{') || !literal(mut c,b,"picks") || !take(mut c,b,':') || !take(mut c,b,'[') { return 0 }
+    let n=0u32
+    while n<5 {
+        if !pick(mut c,b,lines,mut rows,n.to_u64()*8) { return 0 }
+        n+=1
+        if take(mut c,b,']') {
+            if !take(mut c,b,'}') { return 0 }
+            space(mut c,b)
+            if c.at!=b.len() { return 0 }
+            return n
+        }
+        if !take(mut c,b,',') { return 0 }
+    }
+    0
+}

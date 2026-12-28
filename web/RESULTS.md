@@ -2,6 +2,42 @@
 
 Tested 27 December 2026 on shared Linux x86-64 with Chromium 158.0.8127.0, GPU acceleration disabled. The editor ran from localhost. All movie encoding, assembly and speech processing ran locally. FFprobe and FFmpeg were independent test tools for inspecting streams, decoding frames and comparing samples. They are absent from the studio runtime.
 
+## Online review, creator recording and delivery · 28 December 2026
+
+The three added engines were compiled from Blood 0.0.23 with Clang and LLD 19 for browser WebAssembly. Rebuilding each module produced a byte-for-byte match. The combined Node suite passed 134 checks. Browser tests ran in Chromium on shared Linux x86-64 with synthetic inputs. FFmpeg and FFprobe are independent test tools. The runtime uses browser devices, storage and network bindings and the existing speech packs.
+
+| Check | Observed result |
+| --- | --- |
+| Preview and privacy | A loopback test used a redacted technical answer and unrelated private text. Nothing left the browser on selection, editing, model change, closing the preview or a stale approval. After approval the POST body exactly matched the preview. The receiver saw no cookie, referrer, file name, excluded line or original redacted value. The simulated relay received six separate approved POSTs across the suite. Zero external requests. |
+| Proposals | The user could compare the original and proposed answer, reject, or choose the expanded range. A redirected response, omitted or invented line, unknown action, stale selection, cancelled reply, duplicate keys and ticket replay were refused. Reload discarded an unsent request. A separate local edit used the original words, saved and supported undo and redo. |
+| Timestamped input | A Chromium audio track generator supplied 3,000 packets covering 30 seconds at 48 kHz. All 1,440,000 mono samples matched, including the final marker after an immediate stop. A 180 ms UI stall produced no gap, overlap, offset or tail. The generator was paced and used media timestamps. This is not a real-time hardware measurement. |
+| Replacement audio | A one-second test recording had a 300 ms gap. The UI rejected short, mismatched and invalid files. Relinking a clean WAV retained video, source offsets, split positions and gain through undo, redo and reload. Independent decoding of the Blood MP4 matched all 48,000 expected samples in each channel. |
+| Creator | Separate synthetic screen, camera and microphone sources used an inset two frames late and a mic three frames early. The UI showed uncovered time. The offsets survived saving and reopening. Decoding both 12-frame views confirmed the intended mic pulse and first inset frame. |
+| Queue integrity | Five six-frame drafts were tested in wide and vertical layouts. After interrupting job two the queue rendered nine movies on resume. A same-size damaged movie, changed draft, damaged SRT and missing JSON exercised repair and stale approval rejection. Three movies needed rendering again. Six unaffected sets retained their timestamps. An unrelated file survived. |
+| Independent decoding | At 360p and again at 1080p the two creator files and ten batch files all decoded as H.264 with ALAC. Maximum audio marker displacement rounded to the nearest frame was zero at 30 fps. A separate two-hour sparse source test in the interview UI measured 7.04 ms on ten 360p outputs. |
+
+**Live microphone limitation.** The fake Chromium microphone sometimes failed to deliver a continuous stream, including when recorded alone. During one highly loaded 16.2 s combined take the incoming timestamps showed 9.63 s of missing time. The review warning persisted on reload. Parallel recording paths did not supply additional audio markers in the [capture comparison](audio/capture/README.md). Missing timestamps are not a count of lost words. The clock preserves alignment with silence where input is absent. Keep an independent recording of important sessions.
+
+**Release limits.** No external model received transcript text. The local test checks consent and the service contract. Model quality, provider retention, billing, physical mic behavior, Apple Silicon performance, and ten full-length 30–60 s exports from a real interview remain unverified.
+
+### Repeat the phase 2 and 3 checks
+
+Use the [setup and rebuild guide](review/README.md), Node, Python 3, Playwright, NumPy, Chromium, FFmpeg and FFprobe. Run browser jobs separately. Supply the local test video and two-hour test fixture described below.
+
+```sh
+node --test --test-concurrency=1 web/tests/groups.mjs web/tests/edit.mjs web/tests/solid.mjs web/tests/director.mjs web/tests/analyze.mjs web/cuts/*.test.mjs web/cuts/check.mjs web/transcription/*.test.mjs web/transcription/check.mjs web/tracking/kernel.test.mjs web/motion/test.mjs tests/web/capture_clock.mjs web/delivery/test.mjs web/review/check.mjs
+python3 web/review/browser.py "$tmp/two.webm"
+python3 tests/web/audio_packets.py
+python3 tests/web/audio_recovery.py
+python3 tests/web/audio_studio.py
+python3 web/tests/interview_audio.py
+python3 web/delivery/browser.py
+DELIVERY_SHORT=1080 DELIVERY_FRAMES=6 python3 web/delivery/browser.py
+INTERVIEW_SIZE=360 python3 web/tests/interview.py "$tmp/two.webm"
+```
+
+Use `DELIVERY_FRAMES=900` for a much longer synthetic stress run with 30-second batch items. A real editorial benchmark also needs a recording, independent review of speaker meaning and actual target players.
+
 ## Unified workspace · 28 December 2026
 
 The [workspace guide](WORKSPACE.md) covers the local browser build. Tests ran on a shared Linux x86-64 host in Chromium 158 with GPU acceleration disabled. The 106 editing and media checks plus six capture-clock checks include grouping, source protection, Blood scoring, transcription filtering and timing. Browser checks used local test media. Stage timings on this shared host are unsuitable for estimating interactive speed on a Mac.

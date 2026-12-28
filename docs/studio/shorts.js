@@ -1,3 +1,4 @@
+import {openDelivery} from './delivery.js'
 import {interviewPanel} from './interview.js'
 import {media,ingest} from './media.js'
 import {FPS,clamp,end,parseSRT,frameText} from './edit.js'
@@ -38,6 +39,7 @@ export function shortPanel(api){
           ${secondsInput('micOffset','Mic start · seconds')}
           <p>Use negative times for early starts. The mic replaces source sound. Check the mix on the timeline.</p>
         </details>
+        <p id="captureCoverage" role="status" hidden></p>
         <div id="rangeNotice" hidden><p>Choose Index full interview above to search all speech or load a timed SRT. This quick editor reads up to five minutes of audio at playback speed. Keep the tab active.</p><label class="cutCheck"><input type="checkbox" id="useAudio" checked> Read selected audio on build</label></div>
       </section>
       <section>
@@ -86,9 +88,40 @@ export function shortPanel(api){
     v.currentTime=a/FPS
     length()
   }
+  const coverage=el('captureCoverage')
+  let measuring=0
+  async function checkCoverage(ranges){
+    const cam=asset('cam'),mic=asset('mic')
+    const inputs=[main().len,cam?.len??0,frame('camOffset'),mic?.len??0,micOffset()]
+    const {code,out}=(await openDelivery()).coverage(ranges,...inputs)
+    const errors=['Review the main range and source offsets.',null,
+      'The camera misses the retained footage. Check its start time.',
+      'The microphone misses the retained footage. Check its start time.']
+    if(errors[code])throw Error(errors[code])
+    const details=[]
+    const describe=(name,n,lead,tail)=>{
+      let line=name+' · '+seconds(n)+' s'
+      if(lead)line+=' · missing first '+seconds(lead)+' s'
+      if(tail)line+=' · missing last '+seconds(tail)+' s'
+      details.push(line)
+    }
+    if(cam)describe('Camera',out[1],out[3],out[4])
+    if(mic)describe('Mic',out[2],out[5],out[6])
+    return {partial:code===4,text:details.join(' / ')}
+  }
+  async function showCoverage(){
+    const token=++measuring
+    coverage.hidden=!main()||(!asset('cam')&&!asset('mic'))
+    if(coverage.hidden)return
+    try{
+      const result=await checkCoverage([[first(),last()]])
+      if(token===measuring)coverage.textContent=result.text
+    }catch(e){if(token===measuring)coverage.textContent=e.message}
+  }
   function length(){
     const count=last()-first()
     el('cutLength').textContent=count>0?seconds(count)+' s':'Check times'
+    showCoverage()
   }
   function reset(){
     scan=null
@@ -128,7 +161,7 @@ export function shortPanel(api){
     el('lastHighlights').hidden=!recent.has(a)
     el('rangeNotice').hidden=!a?.rangeAudio
     v.hidden=!a
-    if(!a){v.removeAttribute('src');say('Choose a video, or record a new take.');return}
+    if(!a){showCoverage();v.removeAttribute('src');say('Choose a video, or record a new take.');return}
     v.src=a.url
     if(a.take){
       const take=[...media.values()].filter(x=>x.take===a.take&&x!==a)
@@ -195,10 +228,12 @@ export function shortPanel(api){
       populate({[id]:ids})
       if(id==='primaryAsset')sourceChanged()
       else if(id==='micAsset')reset()
+      showCoverage()
       say('Added locally. Review source times before building.')
     })
   }
   for(const id of ['cutIn','cutOut'])el(id).oninput=length
+  for(const id of ['camAsset','micAsset','camOffset','micOffset'])el(id).oninput=showCoverage
   for(const id of ['micAsset','micOffset','cutLanguage'])el(id).onchange=reset
   el('markIn').onclick=()=>{el('cutIn').value=seconds(Math.round(v.currentTime*FPS));length()}
   el('markOut').onclick=()=>{el('cutOut').value=seconds(Math.round(v.currentTime*FPS));length()}
@@ -362,6 +397,7 @@ export function shortPanel(api){
       }
     }
     const ranges=await approvedRanges(start,stop,skip)
+    const sync=asset('cam')||asset('mic')?await checkCoverage(ranges):null
     let tracking,broll
     if(el('autoFollow').checked)tracking=await trackSource(a,{start,len:stop-start,signal,progress})
     const choices=Array.from(el('cutaways').selectedOptions,o=>o.value).filter(id=>id!==a.id&&id!==asset('cam')?.id)
@@ -379,6 +415,7 @@ export function shortPanel(api){
       keywords:el('keywords').value.trim(),headline:el('shortTitle').value.trim(),brand:el('signature').value.trim(),corner:el('camSide').value,screen})
     if(mic===temporary?.asset){delete next.shortSource.mic;next.shortSource.micOffset=0}
     api.applyDraft(next)
+    if(sync?.partial)api.notify(sync.text)
   }
   el('shortBuild').onclick=()=>run(build)
   const initial=saved.src||[...media.values()].find(a=>a.take&&a.name==='Screen'&&a.take===media.get(selected?.src)?.take)?.id||

@@ -7,6 +7,8 @@ import {bindSource,fingerprint,get,hashText,list,put,remove,removeDraft,saveDraf
 import {download,draftAudio,jsonBlob,outputJobs,runBatch} from './interview-batch.js'
 import {fillerRanges} from './transcribe-engine.js'
 import {trackSource} from './tracking.js'
+import {catalog} from './projects.js'
+import {reviewPanel} from './review-panel.js'
 
 const time=f=>frameText(f).slice(0,-3)
 const seconds=f=>Number((f/FPS).toFixed(3))
@@ -22,7 +24,7 @@ async function videoKey(file,signal,progress){
   return verified.get(file)
 }
 const template=`
-<div id="interviews">
+<div id="interviews" spellcheck="false" translate="no">
   <div class="ivRow ivProject"><strong id="ivProject"></strong><span id="ivCoverage"></span></div>
   <div class="ivRow ivSource">
     <select id="ivSource" aria-label="Local interviews"><option value="">Select an interview</option></select>
@@ -60,6 +62,7 @@ const template=`
         <button id="ivKept" aria-pressed="false">Kept · 0</button>
         <button id="ivPassed" aria-pressed="false">Passed · 0</button>
       </div>
+      <div class="ivRow ivOptional"><span>Local results</span><button class="outline" id="ivOnline">Review online request</button></div>
       <div id="ivResults"></div>
     </section>
     <section id="ivInspect">
@@ -164,6 +167,7 @@ export function interviewPanel(api,initial,supplied,resumeDigest,showQueue=false
     el('AckRow').hidden=!!check.blocked
     el('Include').hidden=!check.include
     const allowed=!check.blocked&&(!check.flags.length||reviewed===key)
+    el('Online').disabled=!asset||!!busy||!cues.length||check.blocked
     el('Save').disabled=el('Edit').disabled=!asset||!!busy||!allowed
     return {...check,allowed,key}
   }
@@ -547,6 +551,38 @@ export function interviewPanel(api,initial,supplied,resumeDigest,showQueue=false
     })
   }
   const adjacent=(a,b)=>!a||!b||((a.section==null||b.section==null||a.section===b.section)&&b.start-end(a)<=8*FPS)
+  // A separate modal holds one review. Reading stored heads as well as the
+  // active edit invalidates proposals after changes in a second browser tab.
+  el('Online').onclick=async()=>{
+    if(busy||el('Online').disabled)return
+    v.pause()
+    el('Online').disabled=true
+    const active=record,linked=asset,index=cues
+    try{
+      const ranges=[valid(),...Array.from(decisions.values()).filter(r=>r.state==='keep').map(r=>[r.start,r.end])]
+      const revision=async()=>{
+        if(!modal.open||busy||active!==record||linked!==asset||index!==cues)throw Error('Reload this interview to start a new review.')
+        const [projects,saved,cores]=await Promise.all([catalog(),get('transcripts',corpus()),
+          record.speech?loadWindows(record.speech):[]])
+        const head=projects.find(p=>p.id===api.p.studio?.id)?.head
+        const indexHash=(r,parts)=>hashText(JSON.stringify([r?.mode,r?.hash,r?.speech,r?.cues,r?.edits,
+          [...parts].sort((a,b)=>a.start-b.start)]))
+        const [loaded,stored]=await Promise.all([indexHash(record,windows),indexHash(saved,cores)])
+        return {loaded,stored,project:await hashText(JSON.stringify([
+          api.p,head,corpus(),transcriptKey(),loaded,cues,interval(),ranges]))}
+      }
+      await reviewPanel({modal,cues,ranges,revision,language:record.mode==='en'?1:record.mode==='ta'?2:3,
+        video:asset.url,choose:(a,b)=>{
+          if(context(a,b).blocked)throw Error('Unindexed interval.')
+          selection={manual:true,start:a,end:b}
+          setRange(a,b);decisionControls()
+          for(const button of el('Results').querySelectorAll('[data-range]'))button.setAttribute('aria-pressed','false')
+          say('Proposed range selected. Review the context, then save or edit a separate draft.')
+          el('Inspect').scrollIntoView({block:'start'})
+        }})
+    }catch(e){say(message(e))}
+    finally{updateReview()}
+  }
   // A padded speech edge is provisional until its neighbor commits. This
   // check is limited to the three seconds of overlap, never supplied SRTs.
   function pendingEdge(c){

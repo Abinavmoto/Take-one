@@ -84,8 +84,29 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.fill('#ivQuery', 'Corrected local line')
         page.wait_for_selector('#ivResults [data-range]')
         assert 'Corrected local line' in line.input_value()
+        # The restored real speech index shares the same one-use gate as
+        # imported captions. Only a synthetic correction enters this preview.
+        page.click('#ivOnline')
+        page.wait_for_selector('#rvGroups textarea')
+        checked = 0
+        for row in page.locator('#rvGroups .rvLine').all():
+            if row.locator('textarea').input_value() == 'Corrected local line.':
+                row.locator('input').check()
+                checked += 1
+                break
+        assert checked == 1
+        page.fill('#rvRecipient', 'Preview only')
+        page.fill('#rvModel', 'local-fixture')
+        page.fill('#rvUrl', origin + 'v1/chat/completions')
+        page.click('#rvPreview')
+        page.wait_for_selector('#rvInspect')
+        assert 'Corrected local line.' in page.inner_text('#rvSummary')
+        assert 'country' not in page.locator('#rvBody').text_content()
+        assert page.is_disabled('#rvSend') and not page.is_checked('#rvConsent')
+        page.click('#rvClose')
+        assert 'Corrected local line' in line.input_value()
         assert not errors and not outside, (errors, outside)
-        print('PASS corrected transcript searched after warm reopen, no external requests')
+        print('PASS corrected line searched and previewed after warm reopen, kept local with no external requests')
     except Exception:
         print(page.locator('#ivStatus,#ivCoverage,#ivErrors').all_text_contents(), errors, outside)
         raise

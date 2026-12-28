@@ -182,12 +182,13 @@ function refresh(){
   }
   f=clamp(f,0,duration(p)-1)
   if(!api.selected)id=all(p).find(c=>active(c,f))?.id
-  const gaps=all(p).filter(c=>c.sync&&c.sync.missing+Math.max(0,c.sync.tail)>.08)
+  const gaps=all(p).filter(c=>c.sync&&(c.sync.issue??(c.sync.missing+Math.max(0,c.sync.tail)>.08)))
   const warning=$('audioWarning')
   warning.hidden=!gaps.length
   if(gaps.length){
     const c=gaps[0]
-    warning.textContent='Audio gap · '+(c.sync.missing+Math.max(0,c.sync.tail)).toFixed(2)+' s · Review'
+    const problem={2:'Audio overlap',3:'Audio limit',4:'Late audio start'}[c.sync.issue]
+    warning.textContent=(problem||'Audio gap · '+(c.sync.missingSeconds??c.sync.missing+Math.max(0,c.sync.tail)).toFixed(2)+' s')+' · Review'
     warning.onclick=()=>{
       pause();pages.set('edit');select(c.id);$('inspector').hidden=false
       $('properties').scrollTop=$('properties').scrollHeight

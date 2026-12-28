@@ -1,0 +1,274 @@
+namespace capture
+
+// One state per input. All sample positions use the original device rate.
+// The host lends the module a planar input packet and a reusable interleaved
+// output block. No allocator or host call is required on the audio path.
+//
+// f64 state ABI, indices 0..15 are host-visible:
+//   0 rate, 1 channels, 2 frames, 3 packets, 4 relative clock,
+//   5 delay s, 6 gaps s, 7 overlap s, 8 tail s, 9 bytes added,
+//   10 total WAV bytes, 11 peak, 12 longest gap s, 13 gap count,
+//   14 missing s including positive tail, 15 recording limit hit.
+// Internal: 16 start ms, 17 byte limit, 18 epoch ms, 19 frame limit,
+//   20 pending silence, 21 source cursor, 22 source frames,
+//   23 staged samples, 24 finalized, 25 gap frames, 26 overlap frames, 27 last packet arrival ms.
+priv const SLOTS:u64 = 28
+
+@export("capture_begin")
+pub fn begin(mut s:[f64], start:f64, limit:f64)->u32 {
+    if s.len()<SLOTS || !std.f64.is_finite(start) || !std.f64.is_finite(limit) ||
+       limit<44.0 || limit>536870912.0 { return 1 }
+    for i in 0..SLOTS { s[i]=0.0 }
+    s[16]=start
+    s[17]=limit
+    s[27]=start
+    0
+}
+
+@inline
+priv fn nearest(x:f64)->f64 { std.f64.floor(x+0.5) }
+
+// Return 1 for bad input, 2 for a format change and 3 for a size limit.
+// AudioData timestamps are us. Arrival and start use performance.now() ms.
+// Only epoch detection may use arrival. A late JS callback alone is no gap.
+@export("capture_packet")
+pub fn packet(mut s:[f64], stamp:f64, arrival:f64, rate:f64, channels:f64, frames:f64)->u32 {
+    if s.len()<SLOTS || s[24]!=0.0 || !std.f64.is_finite(stamp) || !std.f64.is_finite(arrival) ||
+       !(rate>=8000.0 && rate<=192000.0) || !(frames>=1.0 && frames<=192000.0) ||
+       !(channels>=1.0 && channels<=64.0) || nearest(rate)!=rate || nearest(frames)!=frames ||
+       nearest(channels)!=channels { return 1 }
+    let ch=std.num.min<f64>(2.0,channels)
+    let ms=stamp/1000.0
+    if s[0]==0.0 {
+        s[0]=rate
+        s[1]=ch
+        s[18]=s[16]
+        if ms<s[16]-100.0 || ms>arrival+50.0 {
+            s[4]=1.0
+            s[18]=ms
+        }
+        s[19]=std.f64.floor((s[17]-44.0)/(ch*2.0))
+    }
+    if rate!=s[0] || ch!=s[1] { return 2 }
+    if s[20]!=0.0 || s[21]!=s[22] { return 1 }
+    let at=nearest((ms-s[18])*rate/1000.0)
+    let delta=at-s[2]
+    // Small jitter is ignored against the absolute clock, not accumulated.
+    if delta.abs()<=nearest(rate*0.002) && s[3]>0.0 { delta=0.0 }
+    let gap=std.num.max<f64>(0.0,delta)
+    let skip=std.num.clamp<f64>(0.0-delta,0.0,frames)
+    let added=gap+frames-skip
+    if added+s[2]>s[19] { s[15]=1.0; return 3 }
+    if gap>0.0 {
+        if s[3]==0.0 { s[5]=gap/rate }
+        else {
+            s[25]+=gap
+            s[6]=s[25]/rate
+            s[12]=std.num.max<f64>(s[12],gap/rate)
+            s[13]+=1.0
+        }
+    }
+    s[26]+=skip
+    s[7]=s[26]/rate
+    s[2]+=added
+    s[3]+=1.0
+    s[9]=added*ch*2.0
+    s[14]=s[6]
+    s[20]=gap
+    s[21]=skip
+    s[22]=frames
+    s[27]=arrival
+    0
+}
+
+@inline
+priv fn pcm(x:f32)->i16 {
+    if !std.f32.is_finite(x) { return 0 }
+    std.num.clamp<f64>(nearest(x.to_f64()*32768.0),-32768.0,32767.0).to_i16()
+}
+
+// Repeatedly call until zero. The return value is the number of bytes to
+// persist before reusing dst, or -1 for a binding error. Unused partial blocks
+// stay in place between packets, so a 10 ms packet creates no output object.
+@export("capture_write")
+pub fn write(mut s:[f64],src:[f32],mut dst:[i16])->i32 {
+    if s.len()<SLOTS || s[0]==0.0 { return -1 }
+    let ch=s[1].to_u64()
+    let n=s[22].to_u64()
+    let i=s[21].to_u64()
+    let j=s[23].to_u64()
+    if dst.len()<ch || dst.len()%ch!=0 || dst.len()<j || src.len()<n*ch { return -1 }
+    let padding=std.num.min<u64>(s[20].to_u64(),(dst.len()-j)/ch)
+    for k in 0..padding*ch { dst[j+k]=0 }
+    j+=padding*ch
+    s[20]-=padding.to_f64()
+    let peak=0.0f32
+    while i<n && j<dst.len() {
+        for lane in 0..ch {
+            let x=src[lane*n+i]
+            dst[j]=pcm(x)
+            if std.f32.is_finite(x) { peak=std.num.max<f32>(peak,x.abs()) }
+            j+=1
+        }
+        i+=1
+    }
+    s[11]=std.num.max<f64>(s[11],peak.to_f64())
+    s[21]=i.to_f64()
+    if j==dst.len() || s[24]!=0.0 {
+        s[23]=0.0
+        return (j*2).to_i32()
+    }
+    s[23]=j.to_f64()
+    0
+}
+
+@inline
+priv fn le(mut out:[u8],i:u64,n:u32) {
+    out[i]=(n & 255).to_u8()
+    out[i+1]=((n>>8) & 255).to_u8()
+    out[i+2]=((n>>16) & 255).to_u8()
+    out[i+3]=(n>>24).to_u8()
+}
+
+// Stop can race a whole final packet. Drain until the common endpoint,
+// then pad a short source or let the browser truncate the local Blob.
+@export("capture_due")
+pub fn due(s:[f64],stop:f64)->u32 {
+    if s.len()<SLOTS { return 0 }
+    if s[0]==0.0 || s[2]<nearest((stop-s[16])*s[0]/1000.0) { return 1 }
+    0
+}
+
+@export("capture_finish")
+pub fn finish(mut s:[f64],mut header:[u8],stop:f64)->u32 {
+    if s.len()<SLOTS || header.len()<44 || !std.f64.is_finite(stop) ||
+       s[24]!=0.0 || s[20]!=0.0 || s[21]!=s[22] { return 1 }
+    s[24]=1.0
+    if s[2]==0.0 || stop<=s[16] { return 0 }
+    let target=nearest((stop-s[16])*s[0]/1000.0)
+    let count=std.num.min<f64>(target,s[19])
+    if count<1.0 { return 0 }
+    if count<target { s[15]=1.0 }
+    s[8]=(count-s[2])/s[0]
+    s[14]=s[6]+std.num.max<f64>(s[8],0.0)
+    s[20]=std.num.max<f64>(count-s[2],0.0)
+    s[21]=0.0
+    s[22]=0.0
+    s[10]=44.0+count*s[1]*2.0
+    let bytes=s[10].to_u32()-44
+    let rate=s[0].to_u32()
+    let ch=s[1].to_u32()
+    le(mut header,0,0x46464952)
+    le(mut header,4,bytes+36)
+    le(mut header,8,0x45564157)
+    le(mut header,12,0x20746d66)
+    le(mut header,16,16)
+    le(mut header,20,1 | (ch<<16))
+    le(mut header,24,rate)
+    le(mut header,28,rate*ch*2)
+    le(mut header,32,0x00100000 | (ch*2))
+    le(mut header,36,0x61746164)
+    le(mut header,40,bytes)
+    0
+}
+
+// The UI polls the same samples that actually reached the recorder. A
+// missing live callback can indicate a blocked reader, not lost audio.
+@export("capture_meter")
+pub fn meter(mut s:[f64])->f64 {
+    if s.len()<SLOTS { return 0.0 }
+    let power=std.num.min<f64>(1.0,s[11])
+    s[11]=0.0
+    std.f64.sqrt(power)
+}
+
+// 1 confirmed holes, 2 overlap, 3 byte limit, 4 late start, 5 stalled.
+// A stall is provisional and never contributes to finalized gap counts.
+@export("capture_issue")
+pub fn issue(s:[f64],now:f64)->u32 {
+    if s.len()<SLOTS { return 0 }
+    if s[15]!=0.0 { return 3 }
+    if s[14]>0.08 { return 1 }
+    if s[7]>0.08 { return 2 }
+    if s[5]>0.08 { return 4 }
+    if s[24]==0.0 && now-s[27]>500.0 { return 5 }
+    0
+}
+
+// WAV replacement for a whole recorded source. The host supplies metadata
+// in samples at each device's own rate. A matching take must cover every
+// original sample, including handles hidden by edits and trimmed pauses.
+@export("capture_match")
+pub fn matching(rate:f64,frames:f64,ch:f64,need_rate:f64,need_frames:f64,need_ch:f64)->u32 {
+    if !(ch==1.0 || ch==2.0) || ch!=need_ch { return 2 }
+    if !(rate>=8000.0 && rate<=192000.0 && need_rate>=8000.0 && need_rate<=192000.0) ||
+       !(frames>0.0 && frames<=rate*3600.0 && need_frames>0.0) { return 1 }
+    if frames*need_rate<need_frames*rate { return 3 }
+    0
+}
+
+// Read RIFF chunk headers in a bounded prefix, including odd-byte padding.
+// Never trust the extension, MIME type, advertised duration or channel layout.
+// Missing or truncated data, compressed audio
+// and non-PCM extensible GUIDs are rejected before browser decoding.
+@export("capture_wav")
+pub fn wav(b:[u8],size:f64,need_rate:f64,need_frames:f64,need_ch:f64)->u32 {
+    if !(size>=44.0 && size<=536870912.0) || b.len()<44 ||
+       std.bytes.load_u32_le(b,0)!=0x46464952 || std.bytes.load_u32_le(b,8)!=0x45564157 ||
+       std.bytes.load_u32_le(b,4).to_f64()+8.0!=size { return 1 }
+    let pos=12u64
+    let rate=0u64
+    let ch=0u64
+    let stride=0u64
+    while pos+8<=b.len() {
+        let tag=std.bytes.load_u32_le(b,pos)
+        let n=std.bytes.load_u32_le(b,pos+4).to_u64()
+        pos+=8
+        if pos+n>size.to_u64() { return 1 }
+        if tag==0x20746d66 {
+            if rate!=0 || n<16 || pos+n>b.len() { return 1 }
+            let codec=std.bytes.load_u16_le(b,pos)
+            if codec==65534 {
+                if n<40 || std.bytes.load_u16_le(b,pos+16)<22 ||
+                   std.bytes.load_u32_le(b,pos+24)!=1 || std.bytes.load_u32_le(b,pos+28)!=0x00100000 ||
+                   std.bytes.load_u32_le(b,pos+32)!=0xaa000080 || std.bytes.load_u32_le(b,pos+36)!=0x719b3800 { return 1 }
+            } else if codec!=1 { return 1 }
+            ch=std.bytes.load_u16_le(b,pos+2).to_u64()
+            if ch<1 || ch>2 || ch.to_f64()!=need_ch { return 2 }
+            rate=std.bytes.load_u32_le(b,pos+4).to_u64()
+            stride=std.bytes.load_u16_le(b,pos+12).to_u64()
+            let bits=std.bytes.load_u16_le(b,pos+14).to_u64()
+            if !(bits==16 || bits==24 || bits==32) || stride!=ch*(bits/8) ||
+               std.bytes.load_u32_le(b,pos+8).to_u64()!=rate*stride { return 1 }
+        }
+        if tag==0x61746164 {
+            if stride==0 || n==0 || n%stride!=0 { return 1 }
+            return matching(rate.to_f64(),(n/stride).to_f64(),ch.to_f64(),need_rate,need_frames,need_ch)
+        }
+        pos+=n+(n%2)
+    }
+    1
+}
+
+// Rows are [same source handle, source-in, length, replace]. Only the
+// Boolean binding from local media handles is supplied by the host.
+// Return a mutation plan after the decoded buffer also passes validation.
+@export("capture_relink")
+pub fn relink(mut rows:[f64],rate:f64,frames:f64,ch:f64,need_rate:f64,need_frames:f64,need_ch:f64)->u32 {
+    let status=matching(rate,frames,ch,need_rate,need_frames,need_ch)
+    if status!=0 { return status }
+    if rows.len()%4!=0 { return 4 }
+    let found=false
+    let last=nearest(frames*30.0/rate)
+    for i in 0..rows.len()/4 {
+        let k=i*4
+        rows[k+3]=0.0
+        if rows[k]==1.0 {
+            if !(rows[k+1]>=0.0 && rows[k+2]>=1.0 && rows[k+1]+rows[k+2]<=last) { return 3 }
+            rows[k+3]=1.0
+            found=true
+        }
+    }
+    if !found { return 4 }
+    0
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "delivery", src: ".", entry: "delivery.plan",
+    deps: [], caps: [], ffi: Ffi { symbols: ["delivery_*"] }
+}

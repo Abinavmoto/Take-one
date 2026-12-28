@@ -1,0 +1,4 @@
+Package {
+    name: "review", src: ".", entry: "review.prepare",
+    deps: [], caps: [], ffi: Ffi { symbols: ["review_*"] }
+}

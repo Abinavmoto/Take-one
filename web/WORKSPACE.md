@@ -27,9 +27,23 @@ On a narrow display the **More** menu contains Effects, Color, Audio and Deliver
 
 **Shortcuts** include Space for playback, left and right arrows for individual frames, I and O for range boundaries, S to split, Shift+L to link, Shift+Delete to ripple delete, and Ctrl or Command with S for Projects, D to duplicate, Z to undo and Shift+Z to redo.
 
+## Optional model review
+
+Select a result and choose **Review online request** in Interviews. Tick only the lines you want to send. Redacting one line updates repeated copies of it in this request. Verify the recipient, relay, model, brief and line text in the preview. The service needs a [configured chat-completions relay](review/README.md). No provider is selected by default. Choosing **Keep local** returns to the local results. After sending, play both versions. **Use range** sets the In and Out controls. Check context and choose **Edit timeline** or **Save draft** independently.
+
+## Screen, webcam and separate mic
+
+Open **Make shorts → Screen + webcam** and choose the main screen file, optional camera and separate microphone. The microphone takes over the source sound. Use a negative offset for an input started early and a positive offset for one started late. Check how much of the retained timeline each file covers. A file that misses the entire edit must be realigned or removed. Partial coverage shows a warning. Listen for any missing audio before exporting. Save, reopen and check framing and sound in both views.
+
 ## Recording under load
 
 In **Record**, choose **Reduce video load** to request a screen up to 1280 × 720 at up to 15 fps and a lower-resolution camera. The browser decides the actual stream settings. If incoming timestamps confirm more than 80 ms of missing sound, a warning names the affected input while recording. On Stop, Studio also checks for a missing tail. Click **Audio gap** in the viewer to inspect the take, including after a reload. Silence preserves synchronization where packets never arrived. Listen back before exporting. If gaps persist, record sound separately and import the WAV. This diagnostic requires timestamped input, which some browsers do not provide.
+
+Select a recorded Voice clip in Edit. **Replace voice from WAV** takes a clean, aligned, full-length integer PCM recording with the original channel count. Include the sections already removed from the edit. All pieces using that source switch together, retaining trims, offsets and volume. Undo restores the old source. For independent start times, use the separate mic offset in Make shorts. See the [capture guide](audio/capture/README.md) for accepted files and timing limits.
+
+## Verified delivery
+
+The queue checks the draft and approval again as each job runs. If the draft changes, review the new version before resuming. Reopen the same output folder to reuse completed files. Studio checks the source, revision, frame map, output settings, file size and digest. Damaged movies are rendered under a fresh name. Missing or changed Studio subtitle and draft sidecars are regenerated. Keep hand-edited sidecars elsewhere. The downloads fallback cannot verify an existing folder.
 
 ## Version and source rules
 
@@ -37,4 +51,4 @@ In **Record**, choose **Reduce video load** to request a screen up to 1280 × 72
 - A new edit in a second tab cannot silently replace a newer project head. Use **Projects → Save a copy** if the browser reports a conflict. Desktop project history, undo in the active timeline and the interview draft list serve different purposes. Opening projects resets the active undo stack.
 - The first aspect change inherits the existing framing. After that, pan, scale, Fit or Fill, inset, caption positions, size and animation keys may differ. Use **Copy to** in the Inspector when you want to synchronize one clip. Timing, media, text, color and audio stay shared.
 - Keep the original files. Interviews above 512 MiB use verified relinking. Browser site data is local to the exact browser profile and address. Removing site data removes projects, recognition checkpoints and cached packs. After migration, older Studio previews cannot read the new project history. An interview index backup is separate from a full project with additional assets.
-- The editable timeline runs at 30 fps and is limited to one hour. Keep indexed excerpts within a 296-second source span for bounded audio. A two-hour interview is a searchable source. The workspace does not create a two-hour master. No online editing service is connected.
+- The editable timeline runs at 30 fps and is limited to one hour. Keep indexed excerpts within a 296-second source span for bounded audio. A two-hour interview is a searchable source. The workspace does not create a two-hour master.

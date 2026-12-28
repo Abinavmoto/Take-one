@@ -29,11 +29,9 @@ export function recordPanel(api, voiceOnly = false) {
   const el = id => modal.querySelector('#'+id)
   const canShare = !!navigator.mediaDevices?.getDisplayMedia
   const inputs = {screen:canShare && !voiceOnly, camera:false, mic:true, systemAudio:false, lowLoad:false}
-  let request, recording, timer, meter, adding = false, discard = false
+  let request, recording, timer, adding = false, discard = false
   function stopPreview() {
     clearInterval(timer)
-    meter?.disconnect()
-    meter = null
     for (const v of modal.querySelectorAll('video')) v.srcObject = null
   }
   const {leave} = lifecycle(api, () => {
@@ -121,37 +119,23 @@ export function recordPanel(api, voiceOnly = false) {
         v.requestVideoFrameCallback?.((_,meta)=>take.observeVideo?.(kind,meta))
         v.play().catch(()=>{})
       }
-      let analyse = () => {}
-      if (take.streams.voice) {
-        // The meter never connects to the speakers. Meter failure must not
-        // interrupt recording on platforms without a usable AudioContext.
-        try {
-          const context = audioContext()
-          context.resume().catch(()=>{})
-          meter = context.createMediaStreamSource(take.streams.voice)
-          const analyser = context.createAnalyser()
-          meter.connect(analyser)
-          const data = new Float32Array(analyser.fftSize)
-          el('level').hidden = false
-          analyse = () => {
-            analyser.getFloatTimeDomainData(data)
-            let peak = 0
-            for (const sample of data) peak = Math.max(peak, Math.abs(sample))
-            el('level').querySelector('progress').value = Math.sqrt(peak)
-          }
-        } catch {}
-      }
+      // Read the peak of packets received by Blood. A separate Web Audio
+      // graph would add work and could show a signal absent in the take.
+      const level=el('level')
+      level.hidden=!take.voiceLevel
+      const bar=level.querySelector('progress')
       let reported = ''
       timer = setInterval(() => {
         const frames = Math.floor((performance.now()-take.startedAt)*FPS/1000)
         el('elapsed').textContent = frameText(frames)
-        analyse()
+        if(take.voiceLevel)bar.value=take.voiceLevel()
         const affected = take.interruptedInputs().map(k=>names[k]).join(' and ')
-        if (affected && affected!==reported) {
+        el('captureGap').dataset.confirmed=String(take.confirmedIssue())
+        if (affected!==reported) {
           reported = affected
           const warning = el('captureGap')
-          warning.hidden = false
-          warning.textContent = 'Audio gap in '+affected+'. Stop and check this take. Try recording sound separately.'
+          warning.hidden = !affected
+          warning.textContent = 'Audio timing issue on '+affected+'. Packets may be late or missing. Stop and review this take.'
         }
         if (frames+f>=108000) finish(new Error('Reached the one-hour timeline limit.'))
       }, 90)

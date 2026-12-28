@@ -1,94 +1,81 @@
-// A stopped microphone and a late video frame are different problems.
-// For microphone and shared audio, place each decoded packet on a common
-// capture clock *before* editing. Never stretch speech to fill a timestamp gap.
-const bounded=(n,a,b)=>Math.min(b,Math.max(a,n))
-const as16=x=>bounded(Math.round(x*32768),-32768,32767)
-
-function header(rate,channels,bytes){
-  const b=new Uint8Array(44),v=new DataView(b.buffer)
-  const str=(n,s)=>b.set(new TextEncoder().encode(s),n)
-  str(0,'RIFF');str(8,'WAVEfmt ');str(36,'data')
-  for(const [n,x] of [[4,bytes+36],[16,16],[24,rate],[28,rate*channels*2],[40,bytes]])v.setUint32(n,x,true)
-  for(const [n,x] of [[20,1],[22,channels],[32,channels*2],[34,16]])v.setUint16(n,x,true)
-  return b
+// Browser bindings for web/audio/capture. Blood owns the packet clock, sample
+// conversion, interleaving, block boundaries, diagnostics and WAV header.
+// Nothing runs on import: long-audio.js also imports this in an AudioWorklet.
+let module,loading
+export async function prepareCapture(binary){
+  if(module)return
+  loading??=(async()=>{
+    if(!binary){
+      const response=await fetch(new URL('./blood-capture.wasm',import.meta.url),{mode:'same-origin',credentials:'omit'})
+      if(!response.ok)throw Error('Cannot load Blood capture.')
+      binary=await response.arrayBuffer()
+    }
+    const code=await WebAssembly.compile(binary)
+    const abi=WebAssembly.Module.exports(code)
+    for(const name of ['blood_alloc','capture_begin','capture_packet','capture_write','capture_due','capture_finish','capture_issue','capture_meter','capture_wav','capture_relink'])
+      if(!abi.some(x=>x.name===name))throw Error('Incompatible Blood capture module.')
+    module=code
+  })().catch(error=>{loading=null;throw error})
+  return loading
 }
 
-// Hold a second of interleaved samples per chunk. Long gaps are zero-filled.
-// Jump corrections use an absolute sample index, never cumulative rounding.
+const fields=28,inputSamples=192000*2,blockSamples=65536
+function check(code){
+  if(code===2)throw Error('Audio format changed during the take.')
+  if(code===3)throw Error('Take exceeds the local audio size limit.')
+  if(code)throw Error('Invalid audio packet.')
+}
+
 export class CaptureClock {
   constructor(startMs,limit=512*1024*1024){
-    this.start=startMs
-    this.limit=limit
-    this.chunks=[]
-    this.frames=0
-    this.gap=0
-    this.overlap=0
-    this.delay=0
-    this.packetCount=0
-    this.used=0
+    if(!module)throw Error('Blood capture unavailable. Reload the editor and try again.')
+    const e=this.e=new WebAssembly.Instance(module,{}).exports
+    e.__wasm_call_ctors?.()
+    this.state=e.blood_alloc(fields*8,16)
+    this.header=e.blood_alloc(44,16)
+    this.input=e.blood_alloc(inputSamples*4,16)
+    this.output=e.blood_alloc(blockSamples*2,16)
+    if(!this.state||!this.header||!this.input||!this.output)throw Error('Cannot allocate recording buffers.')
+    this.info=new Float64Array(e.memory.buffer,this.state,fields)
+    this.planes=new Float32Array(e.memory.buffer,this.input,inputSamples)
+    this.block=new Uint8Array(e.memory.buffer,this.output,blockSamples*2)
+    this.parts=[]
+    check(e.capture_begin(this.state,fields,startMs,limit))
+  }
+  get missingSeconds(){return this.info[6]}
+  get level(){return this.e.capture_meter(this.state,fields)}
+  get issue(){return this.e.capture_issue(this.state,fields,performance.now())}
+  due(end){return this.e.capture_due(this.state,fields,end)}
+  write(){
+    for(;;){
+      const bytes=this.e.capture_write(this.state,fields,this.input,inputSamples,this.output,blockSamples)
+      if(!bytes)return
+      if(bytes<0)throw Error('Blood capture buffer error.')
+      this.parts.push(new Blob([this.block.subarray(0,bytes)]))
+    }
   }
   add(frame,arrival=performance.now()){
-    const rate=Math.round(frame.sampleRate),n=frame.numberOfFrames
-    const channels=Math.min(2,frame.numberOfChannels)
-    if(!Number.isFinite(frame.timestamp)||!n||!channels||rate<8000||rate>192000)throw Error('Invalid audio packet')
-    if(!this.rate){
-      this.rate=rate;this.channels=channels
-      const stamp=frame.timestamp/1000
-      // Some streams (including generated tracks) start at timestamp 0.
-      // Only treat a timestamp near the performance clock as absolute.
-      this.estimated=stamp<this.start-100||stamp>arrival+50
-      this.zero=this.estimated?stamp:this.start
-      this.tolerance=Math.max(1,Math.round(rate*.002))
-      this.limitFrames=Math.max(0,Math.floor((this.limit-44)/(2*channels)))
-    }
-    if(this.rate!==rate||this.channels!==channels)throw Error('Audio format changed during the take.')
-    const at=Math.round((frame.timestamp/1000-this.zero)*rate/1000)
-    let delta=at-this.frames
-    if(Math.abs(delta)<=this.tolerance&&this.packetCount)delta=0
-    const skip=bounded(-delta,0,n)
-    const start=this.frames+Math.max(0,delta)
-    if(start+n-skip>this.limitFrames)throw Error('Take exceeds the local audio size limit.')
-    if(delta>0){
-      if(!this.packetCount)this.delay=delta
-      else this.gap+=delta
-    }
-    this.overlap+=skip
-    this.packetCount++
-    if(skip===n)return 0
-    if(!this.tmp||this.tmp.length<n)this.tmp=new Float32Array(n)
-    const prev=this.frames
-    this.frames=start+n-skip
-    while(this.chunks.length*rate<this.frames)this.chunks.push(new Int16Array(rate*channels))
-    for(let ch=0;ch<channels;ch++){
-      frame.copyTo(this.tmp,{format:'f32-planar',planeIndex:ch})
-      for(let i=skip,idx=start;i<n;){
-        const second=Math.floor(idx/rate)
-        const out=this.chunks[second],last=Math.min(n,i+(second+1)*rate-idx)
-        for(let j=(idx-second*rate)*channels+ch;i<last;i++,idx++,j+=channels)out[j]=as16(this.tmp[i])
-      }
-    }
-    this.used=(this.frames*channels*2)+44
-    return (this.frames-prev)*2*channels
+    const n=frame.numberOfFrames
+    // A device can disappear between read() and copyTo(). Commit a new
+    // timestamp only after both planar transfers succeeded.
+    frame.copyTo(this.planes.subarray(0,n),{format:'f32-planar',planeIndex:0})
+    if(frame.numberOfChannels>1)frame.copyTo(this.planes.subarray(n,2*n),{format:'f32-planar',planeIndex:1})
+    check(this.e.capture_packet(this.state,fields,frame.timestamp,arrival,frame.sampleRate,frame.numberOfChannels,n))
+    this.write()
+    return this.info[9]
   }
   finish(stopMs){
-    if(!this.frames)return null
-    const {rate,channels}=this
-    const target=Math.round(Math.max(0,stopMs-this.start)*rate/1000)
-    const count=Math.min(target,this.limitFrames)
-    if(!count)return null
-    const bytes=count*channels*2
-    const parts=[header(rate,channels,bytes)]
-    for(let i=0;i*rate<count;i++){
-      const size=Math.min(rate,count-i*rate)*channels
-      // A stalled input contributes silence after its last known sample.
-      parts.push(this.chunks[i]?.subarray(0,size)||new Int16Array(size))
-    }
-    const blob=new Blob(parts,{type:'audio/wav'})
-    this.chunks.length=0
+    check(this.e.capture_finish(this.state,fields,this.header,44,stopMs))
+    const s=this.info
+    if(!s[10])return null
+    this.write()
+    const header=new Uint8Array(this.e.memory.buffer,this.header,44)
+    const blob=new Blob([header,...this.parts]).slice(0,s[10],'audio/wav')
+    this.parts.length=0
     return {blob,sync:{
-      clock:this.estimated?'relative timestamps':'capture timestamps',sampleRate:rate,
-      offset:this.delay/rate,missing:this.gap/rate,overlap:this.overlap/rate,
-      tail:(count-this.frames)/rate,packets:this.packetCount
+      clock:s[4]?'relative timestamps':'capture timestamps',sampleRate:s[0],packets:s[3],
+      offset:s[5],missing:s[6],overlap:s[7],tail:s[8],longestGap:s[12],gapCount:s[13],
+      missingSeconds:s[14],issue:this.issue
     }}
   }
 }
@@ -106,7 +93,9 @@ export function packetCapture(track,onBytes,onError){
   return {
     // Count only gaps confirmed by the next timestamp. A delayed callback
     // alone does not mean the browser lost samples.
-    get missingSeconds(){return clock?.rate ? clock.gap/clock.rate : 0},
+    get missingSeconds(){return clock?.missingSeconds??0},
+    get issue(){return clock?.issue},
+    get level(){return clock?.level},
     start(startMs){
       clock=new CaptureClock(startMs)
       const consume=async()=>{
@@ -117,7 +106,7 @@ export function packetCapture(track,onBytes,onError){
             try{
               if(stopped)return
               const bytes=clock.add(value)
-              if(draining&&clock.frames>=Math.round((until-clock.start)*clock.rate/1000))return
+              if(draining&&!clock.due(until))return
               if(bytes&&!draining)onBytes(bytes)
             }finally{value.close()}
           }
@@ -130,7 +119,7 @@ export function packetCapture(track,onBytes,onError){
       // flight may still have a packet captured before Stop. Let it settle
       // before cancelling the reader. The common end always clips the WAV.
       draining=true;until=end
-      if(!discard&&clock&&(!clock.frames||clock.frames<(end-clock.start)*clock.rate/1000)){
+      if(!discard&&clock?.due(end)){
         let timer
         try{
           await Promise.race([consuming,new Promise(resolve=>timer=setTimeout(resolve,160))])
@@ -142,5 +131,33 @@ export function packetCapture(track,onBytes,onError){
       clock=null
       return part
     }
+  }
+}
+
+// Bind a browser File and decoded AudioBuffers to the Blood WAV checks.
+// The reference is the original recording, including trimmed-out handles.
+export async function replacementPlan(file,original){
+  await prepareCapture()
+  const e=new WebAssembly.Instance(module,{}).exports
+  e.__wasm_call_ctors?.()
+  const header=new Uint8Array(await file.slice(0,65536).arrayBuffer())
+  const address=e.blood_alloc(65536,16)
+  if(!address)throw Error('Cannot allocate WAV header.')
+  new Uint8Array(e.memory.buffer,address,header.length).set(header)
+  const expected=[original.sampleRate,original.length,original.numberOfChannels]
+  function validate(result){
+    if(result===2)throw Error('Choose a WAV with the original channel count ('+original.numberOfChannels+').')
+    if(result===3)throw Error('This WAV is too short. Include the full take, even the trimmed sections.')
+    if(result===4)throw Error('The source changed. Select the recording again.')
+    if(result)throw Error('Choose a valid 16, 24 or 32-bit integer PCM WAV, up to 512 MiB and one hour.')
+  }
+  validate(e.capture_wav(address,header.length,file.size,...expected))
+  return (decoded,clips,src)=>{
+    const ptr=e.blood_alloc(clips.length*32,16)
+    if(!ptr)throw Error('Cannot allocate replacement plan.')
+    const rows=new Float64Array(e.memory.buffer,ptr,clips.length*4)
+    clips.forEach((c,i)=>rows.set([Number(c.src===src),c.off,c.len,0],4*i))
+    validate(e.capture_relink(ptr,rows.length,decoded.sampleRate,decoded.length,decoded.numberOfChannels,...expected))
+    return clips.filter((_,i)=>rows[i*4+3])
   }
 }
