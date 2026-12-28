@@ -36,7 +36,7 @@ export function designLesson(){
     labels.clips.push(make('text',String(i+1).padStart(2,'0')+'    '+detail,start,len,{size:30,y:-40,highlight:detail.split('   ')[0],color:'#ff8e7c'}))
     const angle=i===8?65:i===10?0:-26,to=i===8?44:i===10?77:24
     const tilt=i===8?14:9
-    p.tracks[3].clips.push(make('model',design.name,start,len,{...modelDefaults,design,speed:0,orbit:angle,tilt,keys:[
+    p.tracks[3].clips.push(make('model',design.name,start,len,{...modelDefaults,backdrop:'studio',design,speed:0,orbit:angle,tilt,keys:[
       {at:0,orbit:angle,tilt,zoom:1.01},{at:len-1,orbit:to,tilt:i===8?-4:-10,zoom:i===8?1.12:1.15}
     ]}))
   })

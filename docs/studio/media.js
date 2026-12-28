@@ -3,7 +3,7 @@ import {saveDraft,fingerprint} from './interview-store.js'
 import {renderInset,renderPicture} from './inset.js'
 import {renderMotion} from './motion.js'
 import {FPS,uid,active,source,clamp,evaluated,duration} from './edit.js'
-import {renderModel,parseOBJ,parseMTL,modelPixels,paintPixels,locatePart} from './model.js'
+import {renderModel,parseOBJ,parseMTL,modelPixels,paintPixels,drawBackdrop,locatePart} from './model.js'
 import {loadGLTF} from './gltf.js'
 export const media=new Map()
 export const offline=new Map()
@@ -336,16 +336,18 @@ function title(ctx,w,h,c){
     }
     lines.push(running)
   }
-  const total=lines.length*sz*1.26
+  // Each line keeps its own box with an even gap to the next one.
+  const pitch=sz*1.42,box=sz*1.18
+  const total=lines.length*pitch
   const y=clamp(h*(.5+c.y/100),total/2+sz*.35,h-total/2-sz*.35)
   const key=c.highlight?.toLowerCase()
   for(let i=0;i<lines.length;i++){
     const txt=lines[i],width=ctx.measureText(txt).width
-    const cy=y+(i-(lines.length-1)/2)*sz*1.26
+    const cy=y+(i-(lines.length-1)/2)*pitch
     ctx.save();ctx.translate(clamp(w*(.5+c.x/100),Math.min(width,limit)/2+sz*.38,w-Math.min(width,limit)/2-sz*.38),cy)
     ctx.scale(Math.min(1,limit/Math.max(width,1)),1)
     ctx.fillStyle='rgba(7,8,11,.88)'
-    ctx.beginPath();ctx.roundRect(-width/2-sz*.35,-sz*.62,width+sz*.7,sz*1.24,sz*.13);ctx.fill()
+    ctx.beginPath();ctx.roundRect(-width/2-sz*.35,-box/2,width+sz*.7,box,sz*.13);ctx.fill()
     let at=0
     while(at<txt.length){
       const k=key?txt.toLowerCase().indexOf(key,at):-1
@@ -359,6 +361,36 @@ function title(ctx,w,h,c){
 }
 export const sourceImage=c=>sources(c)?.image||clipVideo.get(c)||sources(c)?.video
 export const modelParams=(c,asset=sources(c))=>asset?.mesh?{...c,mesh:asset.mesh}:c
+// Clips saved before the backdrop setting existed keep the studio backdrop.
+export const modelBackdrop=c=>c.backdrop!=='none'
+let modelLayer
+function drawModel(ctx,w,h,c,raw,f,asset){
+  const studio=modelBackdrop(c)
+  // The backdrop fills the frame and ignores the clip transform. A fade or
+  // grade applies once to the backdrop and the model that occludes it.
+  let g=ctx
+  if(studio&&(ctx.globalAlpha!==1||(ctx.filter&&ctx.filter!=='none'))){
+    modelLayer??=typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(w,h):document.createElement('canvas')
+    if(modelLayer.width!==w)modelLayer.width=w
+    if(modelLayer.height!==h)modelLayer.height=h
+    g=modelLayer.getContext('2d')
+    g.setTransform(1,0,0,1,0,0)
+    g.globalAlpha=1
+    g.filter='none'
+    g.clearRect(0,0,w,h)
+  }
+  if(studio)drawBackdrop(g,w,h)
+  g.save()
+  g.translate(w*(.5+c.x/100),h*(.5+c.y/100))
+  g.scale(c.scale,c.scale);g.translate(-w/2,-h/2)
+  const prefetched=offscreenFrames.get(raw)
+  if(prefetched?.f===f&&prefetched.output===ctx){
+    offscreenFrames.delete(raw)
+    paintPixels(g,prefetched.data)
+  }else renderModel(g,w,h,source(c,f)/FPS,modelParams(c,asset),true,false)
+  g.restore()
+  if(g!==ctx)ctx.drawImage(modelLayer,0,0)
+}
 // A part callout follows the topmost model below it that has the part.
 // The point is in frame fractions, including that model clip's transform.
 // Callouts drawn later on the same frame avoid the labels in `placed`.
@@ -392,28 +424,23 @@ export function draw(ctx,p,f,{bypassColor}={}){
         }else if(!(c.motion.track&&tracked&&!anchor))renderMotion(ctx,w,h,c,source(c,f),c.motion.track?anchor:null)
         continue
       }
-      ctx.translate(w*(.5+c.x/100),h*(.5+c.y/100))
-      ctx.scale(c.scale,c.scale);ctx.translate(-w/2,-h/2)
       if(c.id!==bypassColor&&(c.brightness!==1||c.contrast!==1||c.saturation!==1))ctx.filter='brightness('+c.brightness+') contrast('+c.contrast+') saturate('+c.saturation+')'
       if(c.kind==='model'){
-        const prefetched=offscreenFrames.get(raw)
-        if(prefetched?.f===f&&prefetched.output===ctx){
-          offscreenFrames.delete(raw)
-          paintPixels(ctx,prefetched.data)
-        }else renderModel(ctx,w,h,source(c,f)/FPS,modelParams(c,asset),true)
+        drawModel(ctx,w,h,c,raw,f,asset)
         scenes.unshift({c,seconds:source(c,f)/FPS})
+        continue
       }
-      else{
-        const img=asset?.image||clipVideo.get(raw)||asset?.video
-        if(!img)throw Error('Missing media source for '+c.name+'.')
-        const paint=c.inset?renderInset:renderPicture
-        const point=paint(ctx,w,h,c,img,source(c,f))
-        // An untracked webcam leaves the underlying picture's callout intact.
-        if(c.tracking||(tracked&&!c.inset)){
-          tracked=true
-          anchor=point?{x:.5+c.x/100+(point.x/w-.5)*c.scale,
-                       y:.5+c.y/100+(point.y/h-.5)*c.scale}:null
-        }
+      ctx.translate(w*(.5+c.x/100),h*(.5+c.y/100))
+      ctx.scale(c.scale,c.scale);ctx.translate(-w/2,-h/2)
+      const img=asset?.image||clipVideo.get(raw)||asset?.video
+      if(!img)throw Error('Missing media source for '+c.name+'.')
+      const paint=c.inset?renderInset:renderPicture
+      const point=paint(ctx,w,h,c,img,source(c,f))
+      // An untracked webcam leaves the underlying picture's callout intact.
+      if(c.tracking||(tracked&&!c.inset)){
+        tracked=true
+        anchor=point?{x:.5+c.x/100+(point.x/w-.5)*c.scale,
+                     y:.5+c.y/100+(point.y/h-.5)*c.scale}:null
       }
     }finally{ctx.restore()}
   }

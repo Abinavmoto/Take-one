@@ -198,7 +198,7 @@ export function frameProject(config,scenes,assets,audio=[],cues=[]){
     }else{
       const explode=s.motion==='explode',zoom=s.motion==='zoom',still=s.motion==='still'
       const design=a?null:assembly(s.visual,start/FPS,config)
-      const base={...modelDefaults,...(a?{src:a.id}:design?{design}:{}),speed:a||design?0:.32}
+      const base={...modelDefaults,backdrop:'studio',...(a?{src:a.id}:design?{design}:{}),speed:a||design?0:.32}
       if(still&&design)for(const part of design.parts)part.spin=0
       if(still)base.speed=0
       const dir=i%2===0?1:-1,unit=s.visual==='gear'?1.16:1

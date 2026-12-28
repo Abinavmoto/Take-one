@@ -70,6 +70,20 @@ SETUP = r"""async ([source,mode])=>{
     for(let i=3;i<rgba.length;i+=4)if(Math.abs(rgba[i]-127.5)>1)throw Error('Incorrect composite alpha')
     if(other.globalAlpha!==.5||other.fillStyle!=='#fde100')throw Error('Context state changed')
   }
+  window.transparent=()=>{
+    // Without the backdrop only model pixels are painted, once, at clip opacity.
+    const g=new OffscreenCanvas(320,180).getContext('2d')
+    g.globalAlpha=.5
+    renderModel(g,320,180,.2,{mesh},true,false)
+    const rgba=g.getImageData(0,0,320,180).data
+    let covered=0
+    for(let i=3;i<rgba.length;i+=4){
+      if(rgba[i]>129)throw Error('Model painted more than once')
+      if(rgba[i]>120)covered++
+    }
+    if(rgba[3]||rgba[rgba.length-1])throw Error('Backdrop drawn in a transparent render')
+    if(covered<320*180*.01)throw Error('Missing model pixels')
+  }
   window.bench=([w,h,n])=>{
     for(let i=0;i<2;i++)test(w,h,i/30,{})
     const start=performance.now()
@@ -95,9 +109,10 @@ def run(browser, mode):
         if name == 'wide':
             wide = data
     page.evaluate('window.reuse()')
+    page.evaluate('window.transparent()')
     assert base64.b64decode(page.evaluate('args=>window.shot(args)', CASES['wide'])) == wide
     path = page.evaluate("window.gpu?'WebGL':'software'")
-    print(mode, path, 'OBJ, animation, repeated canvas sizes, clip opacity passed', flush=True)
+    print(mode, path, 'OBJ, animation, repeated canvas sizes, clip opacity, transparent model passed', flush=True)
     if mode == 'auto':
         for size in [[640, 360, 12], [1920, 1080, 8]]:
             ms = page.evaluate('args=>window.bench(args)', size)

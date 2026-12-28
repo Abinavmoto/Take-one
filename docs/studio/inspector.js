@@ -1,7 +1,7 @@
 import {trackPanel} from './track-panel.js'
 import {motionPanel} from './motion.js'
 import {all,make,evaluated,animatable,source,end,keyframe,active,clamp,FPS,frameText,fit,groupMembers,copyToOtherView,syncSourceRanges} from './edit.js'
-import {media,ingest,modelParams} from './media.js'
+import {media,ingest,modelParams,modelBackdrop} from './media.js'
 import {modelParts,locatePart,pickPart} from './model.js'
 import {replacementPlan} from './sync.js'
 import {canUseAudio} from './clip-audio.js'
@@ -55,6 +55,7 @@ export function inspect(api){
     ${field(c.design?'Orbit / s':'Turns / s','speed',-2,2,.01)}${field('Phase °','rotation',0,360)}
     ${colored?`<label class="row">Colors<select id="paint"><option value="">Original materials</option><option value="accent" ${c.paint==='accent'?'selected':''}>Accent color</option></select></label>`:''}
     ${c.design||colored&&c.paint!=='accent'?'':tint}
+    <label class="row">Background<select data-prop="backdrop"><option value="none">Transparent</option><option value="studio" ${modelBackdrop(c)?'selected':''}>Studio · full frame</option></select></label>
     ${a||c.design?'':`<details><summary>Dimensions</summary>${field('Crank mm','radius',20,50)}${field('Rod mm','rod',100,170)}</details>`}</div>`
   const parts=c.kind==='model'?partsOf(c):[]
   if(c.kind==='model'&&(a||c.design))html+=`<div class="group"><h4>Part callouts<span class="push">${parts.length} parts</span></h4>${parts.length?`

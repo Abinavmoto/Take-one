@@ -90,7 +90,8 @@ function typography(ctx,w,h,c,u,accent){
     const mark=phrase&&emphasis>=0&&start+word.length>emphasis&&start<emphasis+phrase.length
     rows.at(-1).push({word,width,i,mark});extent+=width+gap;start+=word.length+1
   })
-  const step=size*1.23
+  // Same line spacing as plain text clips: separate boxes, even gaps.
+  const step=size*1.42,box=size*1.18
   const height=rows.length*step
   const factor=Math.min(1,h*.72/height)
   const centre=clamp(h*(.5+(c.y||0)/100),height*factor/2+20*u,h-height*factor/2-20*u)
@@ -101,7 +102,7 @@ function typography(ctx,w,h,c,u,accent){
     const y=(i-(rows.length-1)/2)*step
     const width=row.reduce((v,r)=>v+r.width+gap,-gap)
     let x=-width/2
-    ctx.beginPath();ctx.roundRect(x-18*u,y-step*.49,width+36*u,step*.98,8*u)
+    ctx.beginPath();ctx.roundRect(x-18*u,y-box/2,width+36*u,box,8*u)
     ctx.fillStyle='#07090de8';ctx.fill()
     for(const token of row){
       const a=p[16+token.i*3]
