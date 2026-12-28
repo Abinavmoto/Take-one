@@ -56,13 +56,15 @@ export function inspect(api){
   if(c.kind==='video')html+='<div class="group"><button id="trackAction">'+(c.tracking?'Review tracking':'Track subject')+'</button><p class="tip">Covryn · Follow a detail or split at scene changes.</p><label class="row">Layout<select id="insetMode"><option value="">Full frame</option><option value="left">Camera left</option><option value="right">Camera right</option></select></label></div>'
   if(c.motion)html+='<div class="group"><button id="editMotion">Edit motion graphic</button></div>'
   if(c.kind==='text'&&(!c.motion||c.motion.kind==='title'))html+=`<div class="group"><label>Highlight words<input type="text" data-prop="highlight" value="${esc(c.highlight)}"></label>${tint}${field('Type size','size',20,150)}</div>`
+  const colored=!c.design&&!!a?.mesh?.materials
   if(c.kind==='model')html+=`<div class="group"><h4>${c.design?'Assembly':a?'Mesh':'Mechanism'}</h4>${c.design?'<button id="designAction">Edit 3D design</button>':''}
     ${field('Orbit °','orbit',-180,180)}${field('Tilt °','tilt',-70,70)}${field('Zoom','zoom',.5,2,.01)}
     <div class="row"><button id="fitFrame" title="Frame the model in the current aspect with padding">Fit to frame</button></div>
     <p class="tip">Fit scales every zoom key by the same amount so a push-in stays a push-in. Orbit and tilt keys stay as they are.</p>
     ${a?'':field('Explode','explode',0,1,.01)}
     ${field(c.design?'Orbit / s':'Turns / s','speed',-2,2,.01)}${field('Phase °','rotation',0,360)}
-    ${c.design?'':tint}
+    ${colored?`<label class="row">Colors<select id="paint"><option value="">Original materials</option><option value="accent" ${c.paint==='accent'?'selected':''}>Accent color</option></select></label>`:''}
+    ${c.design||colored&&c.paint!=='accent'?'':tint}
     ${a||c.design?'':`<details><summary>Dimensions</summary>${field('Crank mm','radius',20,50)}${field('Rod mm','rod',100,170)}</details>`}</div>`
   const parts=c.kind==='model'?partsOf(c):[]
   if(c.kind==='model'&&(a||c.design))html+=`<div class="group"><h4>Part callouts<span class="push">${parts.length} parts</span></h4>${parts.length?`
@@ -70,7 +72,7 @@ export function inspect(api){
     <label class="row">Label<input id="calloutText" type="text" maxlength="80"></label>
     <div class="row"><button id="pickPart">Pick on preview</button><button id="addCallout" class="primary">Add callout</button></div>
     <p class="tip">The label follows its part through orbit and keyframes. Trim or move it on the Motion track.</p>`:
-    '<p class="tip">This model has no named parts. Export the OBJ with object or group names to add callouts.</p>'}</div>`
+    '<p class="tip">This model has no named parts. Export the OBJ with object or group names, or the glTF with node names, to add callouts.</p>'}</div>`
   if(c.motion?.part){
     const m=c.motion,names=projectParts(api.p)
     if(!names.includes(m.part))names.unshift(m.part)
@@ -154,6 +156,8 @@ export function inspect(api){
     layout.onchange=()=>commit(()=>c.inset=layout.value)
   }
   if(c.motion)root.querySelector('#editMotion').onclick=()=>motionPanel(api,true)
+  const paint=root.querySelector('#paint')
+  if(paint)paint.onchange=()=>commit(()=>{if(paint.value)c.paint=paint.value;else delete c.paint})
   const partSelect=root.querySelector('#calloutPart')
   if(partSelect){
     const text=root.querySelector('#calloutText')

@@ -10,7 +10,7 @@ import {openMotion,motionPanel} from './motion.js'
 import {interviewPanel} from './interview.js'
 import {shortPanel} from './shorts.js'
 import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,subtitles,all,hasSavedView} from './edit.js'
-import {media,offline,relinkLocal,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound} from './media.js'
+import {media,offline,relinkLocal,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound,wantsLibrary} from './media.js'
 import {renderModel} from './model.js'
 import {icons,icon} from './icons.js'
 import {inspect,sync} from './inspector.js'
@@ -23,7 +23,9 @@ import {openDirector} from './director.js'
 import {designLesson} from './lesson.js'
 import {transcribePanel} from './transcribe.js'
 import {recordPanel,autoPanel} from './record-panel.js'
+import {installAutomation} from './automation.js'
 
+const automation=installAutomation()
 icons()
 const $=id=>document.getElementById(id)
 const screen=$('screen'),ctx=screen.getContext('2d',{alpha:false})
@@ -343,19 +345,59 @@ function library(){
     list.append(b)
   }
 }
+async function importOne(file){
+  if(modal.open)throw Error('Close the open dialog before importing.')
+  if(/\.srt$/i.test(file.name)){
+    if(file.size>1000000)throw Error('SRT exceeds 1 MB.')
+    const cues=parseSRT(await file.text())
+    commit(()=>{
+      const t=newLane('text','Subtitles')
+      t.clips=cues;id=t.clips[0]?.id
+    })
+    return {name:file.name,kind:'srt',mediaId:null,clipId:cues[0]?.id||null,clipIds:cues.map(c=>c.id),duration:cues.length?end(cues.at(-1))/FPS:0}
+  }
+  const a=await ingest(file)
+  if(a.rangeAudio)throw Error('This recording is longer than the timeline. Open it in Interviews.')
+  let clipId
+  commit(()=>{
+    const before=f
+    addAsset(a)
+    clipId=id
+    f=before
+  })
+  const warning=a.kind==='video'&&!a.audio?file.name+' has no decodable audio. Add a separate WAV track if needed.':undefined
+  return {name:a.name,kind:a.kind,mediaId:a.id,clipId,clipIds:[clipId],duration:a.len/FPS,parts:a.mesh?.parts?.map(p=>p.name)||[],warning}
+}
 async function importFiles(files){
   if(!files.length||modal.open)return
   title('Reading local files','<progress></progress>')
   modal.oncancel=e=>e.preventDefault()
-  const items=[],long=[],captions=[],errors=[]
+  const items=[],long=[],captions=[],errors=[],libraries=[]
+  for(const file of files.filter(file=>/\.mtl$/i.test(file.name))){
+    if(file.size>1048576)errors.push(file.name+' — MTL exceeds 1 MB.')
+    else libraries.push({name:file.name,text:await file.text()})
+  }
+  const objects=files.some(file=>/\.obj$/i.test(file.name))
   for(const file of files){
     try{
       if(/\.srt$/i.test(file.name)){captions.push(file);continue}
-      const a=await ingest(file)
+      if(/\.mtl$/i.test(file.name))continue
+      const a=await ingest(file,file.name,0,undefined,undefined,libraries)
       if(a.rangeAudio){long.push(a);continue}
       items.push(a)
       if(a.kind==='video'&&!a.audio)errors.push(file.name+' has no decodable audio. Add a separate WAV track if needed.')
+      if(a.missingMTL)errors.push(file.name+' uses '+a.missingMTL+'. Import both files together for its original colors. It shows in the accent color for now.')
     }catch(e){errors.push(file.name+' — '+e.message)}
+  }
+  // A material file dropped after its OBJ recolors the model in place.
+  if(!objects)for(const library of libraries){
+    const owners=[...media.values()].filter(a=>wantsLibrary(a,library.name))
+    for(const a of owners){
+      try{await ingest(a.blob,a.name,a.hint,a.id,a.kind,[library])}
+      catch(e){errors.push(library.name+' — '+e.message)}
+    }
+    if(owners.length){refresh();persist()}
+    else errors.push(library.name+' — Import it together with its OBJ file.')
   }
   // The interview importer validates SRT times against the full source.
   // The one-hour timeline parser would reject cues past minute 60.
@@ -597,6 +639,14 @@ async function init(){
     if(el&&e.detail===0){pause();select(el.dataset.id)}
   })
   findRecentInterview().catch(()=>{}) // A blocked index must not disable the editor.
+  automation.bind({
+    get project(){return p},
+    get frame(){return f},
+    get blocked(){return blocked},
+    modalOpen:()=>modal.open,
+    commit,put,select,seek,pause,activate,importOne,
+    download:(blob,ext)=>saveAs(blob,ext)
+  })
   document.body.inert=false;document.body.dataset.ready='true'
   if(query.get('interview')==='1'||(p.interview&&!media.has(p.shortSource.src)))interviewPanel(api)
   else if(query.get('shorts')==='1')shortPanel(api)
@@ -607,4 +657,4 @@ async function init(){
   else if(query.get('lesson')==='gear'&&$('saveStatus').textContent==='Saved locally')
     notify('Your saved edit is open. Choose File → Load 60 s gear example to replace it.')
 }
-init().catch(e=>{document.body.inert=false;notify(e.message);console.error(e)})
+init().catch(e=>{document.body.inert=false;notify(e.message);console.error(e);automation.fail(e)})

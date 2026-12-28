@@ -75,7 +75,7 @@ export function openDirector(api){
         <div class="dMedia"><strong>Source files</strong><span class="push"></span>
          <button id="dRecord">Record</button><button id="dVoice">Voice-over</button>
          <button id="browse">+ Import</button>
-         <input type="file" hidden multiple id="dFiles" accept="image/*,audio/*,video/*,.obj"></div>
+         <input type="file" hidden multiple id="dFiles" accept="image/*,audio/*,video/*,.obj,.mtl,.glb,.gltf"></div>
         <div id="dAssets"></div>
         <div id="dLong" hidden><p>Long recordings provide picture only in a storyboard. Use Interviews to keep the original sound and search the transcript.</p>
           <button class="outline" id="dIndexLong">Open recording in Interviews</button></div>
@@ -199,13 +199,18 @@ export function openDirector(api){
       const errors=[]
       const build=$('buildScenes'),body=modal.querySelector('.dBrief')
       build.disabled=body.inert=true;build.textContent='Importing…'
-      for(const file of e.target.files){
+      const files=[...e.target.files],libraries=[]
+      for(const file of files)if(/\.mtl$/i.test(file.name)&&file.size<=1048576)
+        libraries.push({name:file.name,text:await file.text()})
+      for(const file of files){
         if(disposed)break
+        if(/\.mtl$/i.test(file.name))continue
         try{
-          const a=await ingest(file)
+          const a=await ingest(file,file.name,0,undefined,undefined,libraries)
           cfg.ids.add(a.id)
           if(a.audio&&(!cfg.audio||a.kind==='audio'))cfg.audio=a.id
           if(a.kind==='video'&&!a.audio&&!a.rangeAudio)errors.push(a.name+' has no decoded sound.')
+          if(a.missingMTL)errors.push(a.name+' needs '+a.missingMTL+' for its original colors.')
         }catch(err){errors.push(err.message)}
       }
       if(disposed){api.refresh();return}

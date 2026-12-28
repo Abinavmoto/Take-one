@@ -15,7 +15,7 @@ Run **Start Studio.command** on a Mac with Python 3 or run `python3 scripts/inte
 | Workspace | What you can do |
 | --- | --- |
 | Projects | Open another local project, save an independent copy, name a version or restore an earlier version. A restore becomes the current edit while retaining later versions in history. |
-| Media | Import video, sound, pictures, OBJ and timed subtitles, reopen an index or record a take. |
+| Media | Import video, sound, pictures, OBJ (with MTL), GLB, glTF and timed subtitles, reopen an index or record a take. |
 | Cut | Compare the raw picture with the program frame. The source time uses the original recording. The large monitor uses timeline time. Jump via captions, mark **In** and **Out** and keep the range across all tracks. Out includes the displayed frame and shows the next frame as the exclusive end. |
 | Edit | Choose a clip and link overlapping picture, audio and caption clips. Moving, splitting, duplicating and removing a group uses one undo step. Edge trims remain individual. Ripple delete closes the selected time span across **every** track, including hidden tracks. Use Undo to reverse it. |
 | Effects | Add a motion graphic, title or 3D design. Keyframe the selected clip or follow a visual detail with Covryn. |

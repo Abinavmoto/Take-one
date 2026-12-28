@@ -18,20 +18,23 @@ const rgb = c => {
   return [(n>>16)/255,((n>>8)&255)/255,(n&255)/255]
 }
 
-// Take only triangle geometry and object/group names from OBJ. Files are
-// never executed and material paths, external texturing and remote
-// references are ignored.
+// Take only triangle geometry, object/group names and `usemtl` names from
+// OBJ. Files are never executed. Textures and remote references are ignored.
+// `library` is the result of parseMTL for the OBJ's companion .mtl file.
 //
 // Any mesh may carry `parts: [{name, start, end}]`, where start and end
 // index `indices` (multiples of 3, end exclusive). A name may repeat across
 // several ranges. Callouts anchor to these names, whatever the importer.
-export function parseOBJ(text) {
+// `materials` optionally holds one [r,g,b,metal] per triangle, or null for
+// the clip's accent colour. Entries may be shared between triangles.
+export function parseOBJ(text,library) {
   if(typeof text!=='string'||text.length>8*1024*1024) throw Error('Use a text OBJ up to 8 MiB.')
-  const vertices=[], indices=[], parts=[]
-  let name=''
+  const vertices=[], indices=[], parts=[], materials=[]
+  let name='', material=null, colored=false
   for (const raw of text.split(/\r?\n/)) {
     const line=raw.split('#',1)[0].trim()
     if(/^[og](\s|$)/.test(line)){name=partName(line.slice(1));continue}
+    if(/^usemtl(\s|$)/.test(line)){material=library?.get(line.slice(6).trim())||null;continue}
     if(!/^(v|f)\s/.test(line)) continue
     const [key,...args]=line.split(/\s+/)
     if(key==='v'){
@@ -47,7 +50,11 @@ export function parseOBJ(text) {
         return v<0?vertices.length/3+v:v-1
       })
       const start=indices.length
-      for(let i=2;i<face.length;i++) indices.push(face[0],face[i-1],face[i])
+      for(let i=2;i<face.length;i++){
+        indices.push(face[0],face[i-1],face[i])
+        materials.push(material)
+      }
+      colored||=!!material
       if(indices.length>300000) throw Error('Use a model with at most 100,000 triangles.')
       const last=parts.at(-1)
       if(last?.name===name&&last.end===start) last.end=indices.length
@@ -55,9 +62,38 @@ export function parseOBJ(text) {
     }
   }
   if(!indices.length||indices.some(i=>i<0||i>=vertices.length/3)) throw Error('OBJ contains missing vertices or faces.')
-  return parts.length?{vertices,indices,parts}:{vertices,indices}
+  const mesh={vertices,indices}
+  if(parts.length) mesh.parts=parts
+  if(colored) mesh.materials=materials
+  return mesh
 }
-function partName(s){
+// Diffuse colour (Kd) and the PBR metallic extension (Pm) of each material.
+// Kd is used as display colour, as most exporters write it.
+export function parseMTL(text){
+  if(typeof text!=='string'||text.length>1024*1024) throw Error('Use a text MTL up to 1 MiB.')
+  const library=new Map()
+  let m=null
+  for(const raw of text.split(/\r?\n/)){
+    const line=raw.split('#',1)[0].trim()
+    const [key,...args]=line.split(/\s+/)
+    if(key==='newmtl'){
+      m=[.8,.8,.8,PLASTIC]
+      if(library.size<4096) library.set(line.slice(6).trim(),m)
+      continue
+    }
+    if(!m) continue
+    const values=args.map(Number)
+    if(key==='Kd'&&values.length&&values.length<=3&&values.every(Number.isFinite)){
+      for(let i=0;i<3;i++) m[i]=clamp(values[i]??values[0],0,1)
+    }else if(key==='Pm'&&Number.isFinite(values[0])) m[3]=surfaceFinish(values[0],.5)
+  }
+  return library
+}
+// Mix of studio reflection in the shaders' material alpha: plastics stay
+// matte, polished metals pick up the light panels.
+const PLASTIC=.16
+export const surfaceFinish=(metal,rough)=>PLASTIC+.55*clamp(metal,0,1)*(1-.6*clamp(rough,0,1))
+export function partName(s){
   return s.replace(/[\u0000-\u001f\u007f]/g,'').replace(/\s+/g,' ').trim().slice(0,120)
 }
 function bounds(v){
@@ -616,6 +652,17 @@ function cached(map,key,make) {
   return value
 }
 const shapes=new Map(),backgrounds=new Map()
+// `paint: 'accent'` draws an imported mesh in the accent colour instead of
+// its own materials. The copy keeps the geometry cache keyed per look.
+const plainMeshes=new WeakMap()
+function painted(p){
+  if(p.paint!=='accent'||!p.mesh?.materials) return p
+  if(!plainMeshes.has(p.mesh)){
+    const {materials,...plain}=p.mesh
+    plainMeshes.set(p.mesh,plain)
+  }
+  return {...p,mesh:plainMeshes.get(p.mesh)}
+}
 let useGL,drawGPU,drawCPU,composite,resolveDesign,accelerator
 export function setDesignResolver(fn){resolveDesign=fn}
 export function modelBackend(){return accelerator?.name||(useGL?'WebGL 2':useGL===false?'CPU':'Detecting renderer')}
@@ -626,7 +673,7 @@ export function setAccelerator(renderer){accelerator=renderer}
 export async function modelPixels(w,h,seconds,params={}){
   if(!accelerator?.readback)return null
   if(params.design&&resolveDesign)params={...params,mesh:resolveDesign(params.design)}
-  const f=frame(w,h,seconds,params)
+  const f=frame(w,h,seconds,painted(params))
   const key=f.mesh||[f.radius,f.rod,true].join(':')
   const vertices=cached(shapes,key,()=>geometry(f.radius,f.rod,f.mesh,false))
   try{return await accelerator.readback(f,vertices)}
@@ -659,7 +706,7 @@ export function renderModel(ctx,width,height,seconds,params={},fullFrame=false) 
     try{ drawGPU=gpu(surface()); useGL=!!drawGPU }
     catch(e){console.warn('Using CPU model renderer.',e);useGL=false}
   }
-  const f=frame(w,h,seconds,params)
+  const f=frame(w,h,seconds,painted(params))
   const accelerated=!!accelerator?.draw||useGL
   const key=f.mesh||[f.radius,f.rod,accelerated].join(':')
   const vertices=cached(shapes,key,()=>geometry(f.radius,f.rod,f.mesh,!accelerated))
