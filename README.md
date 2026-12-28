@@ -1,35 +1,142 @@
 <h1><img src="docs/assets/wordmark.svg" width="470" alt="Take One"></h1>
 
-[Make shorts](https://abinavmoto.github.io/Take-one/docs/studio/?shorts=1) · [Create with AI](https://abinavmoto.github.io/Take-one/docs/studio/?create=1) · [Record](https://abinavmoto.github.io/Take-one/docs/studio/?record=1) · [Studio](https://abinavmoto.github.io/Take-one/docs/studio/) · [Workflow and examples](web/director/WORKFLOW.md)
+**An open-source, local-first video editor for engineering videos, product demos and interview shorts.**
 
-Make an engineering video locally. Open [Take One Studio](https://abinavmoto.github.io/Take-one/docs/studio/) in a desktop browser. Record screen, camera and voice, edit a multitrack timeline and export a 1080p MP4. The geometry engine, speech filters, pause classifier, compressed H.264 encoder and MP4 writer run [Blood](https://blood-lang.org/) compiled to WebAssembly.
+Record screen, camera and voice. Find useful moments in a long recording. Edit, caption, animate a CAD part, and export a wide or vertical MP4 from the same timeline.
 
-**[Local editing workspace](web/WORKSPACE.md)** · This feature branch adds Projects, Media, Cut, Edit, Effects, Color, Audio and Deliver in the browser. Use the local launcher below to try this checkout. Hosted links may still show the main release. Versions share the original media. Move or split linked clips together, keep separate framing for wide and vertical, and mix audio before rendering.
+[Open Studio](https://abinavmoto.github.io/Take-one/docs/studio/) · [Make shorts](https://abinavmoto.github.io/Take-one/docs/studio/?shorts=1) · [Create with AI](https://abinavmoto.github.io/Take-one/docs/studio/?create=1) · [Record](https://abinavmoto.github.io/Take-one/docs/studio/?record=1) · [Website](https://abinavmoto.github.io/Take-one/)
 
-**[Optional online review](web/review/)** · In Interviews, pick a range and choose **Review online request**. Check specific lines, redact copies and inspect the exact request. Sending once requires a trusted chat-completions relay, model and explicit approval. Accepting a suggested range is a separate decision. No provider is configured by default.
+Built with [Blood](https://blood-lang.org/) compiled to WebAssembly for core rendering, editing and analysis logic, with browser media APIs and local speech models. The ordinary browser workflow needs no account, separate media server, FFmpeg or professional editing software. Optional speech/CAD packs download on first use; online link import and model review are separate, opt-in network features.
 
-**[Recording and recovery](web/audio/capture/)** · Record independent tracks or use a separately recorded mic in Make shorts. The new Blood capture engine reports interruptions and validates replacement WAV files. The delivery engine checks retained camera and mic coverage and verifies finished exports before reuse. See the [browser checks and limits](web/RESULTS.md).
+[![Take One Studio: editing an assembly with editable dimensions and a part tree](docs/assets/design.webp)](docs/assets/design.webp)
 
-**[Index an entire interview](web/cuts/INTERVIEWS.md)** · In this checkout, open **Start Studio.command** on a Mac with Python 3, or run `python3 scripts/interview.py --studio`. Choose **Interviews** for a recording, **New storyboard** for a new sequence, or **Edit pauses** on the timeline for an existing clip. The separate **Start Interviews.command** launcher opens the index directly. Search local English or Tamil speech and timed subtitles, check answers against the original, and queue reviewed edits in both orientations. A saved checkpoint survives a reload while browser storage is available.
+<a href="docs/assets/tall.webp"><img src="docs/assets/tall.webp" width="49%" alt="Vertical cut with framing guides"></a>
+<a href="docs/assets/text.webp"><img src="docs/assets/text.webp" width="49%" alt="Editing a caption with the library hidden"></a>
 
-**[Turn a long talk into shorts](web/cuts/)** · Load timed subtitles or transcribe a selected range in English or Tamil. Review up to five continuous excerpts, keep the speaker's own words, choose a look and build a timeline. For a walkthrough, select **Screen + webcam** and add a separate mic. For a machine, [track a part with Covryn](web/tracking/) and attach [a motion graphic](web/motion/).
+*Studio screenshots. Select any image to view it in full. The project is an evolving source preview; the hosted Studio may lag the latest main checkout.*
 
-[Mac renderer installer](https://github.com/Abinavmoto/Take-one/releases/download/v0.1.0-alpha.1/Take-One-0.1.0-alpha.1-macOS-arm64-unsigned.pkg) (unsigned alpha) · [Website](https://abinavmoto.github.io/Take-one/) · [Try the studio](https://abinavmoto.github.io/Take-one/docs/studio/) · [Build for Mac](#start-on-a-mac) · [Codex MCP](mcp/README.md) · [Portable renderer](portable/README.md) · [Recording setup](CAST-SETUP.md)
+<a id="browser-studio"></a>
 
-[Design a 3D part](https://abinavmoto.github.io/Take-one/docs/studio/?design=1) · [Edit the 60-second gear example](https://abinavmoto.github.io/Take-one/docs/studio/?lesson=gear) · [Illustrated walkthrough](web/design/) · [Measured 1080p performance](web/RESULTS.md) · [Benchmark this device](https://abinavmoto.github.io/Take-one/docs/studio/?benchmark=1)
+## Quick start
 
-[![Assembly tree, drive gear and editable dimensions in the 3D designer](docs/assets/design.webp)](docs/assets/design.webp)
+Use a current desktop Chromium browser. Open the [hosted Studio](https://abinavmoto.github.io/Take-one/docs/studio/) or run the latest checkout locally:
 
-<a href="docs/assets/tall.webp"><img src="docs/assets/tall.webp" width="49%" alt="Vertical 9:16 cut with framing guides"></a>
-<a href="docs/assets/text.webp"><img src="docs/assets/text.webp" width="49%" alt="Editing the crank caption with the library hidden"></a>
+```sh
+git clone https://github.com/Abinavmoto/Take-one.git
+cd Take-one
+python3 scripts/interview.py --studio
+```
 
-*Browser studio · Select any image for the full 2880 × 1800 screenshot.*
+Open [http://127.0.0.1:8765/studio/](http://127.0.0.1:8765/studio/). On macOS, **Start Studio.command** starts the same launcher; **Start Interviews.command** opens the full interview index instead. Keep the terminal running. Start only one launcher, and use the same origin to reopen saved work.
 
-**[Take One Blood for Apple Silicon](mac/README.md)** runs on macOS 15 or later. The [first alpha](https://github.com/Abinavmoto/Take-one/releases/tag/v0.1.0-alpha.1) exports narrated animations or still photos with highlighted captions to 640 × 360 and 360 × 640 MOVs. The package is unsigned and has no Apple notarization. macOS may block downloaded copies. The full source editor below is a separate build with Apple media frameworks.
+1. Choose **File → New project** or explore the example timeline.
+2. Import a file, paste a supported link, or record a take.
+3. Move through **Cut → Edit → Effects → Color → Audio → Deliver**.
+4. Check the 16:9 and 9:16 framing independently.
+5. Export MP4 or save a subtitle file. Wait for **Saved locally** before closing; keep your original media separately.
 
-**Source preview.** The desktop app needs macOS 15 or newer, Apple Silicon and Xcode Command Line Tools 16.3 or newer with C23 support. The Linux checks cover Blood source, portable rendering, the example timelines and MCP. Desktop capture, signing, playback and native MP4 export still need verification on macOS.
+Alternatively, serve the checkout root with `python3 -m http.server 8000 --bind 127.0.0.1` and open [http://127.0.0.1:8000/docs/studio/](http://127.0.0.1:8000/docs/studio/). A file URL will not load the modules. Browser storage is specific to the origin and browser profile.
 
-## Start on a Mac
+## What you can make
+
+| Workflow | How to start |
+| --- | --- |
+| Screen + webcam walkthrough | **Record** → Screen, Camera, Mic; camera uses a right-hand Layout inset. Edit the independent tracks. |
+| Interview or podcast shorts | **Interviews** → choose video, load SRT or index local speech, search, keep a range and save a draft. |
+| Long talk into short clips | **Make shorts** → import footage and captions; review continuous excerpts instead of inventing new speech. |
+| Product or machine explainer | **Design 3D** or import a model; orbit, keyframe and add named-part callouts. |
+| Moving-part video | **Track subject** with Covryn; review tracked, lost and likely cut segments, then attach a motion graphic. |
+| Caption-only or narrated video | Import a TXT script or SRT, add a still/video if desired, or generate local speech from a script. |
+| Social export | **Export → Both** for wide and vertical movies, with independent framing and shared edit timing. |
+
+### Unified workspace
+
+[Workspace guide](web/WORKSPACE.md) · [Production checks and limitations](web/RESULTS.md)
+
+- **Projects and Media:** named versions, independent copies, undo/redo, shared source storage, import and recording.
+- **Cut and Edit:** source/program preview, in/out selection, trim, split, linked clips, ripple delete, keyframes and track visibility.
+- **Effects and Color:** titles, diagrams, annotations, 3D, tracking, brightness, contrast and saturation with a sampled histogram.
+- **Audio:** clip/track gain, mute, solo, pause review, local captions, voice recording and script voice-over.
+- **Deliver:** 360p, 720p or 1080p MP4, stills, SRT and reviewed batch exports.
+
+Projects save locally in browser storage. Project history and interview draft history are separate; opening another project resets active undo history. Clearing site data can remove work. Keep original files and export backups.
+
+## Paste a link (YouTube, X and direct media)
+
+**Paste a link** is available in the Studio import flow and the storyboard importer. Import only media you own or are authorized to use.
+
+- **Direct media:** works when the file host permits cross-origin browser downloads (CORS).
+- **YouTube watch, Shorts and youtu.be / X post URLs:** require a configured import relay. The static Studio cannot resolve and download those post pages by itself.
+- **After import:** the clip is saved in Media. Use available timed captions or choose local transcription; auto-transcribe is optional.
+
+The repository includes a small optional [Cloudflare Worker relay](relay/README.md). No hosted relay is configured by default. To use your own authorized relay, follow its setup guide:
+
+```sh
+cd relay
+npx wrangler@4 login
+npx wrangler deploy
+```
+
+Paste the returned Worker URL into **Relay URL** in Studio. This deploys a separate service in your Cloudflare account; it is not required for local files. The relay is restricted to supported media hosts and approved origins. Public posts only; private, age-gated, removed or unavailable media cannot be imported this way. Downloads are limited to 512 MiB. Platform lookup APIs are unofficial and can change or fail, so successful live YouTube/X resolution is not guaranteed. Keep the original local file as a fallback.
+
+## Turn a full interview into shorts
+
+[Full interview guide](web/cuts/INTERVIEWS.md) · [Local English and Tamil transcription](web/transcription/README.md)
+
+1. Choose **Interviews** and select an original recording or video with its SRT. Long recordings (over 15 min or 512 MiB) open the index automatically.
+2. Import timed subtitles or download the local English/Tamil speech pack. Index in two-minute checkpoints; pause, relink the original source and resume after reopening.
+3. Search phrases across the transcript, or compare **Motivational** and **Engineering** suggestions. Check the original audio, context, speaker, numbers and qualifications before keeping a cut.
+4. Save named independent drafts and open **Edit timeline** for further work. Correct captions, trim or link tracks, and check both layouts.
+5. Under **Drafts & export**, approve the reviewed cuts and export a batch. Reopen the same destination folder to verify and resume completed exports; changed drafts need fresh review.
+
+A two-hour interview is a searchable source, not a two-hour timeline. The editable timeline is limited to one hour at 30 fps; interview excerpts have a 296-second source-span bound. Suggestions use heuristics, not guaranteed editorial or popularity scores.
+
+**Optional online review:** select **Review online request**, redact the intended lines, verify the exact request and separately approve sending it to a trusted chat-completions relay/model. No model is configured by default. Accepting a suggested edit is a separate decision. [Setup and privacy](web/review/README.md).
+
+## Record and repair audio
+
+Select **Record** for separate screen, camera and mic tracks. The recorded camera uses the right-hand inset; use Layout in the Inspector to adjust it. For an existing recording, **Make shorts → Screen + webcam** lets you use a separate mic file with signed time offsets.
+
+Choose **Reduce video load** if recording is unstable. The capture engine detects timestamped audio gaps and preserves alignment using silence when input is missing. Review the saved warning using **Audio gap**. For important sessions, record an independent WAV and listen back before export. **Replace voice from WAV** validates a clean aligned PCM replacement and retains linked trims, offsets and gain. It cannot recover audio that the device never delivered. [Capture and recovery guide](web/audio/capture/README.md) · [Recording setup](CAST-SETUP.md)
+
+- **Transcribe:** local English or Tamil captions from an audio/video clip; review timing, wording and technical terms.
+- **Generate voice-over:** local [Kokoro speech synthesis](web/tts/README.md) from a text script, with an audio clip and optional editable captions. First use downloads the voice pack; generated speech is not voice cloning.
+- **TXT/SRT:** text becomes timed caption cards by reading speed; SRT preserves cue times. Silent video imports without a blocking audio warning.
+
+## 3D and motion graphics
+
+[Design a part](https://abinavmoto.github.io/Take-one/docs/studio/?design=1) · [60-second gear example](https://abinavmoto.github.io/Take-one/docs/studio/?lesson=gear) · [Design walkthrough](web/design/README.md) · [Motion graphics](web/motion/README.md) · [Tracking guide](web/tracking/README.md)
+
+Import OBJ with MTL, GLB/glTF, or STEP/STP CAD assemblies. STEP tessellation runs locally in a worker using a downloaded, pinned OpenCascade WebAssembly pack. Parts retain names and available colors. Add a model to the timeline, orbit and keyframe it, then choose **Part callouts**. Search parts, hide fasteners or pick on preview. Hidden anchors remain readable at reduced opacity; named-part leaders follow the animated model.
+
+Select a video clip and choose **Track subject** to follow a visual detail with the single-target Covryn port. Check tracked, lost and cut segments; **Split at …** applies proposed scene changes. Manual tracking stops at likely scene cuts and may need a new seed. It is not person recognition, multi-object identity tracking, or a guarantee of tracking through zoom, occlusion or hard cuts.
+
+[![Create a storyboard from a brief](docs/assets/storyboard.webp)](docs/assets/storyboard.webp)
+
+In [Create with AI](https://abinavmoto.github.io/Take-one/docs/studio/?create=1), describe an engineering explainer, review the proposed storyboard and open the timeline. The base planner uses a local classifier, templates and shot scoring. The included procedural gear, slider-crank and spring examples can be edited without footage; other topics need supplied media or models. A compatible local browser AI model can assist with caption/shot suggestions if available.
+
+## Export
+
+| Option | Output / purpose |
+| --- | --- |
+| **Compact** (default) | Browser H.264 + AAC-LC, faststart MP4 for ordinary social exports; requires a compatible browser encoder. |
+| **Blood · Compressed H.264** | Blood software video encoder, AAC-LC in MP4. |
+| **Blood · Exact YUV** | Preserves converted 4:2:0 samples; considerably larger files possible. |
+| **ALAC** (optional audio) | Lossless audio master in MP4; not the recommended choice for X. |
+
+360p, 720p and 1080p at 30 fps. At 1080p, wide = 1920×1080 and tall = 1080×1920. **Compact + AAC-LC** is the X-ready file-format choice, not a promise that an upload will be accepted. Check playback on the target platform. Safe-area guides are preview-only. Hide caption tracks for a clean export and save SRT separately.
+
+See [measured 1080p performance](web/RESULTS.md) and [benchmark this device](https://abinavmoto.github.io/Take-one/docs/studio/?benchmark=1). Results are tied to the documented device and fixtures, not general real-time performance guarantees.
+
+## Native Mac and portable renderer
+
+The browser Studio, native source editor and standalone Blood renderer are separate builds.
+
+- [Take One Blood for Apple Silicon](mac/README.md): [v0.1.0-alpha.1 unsigned Mac installer](https://github.com/Abinavmoto/Take-one/releases/download/v0.1.0-alpha.1/Take-One-0.1.0-alpha.1-macOS-arm64-unsigned.pkg) exports narrated animation or still-photo MOVs at 640×360 or 360×640. macOS 15+. It is unsigned/not notarized; keep system protections enabled.
+- Native full editor: Apple Silicon, macOS 15+, Xcode Command Line Tools 16.3+ with C23. Source build uses Apple media/graphics frameworks; actual device capture, signing, playback and MP4 output still need macOS verification.
+- [Portable renderer](portable/README.md): separate limited Blood software rasterizer and QuickTime writer for JPEG MOV with optional PCM.
+
+### Start on a Mac
 
 ```sh
 git clone https://github.com/Abinavmoto/Take-one.git
@@ -53,16 +160,16 @@ open "$demo"
 
 Select that folder in the editor. **Space** plays, **S** splits, and **G** toggles the framing guides in the preview. The command strip includes Record, Voice, CC, SRT and Export MP4. Visibility and audio mute can be changed independently on each track.
 
-The three demos use source-generated graphics. Those examples need no recorded footage or voice samples. The web editor ships its three compiled WebAssembly modules. Wide and Tall are 20-second examples. Narrate shows the working principle of a tracker in an 18-second animation with eight timed captions. The truck positions are illustrative.
+The three demos use source-generated graphics. Those examples need no recorded footage or voice samples. Wide and Tall are 20-second examples. Narrate shows the working principle of a tracker in an 18-second animation with eight timed captions. The truck positions are illustrative.
 
-## Try a voice-over
+### Try a native voice-over
 
 1. Open your copy of Narrate. Play it once while reading the lines in script.txt.
 2. Use **Record** to open Bloodcast. Enable the microphone and select the screen or window to capture. Wear headphones, record your read, stop and save the take. Close Bloodcast before importing.
 3. Set the playhead to zero. Choose **Voice** and select only the take's mic.m4a. The existing caption blocks remain editable. Trim the lead-in and adjust the caption timing to match your reading.
 4. Use **SRT** for subtitles and **⌘E** for an MP4 export. The app does not clone a voice, synthesize narration or transcribe audio in this build.
 
-## Two rendering paths
+### Native rendering paths
 
 | Use | Runs locally with | Output |
 | --- | --- | --- |
@@ -76,7 +183,7 @@ studio/target/take-one-render slider.mov
 studio/target/take-one-render vertical.mov --vertical
 ```
 
-## Connect Codex
+### Connect Codex
 
 After installing the Codex CLI, choose **one** of these commands from the checkout. Each creates a fresh project copy.
 
@@ -92,63 +199,29 @@ Start a fresh session. Ask “Use Take One to list the clips and show the first 
 
 The server uses local standard input and output. The Codex client can share tool results, including captions and local paths, with the configured model. The editor works independently of Codex. Only trust projects whose scripts you have reviewed. [All eleven tools, switching projects and removal](mcp/README.md).
 
-## Browser studio
+## Developer and automation
 
-**Start from a brief.** In [Create with AI](https://abinavmoto.github.io/Take-one/docs/studio/?create=1), try “Make a 30-second explainer about an 18-tooth gear driving a 54-tooth gear. Add an exploded view and export for YouTube and X.” Choose **Build storyboard**, change a shot and open the result in Studio. Select **Export → Both** for two MP4s. Keep both downloads before closing. See the [guide](web/director/WORKFLOW.md) and [Blood Anything port](web/director/README.md).
+[Browser API and Playwright example](docs/studio/AUTOMATION.md) · [Blood implementation plan](web/PLAN.md) · [Blood video codec](web/codec/README.md) · [Graphics backend](web/audio/GRAPHICS.md) · [Speech engine](web/audio/README.md)
 
-[![Editing a proposed storyboard](docs/assets/storyboard.webp)](docs/assets/storyboard.webp)
-
-The base planner uses a small local classifier, templates and shot scoring. A compatible preinstalled browser AI model can help rewrite captions and suggest sampled shots. The three procedural examples cover gear pairs, a slider–crank and a spring guide. Other subjects need supplied footage, images or meshes.
-
-Run [the editor](https://abinavmoto.github.io/Take-one/docs/studio/) on HTTPS or use `python3 -m http.server 8000 --bind 127.0.0.1` at the repository root and visit [localhost](http://127.0.0.1:8000/docs/studio/). No account, Mac installer, media server, FFmpeg or Cairo installation is required. Opening the HTML with a file URL cannot load the modules.
-
-1. Start with the 12-second mechanism or choose **File → New project**. Browser storage holds one active Studio project plus separate interview indexes and saved drafts. Replacing the active project clears its timeline. Clearing site data can remove all local work. Keep original media and export finished movies.
-2. Select **Record** and allow the devices you need. The camera starts as an inset when sharing a display. Use **File → Record voice-over** for narration, or **File → Generate voice-over** to speak a pasted script locally. Shared sound depends on browser support. Choose **Import files** or **Paste a link**, or drag in video, audio, still images, SRT, a plain TXT script, a triangulable OBJ (with its MTL for original colors), a GLB/glTF, or a STEP/STP assembly. A TXT script is split into caption cards by line, or by sentence when the file is one paragraph, and timed by reading speed across the current timeline or a default duration. SRT keeps its own cue times. Direct media links download in the browser when the host allows it; YouTube and X posts need a relay URL.
-3. Press **Space** to play, use arrows to step and **S** to split. Drag edges to trim. Drag the middle to move a clip between compatible tracks. Click a track name to reorder or remove it. Upper tracks appear in front. Use the eye and speaker controls independently.
-4. Select **Design 3D**. Choose a part, edit dimensions, drag to orbit and click **Add to timeline**. The new clip includes two camera keys. Select it and click **Edit 3D design** to make changes. See the [gear walkthrough](web/design/) or choose **File → Load 60 s gear example** to replace the current project.
-5. Select narration and choose **Transcribe**. Install the optional [English or Tamil pack](web/transcription/) once from disk or by download. Check the wording and timing, choose **Add captions** and highlight phrases in the inspector. To speak a script instead, choose **Generate voice-over** and the optional [Kokoro pack](web/tts/). Download SRT from **File**. **Edit pauses** detects pauses separately. Audition proposed cuts and apply them across synchronized layers. Avoid cuts through words.
-6. Switch to **9:16** and press **G** for action-safe and title-safe guides. On a vertical frame, **UI** adds the areas typically covered by Shorts, Reels and X controls. Guides stay in the preview and are not drawn into the export. The first switch to the other aspect fits 3D models and moves titles into the safe area; **Fit to frame** in the inspector repeats the model fit. **Export** offers 360p, 720p and 1080p at 30 fps. **Compact** with **AAC-LC** is the default and is the X-ready choice. **Blood · Compressed H.264** remains available. **Blood · Exact YUV** preserves converted 4:2:0 samples but can approach 95 MB/s. All three write AAC-LC audio (192 kbps stereo, from the browser's encoder where it has one, otherwise from Blood) in a faststart MP4. **Audio → ALAC** is an opt-in lossless master that X rejects. Blood writes all three MP4 containers. Check playback on the target device.
-
-**Caption-only video.** Choose **File → New project**, then **Import files** or drop a TXT script or an SRT. The studio adds a caption track. Import a silent video or a still if you want a picture under the captions. A video with no audio track imports without a warning.
-
-Headless browsers and agents can edit through [`window.takeone`](docs/studio/AUTOMATION.md): load a project, import media, set keys and part callouts, speak a script, transcribe a clip, then export an MP4.
-
-The browser handles recording, media decoding, audio mixing, storage and the interface. [WebGPU](web/audio/GRAPHICS.md), WebGL 2 and a CPU renderer support the 3D view. Optional Vosk and IndicConformer recognition runs locally in workers. Optional Kokoro speech synthesis also runs locally after the first voice-over download. The single-target Covryn port and motion math run in Blood WebAssembly. Models use editable dimensions, sketches and groups. The editor lacks general mesh sculpting, rigging and managed colour workflows. No Resolve or Blender installation is required.
-
-See the [implementation plan](web/PLAN.md), [production checks and limits](web/RESULTS.md), [H.264 format](web/codec/README.md) and [speech model and training data](web/audio/README.md). The Mac installer and native editor have separate feature sets. GitHub Pages serves the website and studio from the root of `main`.
-
-## Making your own video
-
-| Action | How to use it |
-| --- | --- |
-| Add footage | Drop an MP4 or MOV into the window. **Add take** appends a Bloodcast export with the recorder's edits and enabled audio mixed in. |
-| Record narration separately | Record with Bloodcast, then select **Voice** and pick the raw mic file. The editor copies it to the project as a separate clip with low-cut, compression and limiting. The camera and screen recordings stay separate in the take folder. |
-| Add an existing take with timing | Choose **Voice** and select **cast.json** alone. This reads the enabled mic offset and any visible, previously saved word cues. It uses the original recording clock. Edits in Bloodcast such as cuts, gain, speed or trims do not transfer to this raw import. |
-| Create captions from a script | In the browser studio, choose **Import files** or drop a UTF-8 TXT script. Each line becomes a caption card; a single paragraph is split on sentences. Cards are timed by reading speed across the current timeline, or over a default duration on an empty project. The Mac editor still uses **Voice** with an audio file and TXT in the same folder, one short line per card, up to 14 words. |
-| Use timed subtitles | Select audio plus UTF-8 SRT in **Voice**, or choose SRT alone in **CC**. Cue times are relative to the playhead. Use ordinary SRT without formatting codes. Keep cues in chronological order, without overlaps. SRT imports show the whole cue together. |
-| Make a caption-only video | In the browser studio, start a new project and import a TXT script or an SRT. Add a silent video or still first if you want a picture under the captions. The Mac editor still uses **CC** after adding video: TXT spreads the script over the remaining timeline, SRT keeps exact times, and cast.json supplies Bloodcast word timings. |
-| Edit and export | Drag and trim blocks, press S to split, or change controls as described below. The download icon saves the selected caption lane, defaulting to Captions. For a clean video plus sidecar subtitles, hide the caption track before MP4 export. |
-| Change aspect ratio | Duplicate the project first. Edit width and height in project.json with the editor closed. The caption template adapts to the canvas. Video crop and individual script layouts can require manual adjustment. |
-
-**Avoid doubles.** If you import the same take as both video and separate narration, mute the embedded audio or disable the mic before rendering the video in Bloodcast, then use the raw mic file. Apply a similar rule for captions already burned into footage. If the recorder has changed the timing, use an SRT matched to that final cut. Later edits to one independent track do not automatically ripple to the others.
-
-## Caption styling and sound
-
-Each imported batch shares a local copy of `studio/templates/caption.blood`. Text stays in the timeline as data. In the editor's terminal (⌘J) use these commands from the project folder with the built `bloodline` executable. If the command is unavailable on PATH, use the full path to `studio/target/bloodline`. Check the actual names with `bloodline state` first.
-
-```sh
-bloodline set cc-1 "Line1=See that truck" "Line2=on the right?" Accent=#77f2c6 Height=0.74 Size=1.08 Plate=true
-bloodline set cc-1 "Timings=0:0.3,0.3:0.7,0.7:1.0,1.0:1.4,1.4:1.6,1.6:2.1"
-bloodline fx timeline add duck down=12
-bloodline levels
-bloodline check
-```
-
-Height runs from 0 to 1 down the canvas. Size runs from 0.5 to 1.5. Timings use seconds from the start of each caption, with one interval per space-separated word across both lines. Empty or mismatched timing lists give plain subtitles. After an edit that changes the number of words, update or clear the timings. Use short lines and review Tamil glyph placement on the actual Mac. SRT files preserve phrase timing and text, without word emphasis or colors. Duck reduces the background lane when other non-ducked tracks have audio. It is optional and responds to any sound on those tracks.
+Headless browsers can use `window.takeone` (API 1.1.0) to import files or links, edit clips and keyframes, add part callouts, generate speech, transcribe and export. It does not automate recording, Interviews or the 3D designer. Native Codex MCP is separate (see above).
 
 ## Verification
 
-[Core and caption tests](tests/README.md) cover the mixer, timing, text, geometry and generated scenes. [MCP tests](mcp/README.md) use an isolated client and a CLI fixture. [Portable tests](portable/README.md) inspect the rendered output. On macOS, Verify.command also checks native libraries and decodes two frames of a freshly encoded one-second MP4. Try a short non-sensitive recording before a full session.
+The repository contains unit, browser and media-output tests. The [browser production checks](web/RESULTS.md) document observed results on shared Linux Chromium, including local speech, audio-clock and verified delivery tests. The latest merged changes include browser smoke coverage for the seven sample workflows and targeted tests for camera inset, TXT/SRT, silent import, caption handoff, scene boundaries, part callouts, STEP and export defaults.
+
+Run from the repository root after installing Python 3, Playwright, Chromium, NumPy, FFmpeg/FFprobe and Node as needed for the tests. FFmpeg and FFprobe are independent test/oracle tools, not dependencies of the ordinary Studio runtime.
+
+```sh
+node --test relay/parse.test.mjs relay/worker.test.mjs
+node --test tests/web/tracking_segments.mjs web/tracking/kernel.test.mjs
+CHROMIUM=/path/to/chrome python3 tests/web/url_import.py
+CHROMIUM=/path/to/chrome python3 web/tests/record_inset.py
+CHROMIUM=/path/to/chrome python3 web/tests/sample_flows.py
+```
+
+Run heavier browser checks one at a time. The link-import test uses local media and a mock relay; it does not establish live YouTube/X availability. Recording tests use fake devices. Recent tracking/callout PR reports ([#11](https://github.com/Abinavmoto/Take-one/pull/11), [#12](https://github.com/Abinavmoto/Take-one/pull/12)) noted an audio-recovery decoded-sample failure; it needs a fresh targeted check before claiming that the full latest regression suite is green. A physical microphone, actual long-interview throughput, Mac performance, external AI model behavior and platform playback still need real-device verification.
+
+Core tests: [tests/README.md](tests/README.md) · [Portable tests](portable/README.md) · [MCP verification](mcp/README.md).
 
 ## License
 
