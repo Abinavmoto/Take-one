@@ -21,7 +21,9 @@ import {openDirector} from './director.js'
 import {designLesson} from './lesson.js'
 import {transcribePanel} from './transcribe.js'
 import {recordPanel,autoPanel} from './record-panel.js'
+import {installAutomation} from './automation.js'
 
+const automation=installAutomation()
 icons()
 const $=id=>document.getElementById(id)
 const screen=$('screen'),ctx=screen.getContext('2d',{alpha:false})
@@ -340,6 +342,29 @@ function library(){
     list.append(b)
   }
 }
+async function importOne(file){
+  if(modal.open)throw Error('Close the open dialog before importing.')
+  if(/\.srt$/i.test(file.name)){
+    if(file.size>1000000)throw Error('SRT exceeds 1 MB.')
+    const cues=parseSRT(await file.text())
+    commit(()=>{
+      const t=newLane('text','Subtitles')
+      t.clips=cues;id=t.clips[0]?.id
+    })
+    return {name:file.name,kind:'srt',mediaId:null,clipId:cues[0]?.id||null,clipIds:cues.map(c=>c.id),duration:cues.length?end(cues.at(-1))/FPS:0}
+  }
+  const a=await ingest(file)
+  if(a.rangeAudio)throw Error('This recording is longer than the timeline. Open it in Interviews.')
+  let clipId
+  commit(()=>{
+    const before=f
+    addAsset(a)
+    clipId=id
+    f=before
+  })
+  const warning=a.kind==='video'&&!a.audio?file.name+' has no decodable audio. Add a separate WAV track if needed.':undefined
+  return {name:a.name,kind:a.kind,mediaId:a.id,clipId,clipIds:[clipId],duration:a.len/FPS,parts:a.mesh?.parts?.map(p=>p.name)||[],warning}
+}
 async function importFiles(files){
   if(!files.length||modal.open)return
   title('Reading local files','<progress></progress>')
@@ -561,6 +586,14 @@ async function init(){
     if(el&&e.detail===0){pause();select(el.dataset.id)}
   })
   findRecentInterview().catch(()=>{}) // A blocked index must not disable the editor.
+  automation.bind({
+    get project(){return p},
+    get frame(){return f},
+    get blocked(){return blocked},
+    modalOpen:()=>modal.open,
+    commit,put,select,seek,pause,activate,importOne,
+    download:(blob,ext)=>saveAs(blob,ext)
+  })
   document.body.inert=false;document.body.dataset.ready='true'
   if(query.get('interview')==='1'||(p.interview&&!media.has(p.shortSource.src)))interviewPanel(api)
   else if(query.get('shorts')==='1')shortPanel(api)
@@ -571,4 +604,4 @@ async function init(){
   else if(query.get('lesson')==='gear'&&$('saveStatus').textContent==='Saved locally')
     notify('Your saved edit is open. Choose File → Load 60 s gear example to replace it.')
 }
-init().catch(e=>{document.body.inert=false;notify(e.message);console.error(e)})
+init().catch(e=>{document.body.inert=false;notify(e.message);console.error(e);automation.fail(e)})
