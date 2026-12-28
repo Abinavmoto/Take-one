@@ -1,0 +1,4 @@
+Package {
+    name: "aac", src: ".", entry: "aac.encode",
+    deps: [], caps: [], ffi: Ffi { symbols: ["aac_*"] }
+}
