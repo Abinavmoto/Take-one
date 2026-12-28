@@ -33,7 +33,7 @@ function recorderFor(stream, isVideo) {
 }
 
 export async function startCapture({
-  screen = false, camera = false, mic = false, systemAudio = false,
+  screen = false, camera = false, mic = false, systemAudio = false, lowLoad = false,
   signal, onended = () => {}
 } = {}) {
   if (signal?.aborted) throw cancelled()
@@ -89,8 +89,7 @@ export async function startCapture({
     for (const item of parts) {
       const rec = item.rec
       if (item.pcm) {
-        try{item.output=item.pcm.stop(end,aborted)}
-        catch(error){item.error=error}
+        item.complete=item.pcm.stop(end,aborted).then(output=>{item.output=output},error=>{item.error=error})
       } else if (rec.state !== 'inactive') rec.stop()
     }
     release()
@@ -147,7 +146,8 @@ export async function startCapture({
   try {
     if (screen) {
       const display = await acquire('Screen', media.getDisplayMedia({
-        video: { frameRate: { ideal: 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        video: lowLoad ? { frameRate:{max:15},width:{max:1280},height:{max:720} } :
+          { frameRate: { ideal: 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: Boolean(systemAudio)
       }))
       source('screen', display.getVideoTracks()[0])
@@ -159,7 +159,9 @@ export async function startCapture({
     if (camera || mic) {
       const device = await acquire([camera && 'Camera', mic && 'Microphone'].filter(Boolean).join(' and '),
         media.getUserMedia({
-          video: camera ? { width: { ideal: screen ? 960 : 1920 }, height: { ideal: screen ? 540 : 1080 }, frameRate: { ideal: 30 } } : false,
+          video: !camera ? false : lowLoad ?
+            {width:{ideal:640},height:{ideal:360},frameRate:{ideal:15}} :
+            {width:{ideal:screen?960:1920},height:{ideal:screen?540:1080},frameRate:{ideal:30}},
           audio: mic ? { echoCancellation: true, noiseSuppression: true, sampleRate: { ideal: 48000 } } : false
         }))
       if (camera) source('camera', device.getVideoTracks()[0])
@@ -197,7 +199,8 @@ export async function startCapture({
       else p.rec.start(1000)
     }
     active = true
-    return { stop, abort, streams, warnings, startedAt, observeVideo }
+    const interruptedInputs=()=>parts.filter(p=>p.pcm?.missingSeconds>.08).map(p=>p.kind)
+    return { stop, abort, streams, warnings, startedAt, observeVideo, interruptedInputs }
   } catch (error) {
     for (const p of parts) if (p.rec?.state === 'inactive') p.cancelStart()
     abort()

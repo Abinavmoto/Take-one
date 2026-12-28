@@ -1,9 +1,14 @@
+import {identify,copyProject} from './projects.js'
+import {projectPanel} from './project-panel.js'
+import {workspace} from './workspace.js'
+import {deleteSelection,duplicateSelection,groupPanel} from './groups.js'
+import {mixerInspector} from './mixer.js'
 import {changeView,list as interviewRecords} from './interview-store.js'
 import {openMotion,motionPanel} from './motion.js'
 import {interviewPanel} from './interview.js'
 import {shortPanel} from './shorts.js'
-import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,uid,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,subtitles,all} from './edit.js'
-import {media,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound} from './media.js'
+import {lane,project,fit,insert,split,make,modelDefaults,active,evaluated,clamp,frameText,FPS,duration,end,clip,track,keyframe,parseSRT,subtitles,all} from './edit.js'
+import {media,offline,relinkLocal,save,restore,prepare,draw,clearMedia,ingest,stopSound,startSound} from './media.js'
 import {renderModel} from './model.js'
 import {icons,icon} from './icons.js'
 import {inspect,sync} from './inspector.js'
@@ -27,18 +32,43 @@ let saving,toast,version=0,playing=false,loop=false,request,origin,initial,block
 const undo=[],redo=[]
 const api={
   get p(){return p},get f(){return f},get selected(){return clip(p,id)},get lane(){return track(p,id)},
+  relinkInterview(asset,digest){
+    if(!digest||asset.interviewDigest!==digest||p.interview?.digest!==digest)return
+    const old=p.shortSource.src
+    if(old!==asset.id&&!media.has(old)){
+      offline.delete(old)
+      for(const c of all(p))if(c.src===old)c.src=asset.id
+      p.shortSource.src=asset.id
+      persist()
+    }
+  },
   applyDraft(next){
     const current={...p};delete current.previous
     commit(()=>{
-      p={...next,previous:current};f=0
+      p={...next,studio:current.studio,previous:current};f=0
       id=all(p).find(c=>c.kind!=='text')?.id
       $('zoom').value=1
     })
-    close();hidePanels()
+    close();pages.set('edit');hidePanels()
     notify('Draft ready. Undo or use File → Restore previous edit to go back.')
   },record:voice=>recordPanel(api,voice),
-  commit,snapshot,put,select,seek,pause,modal,title,close,notify,refresh,esc,layer,recentInterview,
+  commit,snapshot,put,select,seek,pause,modal,title,close,notify,refresh,esc,layer,recentInterview,flush,
   editDesign:()=>designPanel(api,true),timeline:()=>timeline(api),redraw:()=>{update();persist()}
+}
+const pages=workspace(api,{
+  panels(page){
+    hidePanels()
+    if(narrow.matches){
+      if(page==='audio')$('inspector').hidden=false
+      else if(page!=='edit')$('library').hidden=false
+    }
+  },render:()=>{renderInspector();pages.refresh()},draw:update,
+  queue:()=>interviewPanel(api,undefined,undefined,p.interview?.digest,true),
+  copy:()=>duplicateProject().catch(e=>notify(e.message))
+})
+function renderInspector(){
+  if(pages.name==='audio')mixerInspector(api)
+  else inspect(api)
 }
 function notify(message){
   clearTimeout(toast)
@@ -52,16 +82,67 @@ function title(heading,markup){
 }
 function close(){modal.close()}
 const foot='<footer><button id="back">Close</button></footer>'
+let generation=0,dirty=false
+async function flush(label=''){
+  if(blocked)throw Error('Open a copy to recover this edit.')
+  clearTimeout(saving)
+  const token=++generation
+  $('saveStatus').textContent='Saving…'
+  try{
+    const row=await save(p,{label,frame:f,selected:id})
+    if(token===generation){
+      dirty=false
+      $('saveStatus').textContent='Saved locally'
+      $('revision').textContent='v'+row.n
+    }
+    return row
+  }catch(e){
+    if(token===generation)$('saveStatus').textContent='Unsaved · check storage'
+    throw e
+  }
+}
 function persist(){
   if(blocked)return
   clearTimeout(saving)
+  generation++;dirty=true
   $('saveStatus').textContent='Saving…'
-  saving=setTimeout(async()=>{
-    try{await save(p);$('saveStatus').textContent='Saved locally'}
-    catch{$('saveStatus').textContent='Unsaved · check browser storage'}
-  },350)
+  saving=setTimeout(()=>flush().catch(e=>notify(e.message)),350)
 }
-function state(){return {p:structuredClone(p),id,f}}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&dirty)flush().catch(e=>notify(e.message))
+})
+function activate(next,position={}){
+  pause();clearTimeout(saving);generation++;blocked=false
+  p=next;identify(p)
+  f=position.frame||0;id=position.selected||all(p).find(c=>c.kind!=='text')?.id
+  undo.length=redo.length=0
+  $('zoom').value=1;close();hidePanels()
+  pages.set('edit');refresh();persist()
+  if(p.interview&&!media.has(p.shortSource.src))interviewPanel(api)
+}
+function newProject(action){
+  const next=action==='gear'?designLesson():project(action==='demo')
+  clearMedia();activate(next)
+}
+async function duplicateProject(){
+  const next=copyProject(p)
+  await save(next,{label:'First copy',frame:f,selected:id})
+  activate(next,{frame:f,selected:id})
+  notify('Opened an independent copy.')
+}
+async function openProject(projectId,rev){
+  const position={}
+  const saved=await restore(projectId,rev,position)
+  if(!saved)throw Error('Could not decode this project.')
+  activate(saved,position)
+  if(rev)notify('Version restored. Your later edits are still in history.')
+}
+function home(){
+  projectPanel(api,{flush,open:openProject,duplicate:duplicateProject,create:async()=>{await flush();newProject('blank')}})
+}
+$('projects').onclick=$('manageProjects').onclick=home
+document.querySelector('header a').onclick=e=>{e.preventDefault();home()}
+function state(){identify(p);return {p:structuredClone(p),id,f}}
 function snapshot(){
   undo.push(state());if(undo.length>60)undo.shift()
   redo.length=0;buttons()
@@ -78,7 +159,7 @@ function history(from,to){
 function buttons(){
   $('undo').disabled=!undo.length;$('redo').disabled=!redo.length
   const c=api.selected
-  $('delete').disabled=$('duplicate').disabled=!c
+  $('delete').disabled=$('duplicate').disabled=$('group').disabled=$('rippleDelete').disabled=!c
   $('split').disabled=!c||f<=c.start||f>=end(c)
   $('export').disabled=!all(p).length
 }
@@ -87,8 +168,8 @@ function update(){
   f=clamp(f,0,duration(p)-1)
   $('clock').textContent=frameText(f)
   $('total').textContent=frameText(duration(p))
-  needle(api);sync(api);buttons()
-  prepare(p,f,playing).then(()=>{if(v===version){draw(ctx,p,f);$('renderer').textContent=gpuStatus()}}).catch(e=>{
+  needle(api);if(pages.name!=='audio')sync(api);buttons()
+  prepare(p,f,playing).then(()=>{if(v===version){draw(ctx,p,f,{bypassColor:pages.bypassColor});pages.paint(screen,playing);$('renderer').textContent=gpuStatus()}}).catch(e=>{
     if(v===version){pause();notify(e.message)}
   })
 }
@@ -101,40 +182,62 @@ function refresh(){
   }
   f=clamp(f,0,duration(p)-1)
   if(!api.selected)id=all(p).find(c=>active(c,f))?.id
-  library();timeline(api);inspect(api);update()
+  const gaps=all(p).filter(c=>c.sync&&c.sync.missing+Math.max(0,c.sync.tail)>.08)
+  const warning=$('audioWarning')
+  warning.hidden=!gaps.length
+  if(gaps.length){
+    const c=gaps[0]
+    warning.textContent='Audio gap · '+(c.sync.missing+Math.max(0,c.sync.tail)).toFixed(2)+' s · Review'
+    warning.onclick=()=>{
+      pause();pages.set('edit');select(c.id);$('inspector').hidden=false
+      $('properties').scrollTop=$('properties').scrollHeight
+    }
+  }
+  library();timeline(api);renderInspector();pages.refresh();update()
 }
 function seek(frame){
   pause();f=clamp(Math.round(frame),0,duration(p)-1);update()
 }
 function select(key){
+  if(!clip(p,key))return
   id=key
   if(!active(api.selected,f))f=api.selected.start
-  for(const el of document.querySelectorAll('.clip'))el.classList.toggle('selected',el.dataset.id===id)
-  inspect(api);update()
+  for(const el of document.querySelectorAll('.clip'))el.classList.toggle('selected',el.dataset.id===id||!!api.selected.group&&el.dataset.group===api.selected.group)
+  renderInspector();pages.refresh();update()
 }
 function pause(){
+  if(loadingSound){
+    loadingSound.abort();loadingSound=null
+    $('play').innerHTML=icon('play');$('play').title='Play (Space)'
+    $('play').setAttribute('aria-label',$('play').title)
+  }
   if(!playing)return
   playing=false;cancelAnimationFrame(request);stopSound()
   $('play').innerHTML=icon('play')
-  $('play').title='Play (Space)'
+  $('play').title='Play (Space)';$('play').setAttribute('aria-label',$('play').title)
 }
 let loadingSound=false
 async function play(){
-  if(playing){pause();update();return}
-  if(loadingSound)return
+  if(playing||loadingSound){pause();update();return}
   if(p.interview){
     const active=p
-    loadingSound=true
+    const controller=loadingSound=new AbortController()
+    $('play').innerHTML=icon('x');$('play').title='Cancel audio preparation'
+    $('play').setAttribute('aria-label',$('play').title)
     try{
       const {draftAudio}=await import('./interview-batch.js')
-      await draftAudio(active,{preview:true,progress:notify})
-      if(p!==active||modal.open)return
-    }catch(e){notify(e.message);return}finally{loadingSound=false}
+      await draftAudio(active,{preview:true,signal:controller.signal,progress:m=>{if(!controller.signal.aborted)notify(m)}})
+      if(p!==active||modal.open||controller.signal.aborted)return
+      timeline(api)
+    }catch(e){if(!controller.signal.aborted)notify(e.message);return}
+    finally{if(loadingSound===controller)pause()}
   }
   if(f===duration(p)-1)f=0
   playing=true;initial=f;origin=performance.now()
   $('play').innerHTML=icon('pause');$('play').title='Pause (Space)'
-  startSound(p,f);update()
+  $('play').setAttribute('aria-label',$('play').title)
+  try{startSound(p,f)}catch(e){pause();notify(e.message);return}
+  update()
   function tick(){
     if(!playing)return
     const next=playbackFrame(initial,origin)
@@ -177,7 +280,9 @@ function put(c,name){
 }
 function addAsset(a){
   const props=a.kind==='model'?{...modelDefaults}:['image'].includes(a.kind)?{}:{max:a.len}
-  put(make(a.kind,a.name,f,a.len,{src:a.id,...props}))
+  const base=type=>!p.tracks.some(t=>t.type===type&&t.clips.length)
+  const lane=base('picture')&&a.kind!=='audio'&&p.tracks.some(t=>t.type==='picture'&&t.name==='Picture'&&!t.hidden)?'Picture':null
+  put(make(a.kind,a.name,f,a.len,{src:a.id,...props}),lane)
 }
 function recentInterview(source,status){
   const b=$('recentInterview')
@@ -195,10 +300,32 @@ async function findRecentInterview(){
   if(source&&$('recentInterview').hidden)recentInterview(source)
 }
 function library(){
-  $('count').textContent=media.size
+  $('count').textContent=media.size+offline.size
   const list=$('assets')
   list.replaceChildren()
-  if(!media.size)list.innerHTML='<small>Imported files and recordings appear here.</small>'
+  if(!media.size&&!offline.size)list.innerHTML='<small>Imported files and recordings appear here.</small>'
+  for(const a of offline.values()){
+    const b=document.createElement('button')
+    b.className='asset';b.innerHTML=icon('link')+'<span>'+esc(a.name)+'<small>Relink original</small></span>'
+    b.onclick=()=>{
+      pause()
+      const input=document.createElement('input')
+      input.type='file'
+      input.onchange=async()=>{
+        if(!input.files.length||modal.open)return
+        title('Verifying original','<progress></progress>')
+        modal.oncancel=e=>e.preventDefault()
+        try{
+          const asset=await relinkLocal(a.id,input.files[0])
+          if(asset.interviewDigest)api.relinkInterview(asset,asset.interviewDigest)
+          refresh();persist();notify('Original verified and linked.')
+        }catch(e){notify(e.message)}
+        finally{modal.oncancel=null;close()}
+      }
+      input.click()
+    }
+    list.append(b)
+  }
   for(const a of media.values()){
     const b=document.createElement('button')
     b.className='asset';b.title=a.rangeAudio?'Open interview · '+a.name:'Add '+a.name+' at playhead'
@@ -269,11 +396,12 @@ function saveAs(blob,ext){
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 function fileMenu(){
-  title('Project',`<div class="menu"><button id="newDraft">Create with AI · New storyboard</button><button id="newShort">Make shorts</button><button id="openInterview">Interview index &amp; batch export</button><button id="fileMotion">Motion graphics</button>${p.previous?'<button id="restoreDraft">Restore previous edit</button>':''}<button id="blank">New project</button><button id="demo">Load slider–crank example</button><button id="gear">Load 60 s gear example</button>
+  title('Project',`<div class="menu"><button id="projectFiles">Projects &amp; version history</button><button id="newDraft">Create with AI · New storyboard</button><button id="newShort">Make shorts</button><button id="openInterview">Interview index &amp; batch export</button><button id="fileMotion">Motion graphics</button>${p.previous?'<button id="restoreDraft">Restore previous edit</button>':''}<button id="blank">New project</button><button id="demo">Load slider–crank example</button><button id="gear">Load 60 s gear example</button>
     <button id="voiceover">Record voice-over</button><button id="fileCC">Transcribe to captions</button><button id="srt">Download subtitles (.srt)</button>
     <button id="still">Save preview frame (.png)</button><button id="benchmark">Run 1080p benchmark</button></div>
-    <p>One project is saved in this browser. Keep your original files. Clearing site data removes this edit.</p>${foot}`)
+    <p>Projects and versions are local to this browser. Keep your original files.</p>${foot}`)
   $('back').onclick=close
+  $('projectFiles').onclick=home
   $('newDraft').onclick=()=>openDirector(api)
   $('newShort').onclick=()=>shortPanel(api)
   $('openInterview').onclick=()=>interviewPanel(api)
@@ -282,12 +410,15 @@ function fileMenu(){
     commit(()=>{p=p.previous;f=0;id=null});close()
   }
   for(const action of ['blank','demo','gear'])$(action).onclick=()=>{
-    title('Replace this project?','<p>The current timeline and its local media will be removed. This cannot be undone.</p><footer><button id="back">Cancel</button><button id="replace" class="primary">Replace</button></footer>')
+    title('Open a new project?','<p>Your current edit stays in Local projects. The new project starts with an empty media pool.</p><footer><button id="back">Cancel</button><button id="replace" class="primary">Continue</button></footer>')
     $('back').onclick=close
-    $('replace').onclick=()=>{
-      clearMedia();p=action==='gear'?designLesson():project(action==='demo');f=0;id=all(p).find(c=>c.kind==='model')?.id
-      undo.length=redo.length=0;blocked=false;close();refresh();persist()
-    }
+    const next=$('replace')
+    next.disabled=true
+    next.onclick=()=>newProject(action)
+    const ready=blocked?Promise.resolve():flush()
+    ready.then(()=>next.disabled=false).catch(e=>{
+      if(next.isConnected)modal.querySelector('p').textContent=e.message
+    })
   }
   $('srt').disabled=!subtitles(p)
   $('srt').onclick=()=>{saveAs(new Blob([subtitles(p)],{type:'text/plain'}),'.srt');close()}
@@ -301,6 +432,7 @@ function dismiss(){
 }
 function hidePanels(){$('inspector').hidden=$('library').hidden=narrow.matches}
 hidePanels();narrow.onchange=hidePanels
+$('closeBin').onclick=()=>$('library').hidden=true
 $('closeIns').onclick=()=>$('inspector').hidden=true
 $('toggleIns').onclick=()=>{if(narrow.matches)$('library').hidden=true;$('inspector').hidden=!$('inspector').hidden}
 $('toggleBin').onclick=()=>{if(narrow.matches)$('inspector').hidden=true;$('library').hidden=!$('library').hidden}
@@ -328,19 +460,21 @@ $('files').onchange=()=>{importFiles([...$('files').files]);$('files').value=''}
 document.ondragover=e=>{e.preventDefault();if(!modal.open)document.body.classList.add('over')}
 document.ondragleave=e=>{if(!e.relatedTarget)document.body.classList.remove('over')}
 document.ondrop=e=>{e.preventDefault();document.body.classList.remove('over');importFiles([...e.dataTransfer.files])}
-$('text').onclick=()=>{commit(()=>put(make('text','Your caption',f,90,{size:52,y:35,highlight:'caption',color:'#ff594d'})));dismiss();$('inspector').hidden=false;document.querySelector('textarea').select()}
+$('text').onclick=()=>{if(pages.name==='audio')pages.set('edit');commit(()=>put(make('text','Your caption',f,90,{size:52,y:35,highlight:'caption',color:'#ff594d'})));dismiss();$('inspector').hidden=false;document.querySelector('textarea').select()}
 $('design').onclick=()=>designPanel(api)
 $('lesson').onclick=()=>{fileMenu();$('gear').click()}
 $('transcribe').onclick=()=>transcribePanel(api)
 $('model').onclick=()=>{commit(()=>put(make('model','Slider–crank',f,180,{...modelDefaults})));dismiss()}
 $('split').onclick=()=>{if(!api.selected||!active(api.selected,f)||api.selected.start===f)return;commit(()=>id=split(p,id,f))}
-$('delete').onclick=()=>{if(api.selected)commit(()=>{const t=api.lane;t.clips=t.clips.filter(c=>c.id!==id);id=null})}
+$('group').onclick=()=>groupPanel(api)
+for(const button of ['delete','rippleDelete'])$(button).onclick=()=>{
+  if(api.selected)commit(()=>{deleteSelection(p,id,button==='rippleDelete');id=null;delete p.editRange})
+}
 $('duplicate').onclick=()=>{
-  const c=api.selected
-  if(!c)return
-  const q={...structuredClone(c),start:end(c),id:uid()}
-  if(!fit(api.lane,q)){notify('Make room after this clip first.');return}
-  commit(()=>{insert(p,q,api.lane.id);id=q.id;f=q.start})
+  if(!api.selected)return
+  const apply=duplicateSelection(p,id)
+  if(!apply){notify('Make room after the selection first.');return}
+  commit(()=>{id=apply();f=api.selected.start})
 }
 $('addTrack').onclick=()=>{
   title('Add a track','<div class="menu"><button id="picture">Video or image</button><button id="captions">Captions</button><button id="audio">Audio</button></div>'+foot)
@@ -369,7 +503,17 @@ screen.onpointerdown=e=>{
 document.onkeydown=e=>{
   if(modal.open||e.target.matches('input,textarea,select,[contenteditable]'))return
   const key=e.key.toLowerCase()
-  const action=e.metaKey||e.ctrlKey?({z:e.shiftKey?'redo':'undo',y:'redo',d:'duplicate'})[key]:
+  if(key==='escape'&&narrow.matches){dismiss();return}
+  if(e.altKey||e.isComposing)return
+  if(key===' '&&e.target.matches('button:focus-visible')&&e.target.id!=='play')return
+  if(!e.ctrlKey&&!e.metaKey&&['i','o'].includes(key)){
+    e.preventDefault();if(pages.name!=='cut')pages.set('cut')
+    $(key==='i'?'markIn':'markOut').click();return
+  }
+  if(e.shiftKey&&['delete','backspace','l'].includes(key)){
+    e.preventDefault();$(key==='l'?'group':'rippleDelete').click();return
+  }
+  const action=e.metaKey||e.ctrlKey?({z:e.shiftKey?'redo':'undo',y:'redo',d:'duplicate',s:'projects'})[key]:
     ({' ':'play',s:'split',delete:'delete',backspace:'delete',arrowleft:'prev',arrowright:'next',home:'first',g:'guides',escape:'closeIns'})[key]
   if(action){e.preventDefault();$(action).click()}
 }
@@ -384,8 +528,9 @@ async function init(){
     p=designLesson();id=all(p).find(c=>c.kind==='model').id
   }
   try{
-    const saved=await restore()
-    if(saved){p=saved;id=all(p).find(c=>c.kind==='model')?.id||all(p)[0]?.id;$('saveStatus').textContent='Saved locally'}
+    const position={}
+    const saved=await restore(undefined,undefined,position)
+    if(saved){p=saved;$('revision').textContent=position.n?'v'+position.n:'';f=position.frame||0;id=position.selected||all(p).find(c=>c.kind==='model')?.id||all(p)[0]?.id;$('saveStatus').textContent='Saved locally'}
   }catch(e){blocked=true;$('saveStatus').textContent='Autosave off';notify('Could not restore this session. Start a new project to reset storage.')}
   if(!$('saveStatus').textContent){
     const options=new URLSearchParams(location.search)
@@ -402,7 +547,18 @@ async function init(){
   thumb.width=112;thumb.height=64
   renderModel(thumb.getContext('2d'),112,64,0,modelDefaults)
   $('thumb').replaceChildren(thumb)
+  identify(p)
   wireTimeline(api);refresh()
+  if(offline.size&&!p.interview)notify('Choose Media and relink the original recording to continue.')
+  $('divider').onkeydown=e=>{
+    if(!['ArrowUp','ArrowDown'].includes(e.key))return
+    e.preventDefault()
+    document.documentElement.style.setProperty('--timeline',clamp($('timeline').clientHeight+(e.key==='ArrowUp'?20:-20),125,Math.max(125,innerHeight-270))+'px')
+  }
+  $('arrange').addEventListener('click',e=>{
+    const el=e.target.closest('.clip')
+    if(el&&e.detail===0){pause();select(el.dataset.id)}
+  })
   findRecentInterview().catch(()=>{}) // A blocked index must not disable the editor.
   document.body.inert=false;document.body.dataset.ready='true'
   if(query.get('interview')==='1'||(p.interview&&!media.has(p.shortSource.src)))interviewPanel(api)

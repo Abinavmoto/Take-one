@@ -3,7 +3,7 @@ import {ingest,media} from './media.js'
 import {approvedRanges,buildShort} from './cuts.js'
 import {speechKey,indexInterview,loadWindows,deleteWindows,interviewWindows} from './interview-index.js'
 import {mergeWindows,rankInterview,searchInterview,reviewContext} from './interview-rank.js'
-import {bindSource,fingerprint,get,list,put,remove,saveDraft} from './interview-store.js'
+import {bindSource,fingerprint,get,hashText,list,put,remove,removeDraft,saveDraft} from './interview-store.js'
 import {download,draftAudio,jsonBlob,outputJobs,runBatch} from './interview-batch.js'
 import {fillerRanges} from './transcribe-engine.js'
 import {trackSource} from './tracking.js'
@@ -14,8 +14,16 @@ const message=e=>e.name==='QuotaExceededError'?'Storage full. Back up the transc
 const pick=(id,text,accept,multiple=false)=>'<label class="ivFile">'+text+'<input type="file" id="'+id+'" accept="'+accept+'" '+(multiple?'multiple':'')+'></label>'
 const options=(items)=>items.map(([v,label])=>'<option value="'+v+'">'+label+'</option>').join('')
 const languages=options([['en','English · 47 MB'],['ta','Tamil · 149 MB']])
+const themes=[['Motivational','motivation'],['Engineering','engineering']]
+const verified=new WeakMap()
+async function videoKey(file,signal,progress){
+  // A Blob is immutable. Re-verify restored bytes once per browser session.
+  if(!verified.has(file))verified.set(file,await fingerprint(file,{signal,progress}))
+  return verified.get(file)
+}
 const template=`
 <div id="interviews">
+  <div class="ivRow ivProject"><strong id="ivProject"></strong><span id="ivCoverage"></span></div>
   <div class="ivRow ivSource">
     <select id="ivSource" aria-label="Local interviews"><option value="">Select an interview</option></select>
     ${pick('ivFile','Choose video','video/*')}
@@ -25,7 +33,7 @@ const template=`
     <button class="primary" id="ivStart">Index full interview</button>
     <button class="outline" hidden id="ivPause">Pause</button>
   </div>
-  <div class="ivRow ivInfo"><span id="ivCoverage"></span><span id="ivStatus" role="status"></span></div>
+  <div class="ivRow ivInfo"><span id="ivStatus" role="status"></span></div>
   <progress id="ivProgress" max="1" hidden></progress>
   <details id="ivStorage"><summary>Local files and recovery</summary>
     <div class="ivRow">
@@ -38,7 +46,7 @@ const template=`
     <p id="ivErrors"></p>
   </details>
   <div class="ivWork">
-    <section>
+    <section id="ivFind">
       <div class="ivRow">
         <input type="search" id="ivQuery" aria-label="Search exact phrase" placeholder="Search transcript, e.g. first principles" maxlength="180">
         <select id="ivGoal" aria-label="Target length">${[15,30,45,60,90].map(n=>'<option '+(n===45?'selected':'')+' value="'+n+'">'+n+' s</option>').join('')}</select>
@@ -47,14 +55,23 @@ const template=`
         <input id="ivFocus" placeholder="Focus words instead of theme vocabulary" aria-label="Focus words" maxlength="140">
         <button id="ivBrowse" class="outline">Transcript</button>
       </div>
+      <div class="ivRow ivLists" role="group" aria-label="Review lists">
+        <button id="ivAll" aria-pressed="true">Suggestions</button>
+        <button id="ivKept" aria-pressed="false">Kept · 0</button>
+        <button id="ivPassed" aria-pressed="false">Passed · 0</button>
+      </div>
       <div id="ivResults"></div>
     </section>
-    <section>
+    <section id="ivInspect">
+      <div class="ivRow" id="ivDecide" hidden>
+        <strong id="ivTheme"></strong><button id="ivKeep" title="Keep this suggestion in its theme. Save a draft to keep trim changes.">Keep</button><button id="ivReject" title="Pass on this suggestion in this theme only.">Pass</button>
+        <button id="ivReset">Restore to suggestions</button>
+      </div>
       <video controls playsinline preload="metadata" id="ivPreview"></video>
       <div class="ivRow"><label>In (s)<input type="number" step=".001" id="ivIn"></label><label>Out (s)<input type="number" step=".001" id="ivOut"></label>
         <button class="outline" id="ivListen">Play cut</button><button id="ivContext">±15 s</button>
       </div>
-      <div class="ivRow"><button id="ivBefore">Include lead-in</button><button id="ivAfter">Extend to pause</button><button id="ivReject">Dismiss</button><span id="ivLength"></span></div>
+      <div class="ivRow"><button id="ivBefore">Include lead-in</button><button id="ivAfter">Extend to pause</button><span id="ivLength"></span></div>
       <aside id="ivReview" hidden>
         <div id="ivRisks" role="status"></div>
         <div class="ivRow">
@@ -64,6 +81,7 @@ const template=`
       </aside>
       <div id="ivText"></div>
       <div class="ivRow">
+        <input id="ivDraftName" aria-label="Draft name" maxlength="96" placeholder="Draft name (optional)">
         <select aria-label="Look" id="ivLook"><option value="cinema">Cinematic</option><option value="bold">Kinetic</option><option value="clean">Clean</option></select>
         <label><input type="checkbox" id="ivTrack"> Covryn</label>
         <label><input type="checkbox" id="ivSilent"> Silent</label>
@@ -72,7 +90,7 @@ const template=`
     </section>
   </div>
   <details id="ivQueue"><summary>Saved drafts and batch export <span id="ivCount"></span></summary>
-    <p>Check the framing, speaker and meaning in each draft. Select reviewed drafts for export. Reuse the same folder to resume.</p>
+    <p>Open a draft to revise it. Versions keep earlier edits locally. Check the framing, speaker and meaning before selecting drafts for export. Reuse the same folder to resume.</p>
     <div id="ivDrafts"></div>
     <div class="ivRow">
       <select id="ivAspect" aria-label="Export views"><option value="tall">9:16</option><option value="wide">16:9</option><option value="both">Both</option></select>
@@ -81,7 +99,7 @@ const template=`
       <button id="ivExport" class="primary">Export selected</button>
     </div><div id="ivDownloads" class="ivRow"></div>
   </details>
-  <footer><span id="ivHint">Edits save locally.</span><button id="ivJump">Drafts &amp; export</button><button id="ivClose">Close</button></footer>
+  <footer><span id="ivHint">Edits save locally.</span><button id="ivExplore">Find</button><button id="ivInspectCut">Review</button><button id="ivJump">Drafts &amp; export</button><button id="ivClose">Close</button></footer>
 </div>`
 
 // Use SRT text wherever it exists. An explicitly requested speech pass can
@@ -99,13 +117,17 @@ function validateCues(cues,len){
     !Number.isSafeInteger(c.len)||c.len<1||end(c)>len||typeof c.text!=='string'||i&&end(cues[i-1])>c.start))
     throw Error('Check caption order and times against this recording.')
 }
-export function interviewPanel(api,initial,supplied,resumeDigest){
+export function interviewPanel(api,initial,supplied,resumeDigest,showQueue=false){
   const {title,modal,esc}=api
   title('Interview index',template)
   const el=id=>modal.querySelector('#iv'+id),v=el('Preview')
   let asset,source,record,cues=[],words=[],windows=[],rows=[],busy='',controller,paused=false
   let sequence=0,listenEnd,theme='motivation',browse=false,selection,renderId=0,limit=5
+  let reviewList='all',decisions=new Map()
   const corpus=()=>source.digest+'/'+record.mode
+  const transcriptKey=()=>(record.mode==='srt'?record.hash:record.speech)||'legacy'
+  const reviewKey=()=>corpus()+'/'+transcriptKey()+'/'
+  el('Project').textContent=api.p.name||'Untitled project'
   const say=text=>{
     el('Status').textContent=text
     if(busy==='batch')el('Hint').textContent=text
@@ -173,6 +195,8 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
     el('Close').textContent=busy?'Stop':'Close'
     el('Progress').hidden=!busy
     el('Drafts').inert=!!busy
+    el('Decide').inert=!!busy
+    el('DraftName').disabled=!!busy
     el('Start').textContent=record?.mode==='srt'?'Fill SRT gaps':windows.length?'Resume index':'Index full interview'
     if(asset&&record&&(record.mode!=='srt'||record.fill===el('Fill').value)&&windows.length===interviewWindows(asset.len).length){
       el('Start').textContent='Indexed';el('Start').disabled=true
@@ -197,6 +221,8 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
     api.refresh()
   },{once:true})
   el('Close').onclick=close
+  el('Explore').onclick=()=>el('Find').scrollIntoView({block:'start'})
+  el('InspectCut').onclick=()=>el('Inspect').scrollIntoView({block:'start'})
   el('Jump').onclick=()=>{el('Queue').open=true;el('Queue').scrollIntoView({block:'center'})}
   el('Pause').onclick=()=>{paused=true;say('Pausing after this checkpoint…')}
   async function sources(){
@@ -208,7 +234,9 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
   }
   function coverage(){
     const total=windows.reduce((n,w)=>n+w.end-w.start,0)
-    el('Coverage').textContent=!source?'Local only':(record?.mode==='srt'?'SRT':time(total))+' / '+time(source.len)+' · '+cues.length+' lines'
+    const covered=record?.mode==='srt'?'SRT '+time(cues.reduce((n,c)=>n+c.len,0)):time(total)
+    el('Coverage').textContent=!source?'Local only':(asset?'Verified source':'Relink source')+' · '+
+      covered+' / '+time(source.len)+' · '+cues.length+' lines'
     if(source&&record){
       const detail=record.mode==='srt'?cues.length+' subtitle lines':
         total===source.len?'Index complete':total?time(total)+' / '+time(source.len):'Ready to index'
@@ -242,7 +270,22 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
     el('Fill').value=record.fill||'en'
     el('Errors').textContent=''
     el('Query').value='';el('Text').replaceChildren()
-    browse=false;limit=5
+    el('DraftName').value=''
+    browse=false;limit=5;reviewList='all'
+    decisions=new Map((await list('decisions',reviewKey())).map(r=>[r.key,r]))
+    // Older dismissals applied to both themes. Persist each independently
+    // so restoring an engineering answer cannot modify its other list.
+    if(record.dismissed?.length){
+      for(const range of record.dismissed)for(const [,category] of themes){
+        const [start,end]=range.split('-').map(Number),key=category+'/'+range
+        if(decisions.has(key))continue
+        const entry={key,category,start,end,state:'pass'}
+        await put('decisions',reviewKey()+key,entry)
+        decisions.set(key,entry)
+      }
+      delete record.dismissed
+      await put('transcripts',corpus(),record)
+    }
     await results()
     if(!selection)setRange(0,Math.min(source.len,45*FPS))
     say(!asset?'Choose the matching video to play or edit this index.':
@@ -250,21 +293,25 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
       windows.length?'Saved checkpoints loaded.':'Select Index full interview or load a timed SRT.')
   }
   async function openSource(a,meta,signal,srt){
-    const digest=meta?.digest||a.interviewDigest||await fingerprint(a.blob,{signal,progress})
-    source=meta||await get('sources',digest)||{digest,id:a.id,name:a.name,len:a.len,mode:'en'}
-    asset=a||[...media.values()].find(x=>x.interviewDigest===digest)
-    if(!asset&&source.handle){
+    const digest=meta?.digest||a.interviewDigest||await videoKey(a.blob,signal,progress)
+    const next=meta||await get('sources',digest)||{digest,id:a.id,name:a.name,len:a.len,mode:'en'}
+    let candidate=a||[...media.values()].find(x=>x.interviewDigest===digest)
+    if(!candidate&&next.handle){
       try{
-        if(await source.handle.queryPermission({mode:'read'})==='granted'){
-          const file=await source.handle.getFile()
-          if(await fingerprint(file,{signal,progress})===digest)asset=await ingest(file,file.name,0,source.id,'video')
+        if(await next.handle.queryPermission({mode:'read'})==='granted'){
+          const file=await next.handle.getFile()
+          if(await videoKey(file,signal,progress)===digest)candidate=await ingest(file,file.name,0,next.id,'video')
         }
       }catch(e){signal.throwIfAborted()} // File moved or browser permission expired.
     }
+    if(candidate&&(candidate.len!==next.len||await videoKey(candidate.blob,signal,progress)!==digest))
+      throw Error('The source changed. Relink the original recording.')
+    signal.throwIfAborted()
+    source=next;asset=candidate
     if(asset){
-      if(asset.len!==source.len)throw Error('Source duration changed. Check the file.')
       asset.interviewDigest=digest
       v.src=asset.url
+      await api.relinkInterview?.(asset,digest)
     }else{
       v.removeAttribute('src')
       el('Storage').open=true
@@ -297,7 +344,9 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
     if(!id){
       v.removeAttribute('src');v.load()
       asset=source=record=selection=null;cues=[];windows=[];words=[];rows=[]
+      decisions.clear();reviewList='all';el('DraftName').value=''
       el('Text').replaceChildren();el('Drafts').replaceChildren();el('Count').textContent=''
+      el('Jump').textContent='Drafts & export'
       el('Language').innerHTML=languages
       el('In').value=el('Out').value=el('Length').textContent=el('Query').value=''
       await results();coverage();say('Choose a new recording.');return
@@ -310,12 +359,11 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
     if(file)run('load',signal=>callback(file,signal))
   }
   async function linkFile(f,signal,expected){
-    const digest=await fingerprint(f,{signal,progress})
+    const digest=await videoKey(f,signal,progress)
     const meta=await get('sources',digest)
     if((expected&&digest!==expected)||(source&&!asset&&source.digest!==digest))throw Error('This file does not match the selected interview. Choose the original or open a new index.')
     const a=[...media.values()].find(x=>x.interviewDigest===digest)||await ingest(f,f.name,0,meta?.id,'video')
     signal.throwIfAborted()
-    a.interviewDigest=digest
     await openSource(a,meta,signal)
   }
   onFile('File',linkFile)
@@ -378,25 +426,51 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
   function select(item,category){
     selection=item;theme=category
     setRange(item.start,item.end)
-    for(const b of el('Results').querySelectorAll('[data-range]'))b.setAttribute('aria-pressed',String(b.dataset.range===item.start+'-'+item.end))
+    for(const b of el('Results').querySelectorAll('[data-range]'))
+      b.setAttribute('aria-pressed',String(b.dataset.theme===theme&&b.dataset.range===item.start+'-'+item.end))
+    decisionControls()
+  }
+  const suggestionKey=(category,item)=>category+'/'+item.start+'-'+item.end
+  function decisionControls(){
+    const label=themes.find(([,key])=>key===theme)?.[0]
+    el('Decide').hidden=!label||!selection||selection.manual||browse||!!el('Query').value.trim()
+    el('Theme').textContent=label||''
+    const state=selection&&decisions.get(suggestionKey(theme,selection))?.state
+    el('Keep').hidden=state==='keep'
+    el('Reject').hidden=state==='pass'
+    el('Reset').hidden=!state
+  }
+  function reviewCard(item){
+    const lines=cues.filter(c=>end(c)>item.start&&c.start<item.end)
+    return {...item,text:lines.map(c=>c.text).join(' '),reason:item.state==='keep'?'Kept':'Passed',
+      flags:context(item.start,item.end).flags}
   }
   async function results(){
     const id=++sequence,query=el('Query').value.trim(),goal=+el('Goal').value*FPS
     const box=el('Results'),keywords=el('Focus').value,lines=cues,current=record
     const highlights=!query&&!browse
     el('Browse').textContent=browse?'Highlights':'Transcript'
-    el('Reject').disabled=!highlights||!selection||selection.manual
+    decisionControls()
+    const entries=Array.from(decisions.values())
+    const kept=entries.filter(x=>x.state==='keep').length
+    el('Kept').textContent='Kept · '+kept
+    el('Passed').textContent='Passed · '+(entries.length-kept)
+    for(const [id,state] of [['All','all'],['Kept','keep'],['Passed','pass']])
+      el(id).setAttribute('aria-pressed',String(highlights&&reviewList===state))
     if(!cues.length){
       box.innerHTML='<div class="ivEmpty"><b>Search a whole conversation</b><p>Choose a video. Load timed subtitles for immediate results, or index speech locally in two-minute checkpoints.</p><p>Keep the tab open while indexing. You can resume after closing it.</p></div>'
       return
     }
-    // Dismiss suggestions, never the transcript. Ask for one extra visible
-    // result so the last page stops at the actual end of the list.
-    const dismissed=new Set(highlights?record.dismissed:[])
+    // Review lists survive a new focus or duration. Keep exact search and
+    // transcript browsing independent of decisions in either theme.
     const n=highlights?limit:limit*10
     const groups=highlights?
-      await Promise.all([['Motivational','motivation'],['Engineering','engineering']].map(async ([name,key])=>
-        [name,key,await rankInterview(lines,goal,{theme:key,keywords,limit:n+1+dismissed.size})])):
+      await Promise.all(themes.map(async ([name,key])=>{
+        const saved=entries.filter(r=>r.category===key)
+        if(reviewList!=='all')return [name,key,saved.filter(r=>r.state===reviewList).sort((a,b)=>a.start-b.start).slice(0,n+1).map(reviewCard)]
+        const ranked=await rankInterview(lines,goal,{theme:key,keywords,limit:n+1+saved.length})
+        return [name,key,ranked.filter(r=>!decisions.has(suggestionKey(key,r)))]
+      })):
       [[query?'Phrase matches':'Transcript','story',query?searchInterview(lines,query,n+1):lines.slice(0,n+1).map(c=>({
         ...c,end:end(c),reason:c.speaker||'',flags:c.uncertain||c.seam?['Check words']:[]
       }))]]
@@ -406,19 +480,20 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
     const grid=document.createElement('div')
     grid.className=groups.length>1?'ivColumns':''
     let more=false,first
-    for(const [label,category,picks] of groups){
+    for(const [label,category,visible] of groups){
       const section=document.createElement('div')
       section.innerHTML='<h3>'+label+'</h3>'
-      const visible=picks.filter(item=>!dismissed.has(item.start+'-'+item.end))
       if(visible.length>n)more=true
-      if(!visible.length)section.insertAdjacentHTML('beforeend','<p>No match. Try fewer words or browse the transcript.</p>')
+      if(!visible.length)section.insertAdjacentHTML('beforeend',highlights&&reviewList!=='all'?
+        '<p>No '+(reviewList==='keep'?'kept':'passed')+' suggestions here.</p>':'<p>No match. Try fewer words or browse the transcript.</p>')
       for(const item of visible.slice(0,n)){
         const b=document.createElement('button')
         b.dataset.range=item.start+'-'+item.end
-        b.setAttribute('aria-pressed',String(selection?.start===item.start&&selection.end===item.end))
+        b.dataset.theme=category
+        b.setAttribute('aria-pressed',String(theme===category&&selection?.start===item.start&&selection.end===item.end))
         b.innerHTML='<strong>'+time(item.start)+' · '+seconds(item.end-item.start)+' s</strong><span>'+esc(item.text)+'</span><small>'+esc(item.reason)+'</small>'+
           (item.flags.length?'<em>'+esc(item.flags.join(' · '))+'</em>':'')
-        b.onclick=()=>{select(item,category);el('Reject').disabled=!highlights}
+        b.onclick=()=>select(item,category)
         section.append(b)
         first??=[item,category]
       }
@@ -430,25 +505,16 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
       b.onclick=()=>{limit+=5;results().catch(e=>say(e.message))}
       box.append(b)
     }
-    if(dismissed.size){
-      const b=document.createElement('button');b.textContent='Restore dismissed'
-      b.onclick=async()=>{
-        current.dismissed=[]
-        try{await put('transcripts',corpus(),current);if(record===current)await results()}
-        catch(e){say(message(e))}
-      }
-      box.append(b)
-    }
     // A checkpoint changes the ranked list but never switches an active
     // selection, stops the preview or replaces an in-progress correction.
     if(!selection&&first)select(...first)
-    if(!selection&&!first&&query){
+    if(!selection&&!first){
       renderId++
       el('In').value='';el('Out').value='';el('Length').textContent='No match'
       updateReview()
       el('Text').replaceChildren()
     }
-    el('Reject').disabled=!highlights||!selection||selection.manual
+    decisionControls()
     box.scrollTop=position
   }
   function refreshSearch(){
@@ -460,13 +526,25 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
   el('Query').oninput=()=>{browse=false;refreshSearch()}
   el('Focus').onchange=()=>{browse=false;el('Query').value='';refreshSearch()}
   el('Browse').onclick=()=>{browse=!browse;el('Query').value='';refreshSearch()}
-  el('Reject').onclick=async()=>{
-    if(!selection||selection.manual)return
-    const current=record
-    ;(current.dismissed??=[]).push(selection.start+'-'+selection.end)
-    el('Reject').disabled=true
-    try{await put('transcripts',corpus(),current);if(record===current)refreshSearch()}
-    catch(e){say(message(e))}
+  for(const [id,state] of [['All','all'],['Kept','keep'],['Passed','pass']]){
+    el(id).onclick=()=>{reviewList=state;browse=false;el('Query').value='';refreshSearch()}
+  }
+  for(const [id,state] of [['Keep','keep'],['Reject','pass'],['Reset',null]]){
+    el(id).onclick=()=>run('review',async()=>{
+      if(!selection||selection.manual||el('Decide').hidden)return
+      const key=suggestionKey(theme,selection)
+      const entry={key,state,category:theme,start:selection.start,end:selection.end}
+      if(state){
+        await put('decisions',reviewKey()+key,entry)
+        decisions.set(key,entry)
+      }else{
+        await remove('decisions',reviewKey()+key)
+        decisions.delete(key)
+      }
+      selection=null
+      await results()
+      say((state==='keep'?'Kept':state?'Passed':'Restored')+' · '+time(entry.start)+' · '+entry.category+'. Drafts unchanged.')
+    })
   }
   const adjacent=(a,b)=>!a||!b||((a.section==null||b.section==null||a.section===b.section)&&b.start-end(a)<=8*FPS)
   // A padded speech edge is provisional until its neighbor commits. This
@@ -553,7 +631,7 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
     el(key).oninput=()=>{
       reviewed=null;updateReview()
       selection={manual:true}
-      el('Reject').disabled=true
+      decisionControls()
       for(const b of el('Results').querySelectorAll('[data-range]'))b.setAttribute('aria-pressed','false')
     }
     el(key).onchange=()=>showText().catch(e=>say(message(e)))
@@ -589,35 +667,76 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
 
   async function drafts(){
     rows=await list('drafts',source.digest+'/')
+    rows.sort((a,b)=>a.draft.shortSource.first-b.draft.shortSource.first||(a.updated||0)-(b.updated||0))
     el('Count').textContent=' · '+rows.length
     el('Jump').textContent='Drafts & export · '+rows.length
     const box=el('Drafts')
     box.replaceChildren()
+    if(!rows.length)box.textContent='Save a draft from Review to start your queue.'
     for(const row of rows){
       const {draft}=row,s=draft.shortSource
-      const line=document.createElement('div')
-      line.className='ivRow'
-      line.innerHTML='<label><input type="checkbox" data-job> '+time(s.first)+' · '+seconds(duration(draft))+' s · '+esc(draft.name)+'</label><button class="outline">Open</button><button>Remove</button>'
-      const [edit,drop]=line.querySelectorAll('button')
+      const line=document.createElement('article')
+      line.dataset.draft=draft.interview.id
+      line.innerHTML='<div class="ivRow"><label><input type="checkbox" data-job> '+time(s.first)+' · '+seconds(duration(draft))+' s · '+esc(draft.name)+'</label>'+
+        '<button class="outline" data-open-draft>Open</button><button data-drop>Remove</button></div>'+
+        '<details><summary>Version '+(row.version||1)+' · History and alternatives</summary>'+
+        '<div class="ivRow"><input data-copy-name aria-label="Alternative name" placeholder="Name this alternative" maxlength="96">'+
+        '<button data-copy>Save alternative</button></div><div data-history></div></details>'
+      const edit=line.querySelector('[data-open-draft]'),drop=line.querySelector('[data-drop]')
       const check=line.querySelector('input')
       check.value=row.revision
       const approval='review/'+row.key
       check.checked=(await get('outputs',approval))===row.revision
       check.onchange=()=>put('outputs',approval,check.checked?row.revision:null).catch(e=>say(e.message))
       edit.disabled=!asset
-      edit.onclick=()=>run('load',signal=>openSavedDraft(draft,signal))
+      edit.onclick=()=>run('load',signal=>openSavedDraft(row,signal))
+      const alternative=line.querySelector('[data-copy-name]')
+      line.querySelector('[data-copy]').onclick=()=>run('copy',async()=>{
+        const name=alternative.value.trim()
+        if(!name||rows.some(r=>r.draft.name===name)){
+          alternative.setCustomValidity('Choose a new name for this alternative.')
+          alternative.reportValidity()
+          return
+        }
+        const copy=structuredClone(draft)
+        copy.name=name;copy.interview.id=uid()
+        await saveDraft(copy)
+        await drafts()
+        say('Saved “'+name+'” as an independent draft. The original is unchanged.')
+      })
+      alternative.oninput=()=>alternative.setCustomValidity('')
+      const details=line.querySelector('details'),history=line.querySelector('[data-history]')
+      details.ontoggle=async()=>{
+        if(!details.open||history.childElementCount)return
+        try{
+          const past=await list('versions',row.key+'/')
+          const items=past.sort((a,b)=>b.version-a.version).map(old=>{
+            const item=document.createElement('div')
+            item.className='ivRow'
+            const stamp=old.updated?' · '+new Date(old.updated).toLocaleString():''
+            item.innerHTML='<span>'+esc(old.draft.name)+' · '+seconds(duration(old.draft))+' s'+esc(stamp)+'</span>'+
+              '<button data-restore-version="'+old.version+'">Restore v'+old.version+'</button>'
+            const restore=item.querySelector('button')
+            restore.disabled=!asset
+            restore.onclick=()=>run('restore',signal=>openSavedDraft(old,signal,true))
+            return item
+          })
+          history.replaceChildren(...(items.length?items:['Earlier versions appear after you edit this draft.']))
+        }catch(e){say(message(e))}
+      }
       drop.disabled=api.p.interview?.id===draft.interview.id
       drop.title=drop.disabled?'Open a different edit before removing this draft.':''
       drop.onclick=()=>run('load',async()=>{
-        if(!confirm('Remove this saved draft? Exported movies will remain.'))return
-        await remove('drafts',row.key);await drafts()
+        if(!confirm('Remove this draft and its local version history? Exported movies will remain.'))return
+        await removeDraft(row.key);await drafts()
       })
       box.append(line)
     }
   }
-  async function openSavedDraft(draft,signal){
+  async function openSavedDraft({draft,revision,version},signal,restore=false){
     // Timeline edits may have changed or split the original source span.
     // Recheck each retained run in playback order, including on duplicate open.
+    if(await hashText(JSON.stringify(draft))!==revision)throw Error('The saved timeline changed. Open a different version.')
     const bound=bindSource(draft,asset),runs=[]
     for(const c of all(bound).filter(c=>c.src===asset.id).sort((a,b)=>a.start-b.start)){
       const prev=runs.at(-1)
@@ -625,15 +744,22 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
       else runs.push([c.off,c.off+c.len])
     }
     const warnings=new Set()
-    if(draft.interview.mode!==record.mode||!cues.length)
+    if(draft.interview.mode!==record.mode||!cues.length||
+      draft.interview.transcript&&draft.interview.transcript!==transcriptKey())
       warnings.add('The original transcript is unavailable or different.')
-    else for(const [first,last] of runs)for(const flag of context(first,last).flags)warnings.add(flag)
-    if(warnings.size&&!confirm([...warnings].join(' ')+' Open this saved cut for review?'))return
-    await openDraft(bound,signal)
+    else for(const [first,last] of runs){
+      const check=context(first,last)
+      if(check.blocked)throw Error(check.flags.join(' '))
+      for(const flag of check.flags)warnings.add(flag)
+    }
+    const action=restore?'Restore version '+version+' as a new edit? The current version stays in history.':'Open this saved cut for review?'
+    if((warnings.size||restore)&&!confirm([...warnings,action].join(' ')))return
+    await openDraft(bound,signal,restore)
   }
-  async function openDraft(draft,signal){
+  async function openDraft(draft,signal,restore=false){
     await draftAudio(draft,{signal,progress,preview:true})
     signal.throwIfAborted()
+    if(restore)await saveDraft(draft)
     api.applyDraft(draft)
   }
   async function build(signal,edit){
@@ -641,8 +767,9 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
     const review=updateReview()
     if(!review.allowed)throw Error('Review the context before using this cut.')
     const saved=rows.find(r=>r.draft.shortSource.first===first&&r.draft.shortSource.last===last&&r.draft.interview.mode===record.mode)
-    if(saved&&!confirm('This excerpt is already saved. Make a separate draft?')){
-      if(edit)await openSavedDraft(saved.draft,signal)
+    const name=el('DraftName').value.trim()
+    if(saved&&!name&&!confirm('This excerpt is already saved. Make a separate draft?')){
+      if(edit)await openSavedDraft(saved,signal)
       else {el('Queue').open=true;say('Kept the saved draft.')}
       return
     }
@@ -652,11 +779,13 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
     const draft=buildShort({main:asset,first,last,ranges,tracking,cues,removed,theme,keywords:el('Focus').value,
       format:'tall',look:el('Look').value})
     if(el('Silent').checked)for(const c of all(draft))if(c.src===asset.id)c.volume=0
-    draft.interview={digest:source.digest,id:uid(),mode:record.mode}
+    if(name)draft.name=name
+    draft.interview={digest:source.digest,length:source.len,id:uid(),mode:record.mode,transcript:transcriptKey()}
     signal.throwIfAborted()
     const finalCheck=updateReview()
     if(!finalCheck.allowed||review.key!==finalCheck.key)throw Error('The cut changed. Review it again.')
     await saveDraft(draft)
+    el('DraftName').value=''
     if(edit)return openDraft(draft,signal)
     await drafts();el('Queue').open=true
     say('Draft saved. Check it in the queue to include it in your batch.')
@@ -692,13 +821,21 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
   el('Export').onclick=()=>run('batch',async signal=>{
     const checked=new Set(Array.from(el('Drafts').querySelectorAll('[data-job]:checked'),b=>b.value))
     if(!checked.size)throw Error('Select reviewed drafts to export.')
-    const jobs=outputJobs(rows.filter(row=>checked.has(row.revision)),{
+    const authorized=rows.filter(row=>checked.has(row.revision))
+    const jobs=outputJobs(authorized,{
       aspect:el('Aspect').value,mode:el('Mode').value,short:+el('Size').value})
     let dir
     if(window.showDirectoryPicker){
       try{dir=await window.showDirectoryPicker({mode:'readwrite'})}
       catch(e){if(e.name==='AbortError')return say('Folder selection cancelled.')
         if(!confirm('Folder access is unavailable. Download each movie separately instead?'))return}
+    }
+    // Folder selection can leave a tab waiting while a different tab
+    // changes a draft. Check the exact reviewed heads before starting.
+    const latest=await Promise.all(authorized.map(row=>get('drafts',row.key)))
+    if(latest.some((item,i)=>item?.revision!==authorized[i].revision||item.version!==authorized[i].version)){
+      await drafts()
+      throw Error('A draft changed. Review the updated selection before exporting.')
     }
     const receipts=await runBatch(jobs,asset,{dir,signal,progress,onDownload:(...args)=>offer(...args,signal)})
     say(receipts.length+' outputs ready · '+[...new Set(receipts.map(x=>x.audio))].join(', '))
@@ -734,7 +871,7 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
     })
     if(backup&&source.srt&&!confirm('Replace the saved subtitle transcript with this backup?'))return
     if(backup){
-      await put('transcripts',source.digest+'/srt',{mode:'srt',cues:file.cues,edits:{}})
+      await put('transcripts',source.digest+'/srt',{mode:'srt',hash:await hashText(JSON.stringify(file.cues)),cues:file.cues,edits:{}})
       source.srt=true;await loadTranscript('srt')
     }
     for(const copy of restored)await saveDraft(copy)
@@ -752,14 +889,16 @@ export function interviewPanel(api,initial,supplied,resumeDigest){
     if(stats)el('Space').textContent=Math.round(stats.usage/1048576)+' MiB used by this site'
   }
   run('load',async signal=>{
-    if(api.p.interview)await saveDraft(api.p)
+    if(api.p.interview)await (api.flush?api.flush():saveDraft(api.p))
     const current=resumeDigest?null:initial||media.get(api.p.shortSource?.src)
-    const digest=resumeDigest||api.p.interview?.digest
+    const digest=resumeDigest||api.p.interview?.digest||
+      (showQueue&&!current&&(await list('sources')).sort((a,b)=>(b.lastOpened||0)-(a.lastOpened||0))[0]?.digest)
     const meta=!current&&digest&&await get('sources',digest)
     if(current||meta)await openSource(current,meta,signal,supplied)
     else{
       await sources();await results();coverage()
       say('Choose a recording or reopen an index.')
     }
+    if(showQueue)el('Jump').click()
   })
 }

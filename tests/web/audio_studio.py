@@ -92,6 +92,9 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     page.check('#recScreen')
     page.check('#recCamera')
     page.check('#recMic')
+    low_load = os.getenv('LOW_LOAD') == '1'
+    if low_load:
+        page.check('#recLowLoad')
     page.evaluate("""() => {
         const status=document.querySelector('#alert')
         new MutationObserver(()=>console.warn('Studio',status.textContent))
@@ -105,7 +108,13 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
         previews.length===2 && Array.from(previews).every(v=>v.videoWidth && v.currentTime>0)
     }""")
     print('Live preview', page.locator('#preview video').evaluate_all('vs=>vs.map(v=>[v.videoWidth,v.videoHeight])'))
+    if low_load:
+        assert page.locator('#preview video').first.evaluate('v=>v.videoWidth<=1280 && v.videoHeight<=720')
     page.wait_for_timeout(5000)
+    interrupted = page.is_visible('#captureGap')
+    if interrupted:
+        assert 'Audio gap in Voice' in page.inner_text('#captureGap')
+        print('Live warning', page.inner_text('#captureGap'))
     snap(page,'live-preview.png')
     if page.locator('#finishTake').count():
         page.click('#finishTake')
@@ -117,6 +126,9 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     lanes = page.locator('.trackName span').all_text_contents()
     assert lanes.index('Camera') < lanes.index('Screen')
     page.wait_for_function("() => document.querySelector('#saveStatus').textContent==='Saved locally'")
+    warning = page.is_visible('#audioWarning')
+    if interrupted:
+        assert warning, 'A confirmed live dropout should be reviewable after Stop'
     before_reload = page.inner_text('#total')
     snap(page,'take.png')
     page.reload()
@@ -126,6 +138,10 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright()
     assert page.locator('.clip.audio').count()==1
     assert page.locator('.asset').count()==3
     assert not errors, errors
-    print('Local restore OK', before_reload)
+    assert page.is_visible('#audioWarning') == warning
+    if warning:
+        page.click('#audioWarning')
+        assert 'Missing sound' in page.inner_text('#properties')
+    print('Local restore OK', before_reload, 'low load', low_load, 'audio warning', warning)
     browser.close()
     server.shutdown()

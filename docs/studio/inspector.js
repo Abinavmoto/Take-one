@@ -1,6 +1,6 @@
 import {trackPanel} from './track-panel.js'
 import {motionPanel} from './motion.js'
-import {evaluated,animatable,source,end,keyframe,active,clamp,FPS,frameText,fit} from './edit.js'
+import {evaluated,animatable,source,end,keyframe,active,clamp,FPS,frameText,fit,groupMembers,copyToOtherView,syncSourceRanges} from './edit.js'
 import {media} from './media.js'
 import {canUseAudio} from './clip-audio.js'
 import {clipFit} from './inset.js'
@@ -17,6 +17,7 @@ export function inspect(api){
   let html=`<div class="group"><h4>${c.kind==='model'?'3D scene':c.kind}<span class="push mono">${frameText(c.start)}</span></h4>
     ${c.kind==='text'?`<textarea data-prop="name" aria-label="Caption" maxlength="600">${esc(c.name)}</textarea>`:`<h3>${esc(c.name)}</h3>`}
     <label class="row">Length (s)<input id="length" type="number" min=".03" step=".01" value="${+(c.len/FPS).toFixed(2)}"></label></div>`
+  if(c.group)html+='<div class="group"><h4>Grouped · '+groupMembers(api.p,c).length+' clips</h4><p class="tip">Move, split or delete together. Trim this clip separately.</p></div>'
   if(c.kind==='video')html+='<div class="group"><button id="trackAction">'+(c.tracking?'Review tracking':'Track subject')+'</button><p class="tip">Covryn · Follow a detail or split at scene changes.</p><label class="row">Layout<select id="insetMode"><option value="">Full frame</option><option value="left">Camera left</option><option value="right">Camera right</option></select></label></div>'
   if(c.motion)html+='<div class="group"><button id="editMotion">Edit motion graphic</button></div>'
   if(c.kind==='text'&&(!c.motion||c.motion.kind==='title'))html+=`<div class="group"><label>Highlight words<input type="text" data-prop="highlight" value="${esc(c.highlight)}"></label>${tint}${field('Type size','size',20,150)}</div>`
@@ -31,7 +32,8 @@ export function inspect(api){
     <button id="key"></button>
     <div class="row"><button id="before" title="Previous keyframe">‹ Prev</button><button id="clearKeys">Clear</button><button id="after" title="Next keyframe">Next ›</button></div>
     <p class="tip">After the first keyframe, moving a slider for position, size, opacity or camera adds a key at the playhead.</p></div>
-    <div class="group"><h4>Transform</h4>
+    <div class="group"><h4>Transform · ${api.p.tall?'9:16':'16:9'}</h4>
+    <div class="row"><span>Layout & keys</span><button id="copyView" title="Copy this clip’s framing and animation keys to the other layout">Copy to ${api.p.tall?'16:9':'9:16'}</button></div>
     ${['video','image'].includes(c.kind)?`<label class="row">Framing<select data-prop="fit"><option value="contain">Fit</option><option value="cover" ${clipFit(c)==='cover'?'selected':''}>Fill</option></select></label>`:''}
     ${c.kind==='text'?'':field('Scale','scale',.05,4,.01)}
     ${field('X %','x',-100,100,.1)}${field('Y %','y',-100,100,.1)}
@@ -45,7 +47,7 @@ export function inspect(api){
     html+=`<div class="group"><h4>Capture sync</h4><div class="row">Sample rate<code>${c.sync.sampleRate} Hz</code></div>
     <div class="row">Start offset<code>${ms(c.sync.offset)}</code></div>
     <div class="row">Missing sound<code>${ms(gap)}</code></div>
-    <p class="tip">${esc(c.sync.clock)}${gap>.01?'. Missing samples were replaced with silence. Check this take before export.':''}</p></div>`
+    <p class="tip">${esc(c.sync.clock)}${gap>.01?'. Missing samples were replaced with silence. Listen before export. Try Reduce video load when recording again.':''}</p></div>`
   }
   const scroll=c.id===root.dataset.id?root.scrollTop:0
   root.dataset.id=c.id
@@ -64,7 +66,7 @@ export function inspect(api){
     if(!Number.isFinite(len)||!fit(api.lane,{...c,len})){
       notify('Length exceeds source or overlaps another clip.');e.target.value=+(c.len/FPS).toFixed(2);return
     }
-    commit(()=>c.len=len)
+    commit(()=>{c.len=len;syncSourceRanges(api.p)})
   }
   for(const el of root.querySelectorAll('[data-prop]')){
     let first=true
@@ -78,6 +80,10 @@ export function inspect(api){
     el.onchange=()=>{first=true;api.timeline()}
   }
   if(c.kind!=='audio'){
+    root.querySelector('#copyView').onclick=()=>{
+      commit(()=>copyToOtherView(api.p,c))
+      notify('Framing and animation copied to '+(api.p.tall?'16:9':'9:16')+'.')
+    }
     const frame=k=>k.at-c.off+c.start
     const visible=()=>c.keys.filter(k=>active(c,frame(k)))
     root.querySelector('#before').onclick=()=>api.seek(frame(visible().filter(k=>frame(k)<api.f).at(-1)))

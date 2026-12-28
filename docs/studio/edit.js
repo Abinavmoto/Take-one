@@ -61,20 +61,81 @@ export function insert(p,c,laneId){
   if(!fit(t,c))return false
   t.clips.push(c);t.clips.sort((a,b)=>a.start-b.start);return true
 }
-export function split(p,id,f){
-  const c=clip(p,id),t=track(p,id)
-  if(!c||!Number.isInteger(f)||f<=c.start||f>=end(c))return null
-  const other={...structuredClone(c),id:uid(),start:f,len:end(c)-f,off:source(c,f)}
-  c.len=f-c.start;insert(p,other,t.id)
-  for(const view of Object.values(p.interview?.framing||{})){
-    if(view[id])view[other.id]={...view[id]}
+// The active view always lives on the clips, so rendering, autosave and
+// undo need no special cases. Store the other layout by clip ID. Preserve
+// the older interview draft location and its original x/y/scale format.
+const frameFields=['x','y','scale','fit','inset','size','focus','keys','orbit','tilt','zoom']
+const frameOf=c=>structuredClone(Object.fromEntries(frameFields.filter(k=>c[k]!==undefined).map(k=>[k,c[k]])))
+const views=p=>(p.interview||p).framing??={}
+export function copyToOtherView(p,c){
+  if(c.kind==='audio')return
+  const target=views(p)[p.tall?'wide':'tall']??={}
+  target[c.id]=frameOf(c)
+}
+export function changeView(p,tall){
+  if(p.tall===tall)return
+  const saved=views(p),target=tall?'tall':'wide'
+  const current=saved[p.tall?'tall':'wide']={}
+  for(const c of all(p)){
+    if(c.kind==='audio')continue
+    current[c.id]=frameOf(c)
+    const next=saved[target]?.[c.id]
+    // The first switch inherits existing framing, including animation.
+    if(!next||![next.x,next.y,next.scale].every(Number.isFinite))continue
+    if(Array.isArray(next.keys)){
+      for(const key of frameFields){
+        if(Object.hasOwn(next,key))c[key]=next[key]
+        else delete c[key]
+      }
+    }else Object.assign(c,{x:next.x,y:next.y,scale:next.scale})
   }
-  return other.id
+  delete saved[target]
+  p.tall=tall
+}
+export function copySavedFraming(p,id,other){
+  for(const view of Object.values((p.interview||p).framing||{})){
+    if(view[id])view[other]=structuredClone(view[id])
+  }
+}
+export function groupMembers(p,c){
+  if(!c)return []
+  return c.group?all(p).filter(member=>member.group===c.group):[c]
+}
+export function syncSourceRanges(p){
+  if(p.shortSource)p.shortSource.ranges=all(p).filter(c=>c.src===p.shortSource.src)
+    .sort((a,b)=>a.start-b.start).map(c=>[c.off,c.off+c.len])
+}
+function ungroupSingles(clips){
+  const counts=new Map()
+  for(const c of clips)if(c.group)counts.set(c.group,(counts.get(c.group)||0)+1)
+  for(const c of clips)if(counts.get(c.group)===1)delete c.group
+}
+export function split(p,id,f){
+  const selected=clip(p,id)
+  if(!selected||!Number.isInteger(f)||f<=selected.start||f>=end(selected))return null
+  // Members entirely before/after the cut stay on that side. Split only
+  // crossing members and let each side move independently afterwards.
+  const members=groupMembers(p,selected),rightGroup=selected.group&&uid(),pieces=[]
+  let rightId
+  for(const c of members){
+    if(c.start>=f){c.group=rightGroup;continue}
+    if(end(c)<=f)continue
+    const other={...structuredClone(c),id:uid(),start:f,len:end(c)-f,off:source(c,f)}
+    if(rightGroup)other.group=rightGroup
+    c.len=f-c.start
+    insert(p,other,track(p,c.id).id)
+    copySavedFraming(p,c.id,other.id)
+    pieces.push(other)
+    if(c===selected)rightId=other.id
+  }
+  if(rightGroup)ungroupSingles([...members,...pieces])
+  syncSourceRanges(p)
+  return rightId
 }
 export function cutRanges(p,keep){
   // Remap each saved aspect's crop to the new clip IDs. Without this,
   // removing a pause loses all framing work on the other output view.
-  const framing=p.interview?.framing
+  const framing=(p.interview||p).framing
   const views=Object.entries(framing||{}).map(([key,old])=>({key,old,next:{}}))
   for(const t of p.tracks){
     let at=0
@@ -86,7 +147,7 @@ export function cutRanges(p,keep){
         if(to>from){
           const piece={...structuredClone(c),id:uid(),start:at+from-a,len:to-from,off:source(c,from)}
           clips.push(piece)
-          for(const {old,next} of views)if(old[c.id])next[piece.id]={...old[c.id]}
+          for(const {old,next} of views)if(old[c.id])next[piece.id]=structuredClone(old[c.id])
         }
       }
       at+=b-a
@@ -94,8 +155,8 @@ export function cutRanges(p,keep){
     t.clips=clips
   }
   for(const {key,next} of views)framing[key]=next
-  if(p.shortSource)p.shortSource.ranges=all(p).filter(c=>c.src===p.shortSource.src)
-    .sort((a,b)=>a.start-b.start).map(c=>[c.off,c.off+c.len])
+  ungroupSingles(all(p))
+  syncSourceRanges(p)
 }
 // Suggest cuts inside the selected clip only. Ranges are in timeline frames.
 export function speechPlan(p,c,segments,pad=4){

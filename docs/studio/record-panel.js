@@ -1,7 +1,7 @@
 import {startCapture} from './capture.js'
 import {detectSpeech} from './autoedit.js'
 import {FPS,all,cutRanges,duration,end,frameText,make,speechPlan,track} from './edit.js'
-import {audioContext,ingest} from './media.js'
+import {audioContext,ingest,trackLevels} from './media.js'
 import {canUseAudio,clipAudio} from './clip-audio.js'
 
 const names = {screen:'Screen', camera:'Camera', voice:'Voice', system:'System audio'}
@@ -28,7 +28,7 @@ export function recordPanel(api, voiceOnly = false) {
   const {p,f,modal,title,notify,commit,put} = api
   const el = id => modal.querySelector('#'+id)
   const canShare = !!navigator.mediaDevices?.getDisplayMedia
-  const inputs = {screen:canShare && !voiceOnly, camera:false, mic:true, systemAudio:false}
+  const inputs = {screen:canShare && !voiceOnly, camera:false, mic:true, systemAudio:false, lowLoad:false}
   let request, recording, timer, meter, adding = false, discard = false
   function stopPreview() {
     clearInterval(timer)
@@ -57,6 +57,7 @@ export function recordPanel(api, voiceOnly = false) {
       <label class="check" style="margin-left:26px"><input type="checkbox" id="recSystem">Include shared audio if available</label>
       <label class="check"><input type="checkbox" id="recCamera">Camera</label>
       <label class="check"><input type="checkbox" id="recMic">Microphone</label>
+      <label class="check" id="loadChoice"><input type="checkbox" id="recLowLoad">Reduce video load · 15 fps, up to 720p screen</label>
       <p id="mode" class="tip"></p>
       <p role="alert" id="problem" style="color:#ff8795"></p>
       <footer><button id="cancelTake">Cancel</button><button class="primary" id="beginTake">Start recording</button></footer>`)
@@ -67,17 +68,20 @@ export function recordPanel(api, voiceOnly = false) {
     system.checked = inputs.systemAudio
     camera.checked = inputs.camera
     mic.checked = inputs.mic
+    const light=el('recLowLoad')
+    light.checked=inputs.lowLoad
     function update() {
       system.disabled = !screen.checked
       if (!screen.checked) system.checked = false
-      Object.assign(inputs, {screen:screen.checked, systemAudio:system.checked, camera:camera.checked, mic:mic.checked})
+      el('loadChoice').hidden=!screen.checked&&!camera.checked
+      Object.assign(inputs, {lowLoad:light.checked, screen:screen.checked, systemAudio:system.checked, camera:camera.checked, mic:mic.checked})
       el('beginTake').disabled = !inputs.screen && !inputs.camera && !inputs.mic
       el('mode').textContent = !canShare ? 'This browser does not support screen sharing here.' :
         inputs.screen && inputs.camera ? 'The camera starts as a movable inset over the screen.' :
         !inputs.screen && !inputs.camera ? 'For a voice-over, record with only the microphone selected.' :
         'Your take stays local. Stop recording to add it to the timeline.'
     }
-    for (const input of [screen,system,camera,mic]) input.onchange = update
+    for (const input of [screen,system,camera,mic,light]) input.onchange = update
     update()
     el('problem').textContent = message
     el('cancelTake').onclick = leave
@@ -99,6 +103,7 @@ export function recordPanel(api, voiceOnly = false) {
         <div class="row"><i class="dot"></i><code id="elapsed">00:00:00:00</code><span id="sources" class="muted"></span></div>
         <div id="preview" style="position:relative;line-height:0"></div>
         <div class="row" id="level" hidden><span>Mic level</span><progress max="1" value="0" aria-label="Microphone level"></progress></div>
+        <div id="captureGap" role="alert" style="color:#ffab80" hidden></div>
         <p role="status" id="status"></p>
         <footer><button id="discard">Discard</button><button id="finishTake" class="primary">Stop &amp; add</button></footer>`)
       el('discard').onclick = cancel
@@ -136,10 +141,18 @@ export function recordPanel(api, voiceOnly = false) {
           }
         } catch {}
       }
+      let reported = ''
       timer = setInterval(() => {
         const frames = Math.floor((performance.now()-take.startedAt)*FPS/1000)
         el('elapsed').textContent = frameText(frames)
         analyse()
+        const affected = take.interruptedInputs().map(k=>names[k]).join(' and ')
+        if (affected && affected!==reported) {
+          reported = affected
+          const warning = el('captureGap')
+          warning.hidden = false
+          warning.textContent = 'Audio gap in '+affected+'. Stop and check this take. Try recording sound separately.'
+        }
         if (frames+f>=108000) finish(new Error('Reached the one-hour timeline limit.'))
       }, 90)
     } catch (error) {
@@ -198,6 +211,11 @@ export function recordPanel(api, voiceOnly = false) {
           p.tracks.splice(p.tracks.indexOf(screen),0,camera)
         }
       })
+      // Preserve intentional mixer choices when recording into an existing
+      // lane, but explain why a successful take may be inaudible.
+      const levels=trackLevels(p)
+      for(const {kind,clip} of clips)if(clip.kind==='audio'&&!levels.get(track(p,clip.id)))
+        errors.push(names[kind]+' recorded. Check mute and solo in the Audio mixer to hear it.')
       leave()
       notify(errors.join(' ') || 'Take added to the timeline.')
     } catch (error) {

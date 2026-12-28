@@ -1,4 +1,4 @@
-import {media} from './media.js'
+import {media,trackLevels} from './media.js'
 import {readInterviewAudio} from './interview-audio.js'
 import {all,duration,frameText,subtitles} from './edit.js'
 import {render} from './render.js'
@@ -12,7 +12,8 @@ export async function draftAudio(p,{signal,progress,preview=false}={}){
   if(!asset?.blob||asset.interviewDigest!==p.interview.digest)throw Error('Open Interviews and relink the original video.')
   const inputs=new Map(media)
   for(const c of all(p))if(c.src&&!inputs.has(c.src))throw Error('Missing media for '+c.name+'. Reopen the original project.')
-  const clips=all(p).filter(c=>c.src===asset.id&&c.volume>0)
+  const levels=trackLevels(p,inputs)
+  const clips=p.tracks.flatMap(t=>levels.get(t)?t.clips:[]).filter(c=>c.src===asset.id&&c.volume>0)
   if(!clips.length||asset.audio)return inputs
   const begin=Math.min(...clips.map(c=>c.off)),end=Math.max(...clips.map(c=>c.off+c.len))
   const start=Math.max(0,begin-60),stop=Math.min(asset.len,end+60)

@@ -1,19 +1,5 @@
-import {media} from './media.js'
-
-// A long interview has no full decoded soundtrack. The verified link is
-// available after reload, before playback fetches its first preview window.
-function interviewClip(p,c){
-  return !!p.interview&&c.kind==='video'&&c.src===p.shortSource?.src
-}
-export function canUseAudio(p,c){
-  const asset=media.get(c.src)
-  if(!asset||!['audio','video'].includes(c.kind))return false
-  if(interviewClip(p,c)){
-    if(asset.interviewDigest!==p.interview.digest)return false
-    if(asset.rangeAudio&&asset.blob)return true
-  }
-  return !!asset.audio
-}
+import {media,interviewClip,canUseAudio} from './media.js'
+export {canUseAudio}
 
 export async function clipAudio(p,clips,{signal,progress}={}){
   signal?.throwIfAborted()

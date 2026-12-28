@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="motion.css">
 <link rel="stylesheet" href="shorts.css">
 <link rel="stylesheet" href="interview.css">
+<link rel="stylesheet" href="mixer.css">
+<link rel="stylesheet" href="workspace.css">
 <script type="module" src="workbench.js"></script>
 </head>
 <body>
@@ -31,8 +33,10 @@
 </header>
 <div class="workspace">
  <aside class="library" id="library">
-   <div class="panel-title">Media <button class="push" id="import" data-icon="plus" title="Import media"></button></div>
+   <div class="panel-title"><span id="binLabel">Media</span> <button class="push" id="import" data-icon="plus" title="Import media"></button><button id="closeBin" data-icon="x" title="Close tools"></button></div>
+   <div id="workspaceTools" hidden></div>
    <div class="library-body">
+    <button id="manageProjects" data-icon="books">Local projects <span class="push" id="revision"></span></button>
     <button id="recentInterview" hidden><span>Reopen interview</span><strong></strong><small></small></button>
     <button class="gen cutsEntry" id="shorts"><b>✂</b><span>Make shorts<small>Talk, screen or camera</small></span><span class="push">›</span></button>
     <button class="drop" id="drop" data-icon="upload">Import files</button>
@@ -64,6 +68,7 @@
   <div id="stage">
     <div class="picture"><canvas id="screen" width="960" height="540" aria-label="Program preview"></canvas><div id="safe" hidden></div></div>
   </div>
+  <button id="audioWarning" hidden></button>
   <div id="playbar">
     <code id="clock">00:00:00:00</code>
     <div class="controls">
@@ -77,7 +82,7 @@
   </div>
  </main>
  <aside id="inspector">
-  <div class="panel-title">Inspector <button id="closeIns" class="push" title="Close inspector" data-icon="x"></button></div>
+  <div class="panel-title"><span id="inspectorLabel">Inspector</span> <button id="closeIns" class="push" title="Close inspector" data-icon="x"></button></div>
   <div id="properties"></div>
  </aside>
 </div>
@@ -90,6 +95,8 @@
   <button id="duplicate" data-icon="duplicate" title="Duplicate (⌘ D)"></button>
   <button id="delete" data-icon="trash" title="Delete"></button>
   <div class="divide"></div>
+  <button id="group" data-icon="link" title="Link or unlink clips (Shift L)"></button>
+  <button id="rippleDelete" data-icon="ripple" title="Ripple delete across tracks (Shift Delete)"></button>
   <button id="assist" data-icon="spark" title="Review pauses on this timeline" aria-label="Edit pauses">Edit pauses</button>
   <button id="transcribe" data-icon="cc" title="Transcribe audio" aria-label="Transcribe audio">Transcribe</button>
   <span class="push"></span>
@@ -99,6 +106,20 @@
  </nav>
  <div class="scroll" id="scroll"><div id="arrange"></div></div>
 </section>
+<div id="pages" role="navigation" aria-label="Workspaces">
+ <button id="projects" data-icon="books" title="Projects and version history (⌘ S)">Projects</button>
+ <button data-page="media" data-icon="film">Media</button>
+ <button data-page="cut" data-icon="cut">Cut</button>
+ <button data-page="edit" data-icon="edit" aria-pressed="true">Edit</button>
+ <button data-page="effects" data-icon="spark">Effects</button>
+ <button data-page="color" data-icon="color">Color</button>
+ <button data-page="audio" data-icon="wave">Audio</button>
+ <button data-page="deliver" data-icon="export">Deliver</button>
+ <select id="smallPages" aria-label="More workspaces">
+   <option value="">More</option><option value="effects">Effects</option><option value="color">Color</option>
+   <option value="audio">Audio</option><option value="deliver">Deliver</option>
+ </select>
+</div>
 <dialog id="modal"></dialog>
 <div id="alert" role="status" hidden></div>
 </body>

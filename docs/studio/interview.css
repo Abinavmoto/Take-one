@@ -1,4 +1,4 @@
-#modal:has(#interviews){width:min(1130px,96vw);max-height:94dvh;padding:21px 24px 0}
+#modal:has(#interviews){width:min(1130px,96vw);max-height:94dvh;padding:21px 24px 0;scroll-padding-block:10px 86px}
 #modal:has(#interviews) h2{font-size:22px;letter-spacing:-.03em}
 #interviews{--muted:#b5b6c2;min-width:0}
 .ivRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
@@ -8,6 +8,8 @@
 .ivFile{position:relative;display:inline-flex;align-items:center;justify-content:center;padding:7px 12px;overflow:hidden;border:1px solid #424249;border-radius:6px;background:#29292e}
 .ivFile input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .ivFile:focus-within{outline:2px solid var(--red)}
+.ivProject{justify-content:space-between;gap:6px 18px;margin:-4px 0 14px}
+#ivProject{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--muted)}
 #interviews .ivInfo{margin-top:10px;color:var(--muted);font-size:12px;line-height:1.5}
 #ivCoverage{font:12px OpenMono,monospace;color:#f6c4c9}
 #ivStatus{overflow-wrap:anywhere}
@@ -16,6 +18,15 @@
 .ivWork{display:grid;grid-template-columns:1.02fr 1fr;border-block:1px solid #fff2;padding:17px 0;gap:22px}
 .ivWork section{display:flex;flex-direction:column;gap:10px;min-width:0}
 .ivWork section+section{border-left:1px solid #fff2;padding-left:20px}
+.ivLists{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:3px;background:#141418;padding:3px;border-radius:8px}
+.ivLists button{font-size:12px;padding:4px}
+.ivLists button[aria-pressed=true]{color:#fff;background:#36363d;box-shadow:0 1px 3px #0004}
+#ivDecide{min-height:32px;gap:6px}
+#ivTheme{margin-right:auto;font-size:12px;color:#efced3}
+#ivKeep{color:#93e3c1;background:#19392e}
+#ivReject,#ivReset{color:#dadbe1;background:#303036}
+#ivFind,#ivInspect,#ivQueue{scroll-margin-top:12px}
+#interviews #ivDraftName{flex:1 1 150px}
 #ivResults{overflow:auto;max-height:50vh;padding-right:5px}
 #ivResults h3{font-size:13px;letter-spacing:.01em;margin:0;padding:4px 0 9px;color:#fafafa}
 .ivColumns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -45,8 +56,15 @@
 #interviews .ivLine textarea{height:48px;resize:vertical}
 .ivLine button{font:11px OpenMono,monospace;color:#ff8893}
 #interviews .ivCheck textarea{border-color:#bd8843}
-#ivDrafts .ivRow{margin:5px 0}
-#ivDrafts label{flex:1;overflow-wrap:anywhere}
+#ivDrafts article{padding:9px 12px;background:#232328;border:1px solid #34343a;border-radius:8px;margin-bottom:8px}
+#ivDrafts .ivRow{margin:3px 0}
+#ivDrafts label,#ivDrafts [data-history] span{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.5}
+#ivDrafts summary{padding:4px 0;color:var(--muted);font-size:12px}
+#ivDrafts [data-history]{font-size:12px;color:var(--muted);padding:6px 0}
+#ivDrafts [data-history] .ivRow{border-top:1px solid #fff1;padding-top:5px}
+#ivDrafts [data-restore-version],#ivDrafts [data-copy]{color:#ffacb5}
+#ivDrafts [data-copy-name]{flex:1 1 132px}
+#ivQueue>p{line-height:1.5;color:var(--muted);font-size:13px}
 #ivDownloads{padding-top:12px}
 #ivDownloads a{color:#ff879b}
 #interviews footer{position:sticky;bottom:0;z-index:3;padding:12px 0;align-items:center;justify-content:space-between;margin:0;background:#1b1b20;border-top:1px solid #fff1;color:var(--muted);font-size:12px}
@@ -63,4 +81,12 @@
 
 #ivHint{margin-right:auto;min-width:0;overflow-wrap:anywhere}
 #ivJump{color:#ffabb6}
-@media(max-width:560px){#interviews footer{flex-wrap:wrap;gap:6px}#ivHint{max-width:100%}}
+@media(max-width:560px){
+ #interviews footer{flex-wrap:wrap;gap:4px;padding:8px 0}
+ #interviews footer button{flex:auto;padding:6px 4px}
+ #ivHint{flex-basis:100%;font-size:11px}
+ #ivDrafts label{flex-basis:100%}
+ #ivDrafts article{padding:6px 9px}
+ #ivDrafts [data-open-draft]{flex:1}
+ #ivPreview{width:100%}
+}

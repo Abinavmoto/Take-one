@@ -2,6 +2,43 @@
 
 Tested 27 December 2026 on shared Linux x86-64 with Chromium 158.0.8127.0, GPU acceleration disabled. The editor ran from localhost. All movie encoding, assembly and speech processing ran locally. FFprobe and FFmpeg were independent test tools for inspecting streams, decoding frames and comparing samples. They are absent from the studio runtime.
 
+## Unified workspace · 28 December 2026
+
+The [workspace guide](WORKSPACE.md) covers the local browser build. Tests ran on a shared Linux x86-64 host in Chromium 158 with GPU acceleration disabled. The 106 editing and media checks plus six capture-clock checks include grouping, source protection, Blood scoring, transcription filtering and timing. Browser checks used local test media. Stage timings on this shared host are unsuitable for estimating interactive speed on a Mac.
+
+| Check | Evidence |
+| --- | --- |
+| Resume from the UI | Real local English recognition stopped after the first 120 s of a 128 s generated WebM. Reload, relink and resume completed coverage. A correction remained searchable after a warm reload. The test blocked external requests. |
+| Interview choices | A two-hour sparse WebM with nine supplied SRT lines crossed the one-hour boundary. The same range was kept in one theme and passed in the other. Five named drafts survived reload. A mismatched file was rejected and the correct source relinked. All five drafts were edited separately. Restoring the first draft reset export review and retained the later revision. A reload recovered all five edits and the independent sixth alternative. |
+| Projects | A legacy edit migrated. After 23 changes, 20 automatic versions and a named version remained. Restoring a version and opening a separate copy shared one stored file. An offline-link test used a tiny OBJ with a forced missing-media descriptor. A simultaneous stale tab could keep a copy without overwriting the newer project head. |
+| Editing | A real video clip retained selection and time through workspace changes. Keeping an in/out range preserved the original source offset. Undo/redo, primary correction, preview bypass, mobile navigation and project history were exercised. |
+| Grouping and framing | Linked drag, split, duplicate, removal, ripple, ungroup, history and reload ran through the UI. Two 27-frame Blood renders had distinct framing in wide and vertical outputs. |
+| Mixer | Two generated stereo sources exercised waveform display, live fader, mute, solo, split volume, undo and reopen. The independent FFmpeg decode checked all 192,000 frames per channel in the Blood MP4. The isolated channel was silent. The other channel followed −6 dB track gain and a clip-level change at sample 96,000 within one signed 16-bit unit. |
+| Batch recovery | Five six-frame drafts rendered in both orientations at 360p. The test stopped the queue during the second file and resumed without rewriting the first. All ten MP4s decoded independently. The measured audio displacement was 7.04 ms, within one frame at 30 fps. |
+| Live recording | Simulated screen, camera and mic tracks reopened together. In the packaged build a 5.6 s take at reduced load showed no warning. The next 10.4 s HD take reported 4.51 s of missing mic audio. The live warning identified Voice and the saved warning opened the affected clip after reload. An earlier reduced-load test also had gaps. |
+
+**Recording limitation.** In a separate instrumented 7.61 s take the browser delivered 436 microphone packets with 209,280 samples per channel at 48 kHz, or 4.36 s of input. The clock inserts silence at missing timestamps. Reducing the video resolution cannot guarantee continuous sound. For an important session, record a separate WAV and listen back before export.
+
+### Reproduce the additional checks
+
+Run at the repository root with the Chromium, Playwright, NumPy, FFmpeg and local English fixtures described below. Use a short, browser-readable video with audio for `short.webm`. Run browser tests one at a time on a shared CPU. The tests create disposable browser profiles.
+
+```sh
+node --test tests/web/capture_clock.mjs web/tests/groups.mjs web/cuts/interview-versions.test.mjs
+python3 web/tests/workspace.py short.webm
+python3 web/tests/project_store.py
+python3 web/tests/groups.py
+python3 web/tests/mixer.py
+python3 tests/web/sync_tracks.py
+python3 tests/web/audio_studio.py
+LOW_LOAD=1 python3 tests/web/audio_studio.py
+python3 web/tests/index_resume.py "$speech"
+python3 web/tests/interview_versions.py "$tmp/two.webm"
+INTERVIEW_SIZE=360 python3 web/tests/interview.py "$tmp/two.webm"
+```
+
+The long source fixture proves timing and persistence. It does not establish ranking accuracy on a complete conversation. The tests do not establish physical microphone latency, Apple Silicon performance, Safari support or sustained 1080p dual-view production throughput. No online editing provider was connected.
+
 ## Studio repair checks · 28 December 2026
 
 These checks used Chromium 158 on a shared Linux CPU with GPU acceleration disabled. The video and subtitle fixtures are synthetic. A short English reference recording tests the real pinned speech model. No complete interview or physical camera is included.
@@ -19,7 +56,7 @@ These checks used Chromium 158 on a shared Linux CPU with GPU acceleration disab
 From the repository root, use the English fixtures and two-hour WebM described below. Set CHROMIUM to the Chromium executable. The context test also accepts a shorter video of at least 35 seconds. The launcher scripts were smoke-tested on loopback. Opening them from Finder still needs a Mac check.
 
 ```sh
-node --test web/tests/edit.mjs web/tests/solid.mjs web/tests/director.mjs web/tests/analyze.mjs web/cuts/*.test.mjs web/cuts/check.mjs web/transcription/*.test.mjs web/transcription/check.mjs web/tracking/kernel.test.mjs web/motion/test.mjs
+node --test web/tests/groups.mjs web/tests/edit.mjs web/tests/solid.mjs web/tests/director.mjs web/tests/analyze.mjs web/cuts/*.test.mjs web/cuts/check.mjs web/transcription/*.test.mjs web/transcription/check.mjs web/tracking/kernel.test.mjs web/motion/test.mjs
 python3 web/tests/studio_foundation.py "$tmp/two.webm"
 python3 web/tests/draft_audio.py "$speech"
 python3 web/tests/interview_context.py "$tmp/two.webm"

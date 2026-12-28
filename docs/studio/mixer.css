@@ -1,0 +1,11 @@
+.mixerStrip strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mixerStrip output{width:auto;flex-shrink:0;color:#91e9ce}
+.mixerStrip input[type=range]{width:100%;margin:6px 0 0;accent-color:#75dcbc}
+.mixScale{position:relative;display:flex;justify-content:space-between;color:var(--quiet);font-size:10px;margin-bottom:6px}
+.mixScale span:nth-child(2){position:absolute;right:calc(11.11% + 3px)}
+.mixerStrip button{flex:1}
+.mixerStrip button:first-child[aria-pressed=true]{background:#ed796d;color:#191317}
+.mixerStrip button:nth-child(2)[aria-pressed=true]{background:#e9c76d;color:#171611}
+.mixerStrip.quiet strong,.mixerStrip.quiet output{color:var(--quiet)}
+.clip canvas.clipWave{object-fit:fill}
+.clip.video canvas.clipWave{inset:auto 2px 1px;height:12px;opacity:1;background:#0a171acc}

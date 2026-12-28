@@ -1,9 +1,21 @@
-import {saveDraft} from './interview-store.js'
+import {identify,readProject,writeProject,opened} from './projects.js'
+import {saveDraft,fingerprint} from './interview-store.js'
 import {renderInset,renderPicture} from './inset.js'
 import {renderMotion} from './motion.js'
 import {FPS,uid,active,source,clamp,evaluated,duration} from './edit.js'
 import {renderModel,parseOBJ,modelPixels,paintPixels} from './model.js'
 export const media=new Map()
+export const offline=new Map()
+export async function relinkLocal(id,file){
+  const link=offline.get(id)
+  if(!link||await fingerprint(file)!==link.digest)throw Error('Choose the matching original. This file has different content.')
+  if(offline.get(id)!==link)throw Error('The active project changed. Try again.')
+  const asset=await load(file,link.name,link.hint||0,id,link.kind)
+  if(offline.get(id)!==link){release(asset);throw Error('The active project changed. Try again.')}
+  if(link.interviewDigest)asset.interviewDigest=link.interviewDigest
+  media.set(id,asset);offline.delete(id)
+  return asset
+}
 let audioCtx,playing=[],playbackClock
 export function audioContext(){return audioCtx??=new AudioContext({sampleRate:48000})}
 export function event(elem,name,timeout=12000){
@@ -36,7 +48,7 @@ function release(a){
 export function clearMedia(){
   stopSound()
   for(const a of media.values())release(a)
-  media.clear()
+  media.clear();offline.clear()
 }
 function kindOf(blob,name){
   if(/\.obj$/i.test(name))return 'model'
@@ -111,36 +123,83 @@ async function load(blob,name,hint,id,kind){
 export async function ingest(blob,name=blob.name,hint=0,id=uid(),kind){
   const a=await load(blob,name,hint,id,kind)
   if(media.has(id))release(media.get(id))
-  media.set(id,a)
+  media.set(id,a);offline.delete(id)
   return a
 }
-export function sounds(p,inputs=media){
-  return p.tracks.flatMap(t=>t.muted?[]:t.clips.filter(c=>c.volume>0&&(inputs.get(c.src)?.audio||(p.interview&&inputs.get(c.src)?.interviewAudio))))
+// A long interview has no full decoded soundtrack. The verified link is
+// available after reload, before playback fetches its first preview window.
+export function interviewClip(p,c){
+  return !!p.interview&&c.kind==='video'&&c.src===p.shortSource?.src
 }
-function schedule(p,ctx,from,clock=ctx.currentTime,inputs=media){
+export function canUseAudio(p,c,inputs=media){
+  const asset=inputs.get(c.src)
+  if(!asset||!['audio','video'].includes(c.kind))return false
+  if(interviewClip(p,c)){
+    if(asset.interviewDigest!==p.interview.digest)return false
+    if(asset.rangeAudio&&asset.blob)return true
+  }
+  return !!asset.audio
+}
+
+// Solo is additive. Empty lanes and offline sources must never silence
+// tracks the user can still hear. Picture visibility is independent.
+export function trackLevels(p,inputs=media){
+  const solo=p.tracks.some(t=>t.solo&&!t.muted&&t.clips.some(c=>canUseAudio(p,c,inputs)))
+  return new Map(p.tracks.map(t=>[t,t.muted||solo&&!t.solo?0:t.gain??1]))
+}
+function soundPlan(p,inputs,live=false){
+  const levels=trackLevels(p,inputs)
+  const plan=[]
+  for(const track of p.tracks){
+    const level=levels.get(track)
+    // Schedule muted buffers at zero for live toggles only. Missing ranges
+    // stay unloaded until the user needs them.
+    if(!live&&!level)continue
+    for(const clip of track.clips){
+      if(!clip.volume||!canUseAudio(p,clip,inputs))continue
+      const a=inputs.get(clip.src),slice=a.audio?null:a.interviewAudio
+      if(slice&&(slice.start>clip.off||slice.end<clip.off+clip.len)){
+        if(level)throw Error('Refresh the interview audio before playing.')
+        continue
+      }
+      const buffer=a.audio||slice?.buffer
+      if(buffer)plan.push({clip,track,buffer,start:slice?.start||0,level})
+    }
+  }
+  return plan
+}
+export function sounds(p,inputs=media){
+  return soundPlan(p,inputs).map(s=>s.clip)
+}
+function schedule(plan,ctx,from,clock){
   const nodes=[]
-  for(const c of sounds(p,inputs)){
-    const asset=inputs.get(c.src),slice=asset.audio?null:asset.interviewAudio
-    const first=Math.max(from,c.start),off=(source(c,first)-(slice?.start||0))/FPS,len=(c.start+c.len-first)/FPS
-    const src=ctx.createBufferSource();src.buffer=asset.audio||slice.buffer
-    if(slice&&(off<0||off+len>src.buffer.duration+.0001))throw Error('Refresh the interview audio before playing.')
-    if(len<=0||off>=src.buffer.duration)continue
-    const gain=ctx.createGain();gain.gain.value=c.volume
+  for(const {clip,track,buffer,start,level} of plan){
+    const first=Math.max(from,clip.start),off=(source(clip,first)-start)/FPS,len=(clip.start+clip.len-first)/FPS
+    if(len<=0||off>=buffer.duration)continue
+    const src=ctx.createBufferSource();src.buffer=buffer
+    const gain=ctx.createGain();gain.gain.value=level*clip.volume
     src.connect(gain).connect(ctx.destination)
-    src.start(clock+(first-from)/FPS,off,len);nodes.push(src)
+    src.start(clock+(first-from)/FPS,off,len)
+    nodes.push({src,gain,track,clip})
   }
   return nodes
 }
+export function updateLiveMix(p){
+  const levels=trackLevels(p)
+  for(const {gain,track,clip} of playing)
+    gain.gain.setTargetAtTime(levels.get(track)*clip.volume,audioCtx.currentTime,.008)
+}
 export function startSound(p,f){
   stopSound()
-  if(!sounds(p).length)return
+  const plan=soundPlan(p,media,true)
+  if(!plan.length)return
   const ctx=audioContext()
   // Queue the first samples before the next render quantum. Video follows
   // presentation time even when the tab is busy or the device is buffered.
   const start=ctx.currentTime+.02
   const clock=playbackClock={start,last:0}
   ctx.resume().catch(()=>{if(clock===playbackClock)playbackClock=null})
-  playing=schedule(p,ctx,f,start)
+  playing=schedule(plan,ctx,f,start)
 }
 export function playbackFrame(initial,origin){
   const clock=playbackClock
@@ -158,15 +217,16 @@ export function playbackFrame(initial,origin){
 }
 export function stopSound(){
   playbackClock=null
-  for(const s of playing){s.stop();s.disconnect()}
+  for(const {src,gain} of playing){src.stop();src.disconnect();gain.disconnect()}
   playing=[]
   for(const a of media.values())for(const r of a.readers||[])r.video.pause()
 }
 export async function mix(p,inputs=media){
-  if(!sounds(p,inputs).length)return null
+  const plan=soundPlan(p,inputs)
+  if(!plan.length)return null
   const n=duration(p)*1600
   const ctx=new OfflineAudioContext(2,n,48000)
-  schedule(p,ctx,0,0,inputs)
+  schedule(plan,ctx,0,0)
   const buf=await ctx.startRendering()
   const pcm=new Int16Array(n*2)
   for(let ch=0;ch<2;ch++){
@@ -275,7 +335,8 @@ function title(ctx,w,h,c){
     ctx.restore()
   }
 }
-export function draw(ctx,p,f){
+export const sourceImage=c=>sources(c)?.image||clipVideo.get(c)||sources(c)?.video
+export function draw(ctx,p,f,{bypassColor}={}){
   const {width:w,height:h}=ctx.canvas
   ctx.fillStyle='#090a0d';ctx.fillRect(0,0,w,h)
   let anchor,tracked=false
@@ -295,7 +356,7 @@ export function draw(ctx,p,f){
       }
       ctx.translate(w*(.5+c.x/100),h*(.5+c.y/100))
       ctx.scale(c.scale,c.scale);ctx.translate(-w/2,-h/2)
-      if(c.brightness!==1||c.contrast!==1||c.saturation!==1)ctx.filter='brightness('+c.brightness+') contrast('+c.contrast+') saturate('+c.saturation+')'
+      if(c.id!==bypassColor&&(c.brightness!==1||c.contrast!==1||c.saturation!==1))ctx.filter='brightness('+c.brightness+') contrast('+c.contrast+') saturate('+c.saturation+')'
       if(c.kind==='model'){
         const prefetched=offscreenFrames.get(raw)
         if(prefetched?.f===f&&prefetched.output===ctx){
@@ -318,46 +379,34 @@ export function draw(ctx,p,f){
     }finally{ctx.restore()}
   }
 }
-function store(mode,op){
-  return new Promise((resolve,reject)=>{
-    const req=indexedDB.open('takeone-v1',1)
-    req.onupgradeneeded=()=>req.result.createObjectStore('local')
-    req.onerror=()=>reject(req.error)
-    req.onsuccess=()=>{
-      const db=req.result,tx=db.transaction('local',mode)
-      const r=op(tx.objectStore('local'))
-      tx.oncomplete=()=>{db.close();resolve(r.result)}
-      tx.onabort=()=>{db.close();reject(tx.error)}
-    }
+// Take the snapshot at invocation. Serialize asynchronous hashing, IDB
+// commits and interview mirrors in the same order as the user's edits.
+let pending=Promise.resolve()
+export function save(p,options={}){
+  identify(p)
+  const copy=structuredClone(p)
+  const files=[...media.values()]
+    .map(({id,name,hint,blob,kind,take,takeOffset,sync,interviewDigest})=>
+      ({id,name,hint,blob,kind,take,takeOffset,sync,interviewDigest}))
+  files.push(...offline.values())
+  const job=pending.then(async()=>{
+    const row=await writeProject(copy,files,options)
+    if(copy.interview)await saveDraft(copy)
+    return row
   })
+  pending=job.catch(()=>{})
+  return job
 }
-export async function save(p){
-  // Autosave may fire while a new interview is still being fingerprinted.
-  // Never copy a multi-GB, unlinked bin item into the current project.
-  const referenced=new Set()
-  for(let project=p;project;project=project.previous){
-    for(const track of project.tracks)for(const c of track.clips)if(c.src)referenced.add(c.src)
-  }
-  const keep=a=>!a.rangeAudio||a.blob.size<=536870912||a.interviewDigest||referenced.has(a.id)
-  const files=[...media.values()].filter(keep).map(({id,name,hint,blob,kind,take,takeOffset,sync,interviewDigest})=>{
-    // Keep large local interviews linked. Drafts and checkpoints remain
-    // available even after a reload where the source needs relinking.
-    if(interviewDigest&&blob.size>536870912)blob=null
-    return {id,name,hint,blob,kind,take,takeOffset,sync,interviewDigest}
-  })
-  const data={p:structuredClone(p),files}
-  if(p.interview)await saveDraft(data.p)
-  return store('readwrite',s=>s.put(data,'edit'))
-}
-export async function restore(){
-  const cached=await store('readonly',s=>s.get('edit'))
+export async function restore(id,rev,position={}){
+  await pending
+  const cached=await readProject(id,rev)
   if(!cached||cached.p?.version!==1)return null
   // Decode before switching projects so a damaged file cannot partially
   // replace the active edit, or leave live decoders and object URLs behind.
   const loaded=[]
   try{
     for(const a of cached.files){
-      if(!a.blob&&a.interviewDigest)continue
+      if(!a.blob&&(a.linked||a.interviewDigest))continue
       const item=await load(a.blob,a.name,a.hint||0,a.id,a.kind)
       if(a.interviewDigest)item.interviewDigest=a.interviewDigest
       if(a.take)Object.assign(item,{take:a.take,takeOffset:a.takeOffset,sync:a.sync})
@@ -369,5 +418,8 @@ export async function restore(){
   }
   clearMedia()
   for(const a of loaded)media.set(a.id,a)
+  for(const a of cached.files)if(!a.blob&&a.linked)offline.set(a.id,a)
+  opened(cached.row)
+  Object.assign(position,{frame:cached.frame,selected:cached.selected,n:cached.row?.n})
   return cached.p
 }

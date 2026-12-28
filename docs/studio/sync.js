@@ -102,8 +102,11 @@ export function packetCapture(track,onBytes,onError){
     const processor=new MediaStreamTrackProcessor({track,maxBufferSize:512})
     reader=processor.readable.getReader()
   }catch{return null}
-  let clock,stopped=false
+  let clock,stopped=false,draining=false,consuming,until
   return {
+    // Count only gaps confirmed by the next timestamp. A delayed callback
+    // alone does not mean the browser lost samples.
+    get missingSeconds(){return clock?.rate ? clock.gap/clock.rate : 0},
     start(startMs){
       clock=new CaptureClock(startMs)
       const consume=async()=>{
@@ -114,14 +117,25 @@ export function packetCapture(track,onBytes,onError){
             try{
               if(stopped)return
               const bytes=clock.add(value)
-              if(bytes)onBytes(bytes)
+              if(draining&&clock.frames>=Math.round((until-clock.start)*clock.rate/1000))return
+              if(bytes&&!draining)onBytes(bytes)
             }finally{value.close()}
           }
-        }catch(error){if(!stopped)onError(error)}
+        }catch(error){if(!stopped&&!draining)onError(error)}
       }
-      consume()
+      consuming=consume()
     },
-    stop(end,discard){
+    async stop(end,discard){
+      // The owner releases all device tracks immediately. A read already in
+      // flight may still have a packet captured before Stop. Let it settle
+      // before cancelling the reader. The common end always clips the WAV.
+      draining=true;until=end
+      if(!discard&&clock&&(!clock.frames||clock.frames<(end-clock.start)*clock.rate/1000)){
+        let timer
+        try{
+          await Promise.race([consuming,new Promise(resolve=>timer=setTimeout(resolve,160))])
+        }finally{clearTimeout(timer)}
+      }
       stopped=true
       reader.cancel().catch(()=>{})
       const part=discard?null:clock?.finish(end)

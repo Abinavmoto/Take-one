@@ -72,3 +72,49 @@ test('reject oversized or malformed packet timestamps before allocating memory',
   assert.throws(()=>c.add(packet(100000000),start),/size/)
   assert.throws(()=>c.add({...packet(0),timestamp:NaN}),/Invalid/)
 })
+
+test('Stop drains an in-flight audio packet and discards samples beyond the common endpoint',async()=>{
+  const {packetCapture}=await import('../../docs/studio/sync.js')
+  const globals={AudioData:globalThis.AudioData,MediaStreamTrackProcessor:globalThis.MediaStreamTrackProcessor}
+  let deliver,closed=0,cancelled=0
+  try{
+    globalThis.AudioData=class {copyTo(){}}
+    globalThis.MediaStreamTrackProcessor=class {
+      readable={getReader:()=>({
+        read:()=>new Promise(resolve=>{deliver=value=>resolve({value,done:false})}),
+        cancel:async()=>{cancelled++}
+      })}
+    }
+    const input=packetCapture({},()=>{},assert.fail)
+    input.start(start)
+    assert.equal(input.missingSeconds,0)
+    deliver({...packet(0),close:()=>closed++})
+    await Promise.resolve()
+    assert.equal(input.missingSeconds,0)
+    const stopped=input.stop(start+15,false)
+    deliver({...packet(480,.5),close:()=>closed++})
+    const result=await stopped
+    const pcm=new Int16Array(await result.blob.arrayBuffer(),44)
+    assert.equal(pcm.length,720)
+    assert.equal(pcm.at(-1),16384)
+    assert.equal(closed,2)
+    assert.equal(cancelled,1)
+    const delayed=packetCapture({},()=>{},assert.fail)
+    delayed.start(start)
+    deliver({...packet(0),close:()=>closed++})
+    await Promise.resolve()
+    assert.equal(delayed.missingSeconds,0)
+    deliver({...packet(5760),close:()=>closed++})
+    await Promise.resolve()
+    assert.equal(delayed.missingSeconds,.11)
+    const take=await delayed.stop(start+130,false)
+    assert.equal(take.sync.missing,.11)
+    assert.equal(closed,4)
+    assert.equal(cancelled,2)
+  }finally{
+    for(const [key,value] of Object.entries(globals)){
+      if(value===undefined)delete globalThis[key]
+      else globalThis[key]=value
+    }
+  }
+})
