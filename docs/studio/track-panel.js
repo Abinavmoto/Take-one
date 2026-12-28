@@ -1,6 +1,6 @@
 import {clamp,split,frameText} from './edit.js'
 import {media} from './media.js'
-import {trackSource,trackingPreview} from './tracking.js'
+import {trackSource,trackingPreview,trackingSegments} from './tracking.js'
 
 export function trackPanel(api){
   const {modal,selected:c,title,commit,notify,close}=api
@@ -16,6 +16,8 @@ export function trackPanel(api){
     <div class="row"><button class="outline" data-auto disabled>Auto target</button><span data-target>Loading…</span></div>
     <label class="row">Follow zoom <input type="range" min="1" max="2.5" step=".01" value="${zoom}"><output></output></label>
     <p data-report role="status"></p>
+    <div data-strip class="trackStrip" hidden aria-hidden="true"></div>
+    <p data-segments class="trackLegend" hidden></p>
     <progress hidden max="100"></progress>
     <div class="row">
       <button class="outline" data-split hidden>Split scenes</button>
@@ -26,12 +28,15 @@ export function trackPanel(api){
   const canvas=find('canvas'),ctx=canvas.getContext('2d'),report=find('[data-report]'),target=find('[data-target]')
   const slider=find('input'),output=find('output'),auto=find('[data-auto]'),start=find('[data-start]')
   const cancel=find('[data-cancel]'),splitButton=find('[data-split]'),clear=find('[data-clear]'),meter=find('progress')
+  const strip=find('[data-strip]'),legend=find('[data-segments]')
   let preview,anchor=null,busy=false
   let seed=c.tracking?.path[0]?.at===c.off?c.tracking.seed??null:null
   const describe=()=>{
     const track=c.tracking
     clear.hidden=!track
     splitButton.hidden=true
+    strip.hidden=legend.hidden=true
+    strip.replaceChildren()
     if(!track){
       report.textContent='Automatic mode follows visual detail and picks a new target at scene changes.'
       return
@@ -39,8 +44,29 @@ export function trackPanel(api){
     const cuts=track.cuts.filter(f=>f>c.off&&f<c.off+c.len)
     const path=track.path.filter(p=>p.at>=c.off&&p.at<c.off+c.len)
     const good=path.filter(p=>p.confidence>=.2).length
+    const segments=trackingSegments(path,cuts)
     report.textContent=`${good} of ${path.length} samples matched. ${cuts.length} likely scene change${cuts.length===1?'':'s'}.`+
-      (cuts.length?' Check approximate source times '+cuts.slice(0,4).map(frameText).join(', ')+(cuts.length>4?'…':'.'):'')
+      (cuts.length?' Check approximate source times '+cuts.slice(0,4).map(frameText).join(', ')+(cuts.length>4?'…':'.'):'')+
+      (cuts.length&&track.seed?' Manual tracking stopped at the scene change. Split the clip and pick the target again for the next shot.':'')
+    if(path.length){
+      const marks=new Set(cuts)
+      strip.hidden=false
+      strip.setAttribute('aria-hidden','false')
+      strip.setAttribute('role','img')
+      strip.setAttribute('aria-label','Tracking strip from '+frameText(path[0].at)+' to '+frameText(path.at(-1).at))
+      for(const point of path){
+        const cell=document.createElement('i')
+        cell.className=marks.has(point.at)?'cut':point.confidence>=.2?'tracked':'lost'
+        cell.title=frameText(point.at)+' · '+(marks.has(point.at)?'scene change':point.confidence>=.2?'tracked':'lost')
+        strip.append(cell)
+      }
+      legend.hidden=false
+      legend.textContent=segments.map(s=>{
+        if(s.status==='cut')return 'Cut at '+frameText(s.start)
+        const label=s.status==='tracked'?'Tracked':'Lost'
+        return s.start===s.end?label+' at '+frameText(s.start):label+' '+frameText(s.start)+'–'+frameText(s.end)
+      }).join(' · ')
+    }
     splitButton.hidden=cuts.length===0
     splitButton.textContent='Split at '+cuts.length+(cuts.length===1?' cut':' cuts')
     splitButton.onclick=()=>{
@@ -109,7 +135,7 @@ export function trackPanel(api){
   }
   auto.onclick=()=>{seed=null;paint()}
   cancel.onclick=()=>{controller.abort();close()}
-  modal.addEventListener('close',()=>controller.abort(),{once:true})
+  modal.addEventListener('close',()=>{if(!modal.open)controller.abort()},{once:true})
   modal.addEventListener('cancel',()=>controller.abort(),{signal})
   trackingPreview(a,c.off,signal).then(frame=>{
     if(signal.aborted)return

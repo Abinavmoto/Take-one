@@ -119,7 +119,7 @@ const trimLine=t=>t.trim().replace(/\s+/g,' ').slice(0,128)
 export function draft(config,sources,analysis){
   const {subject,seconds,script='',brief}=config
   const shots=sources.filter(a=>a.kind!=='audio')
-  if(!shots.length&&subject==='media')throw Error('Add a video, image or OBJ, or choose a supported 3D subject.')
+  if(!shots.length&&subject==='media')throw Error('Add a video, image, OBJ or STEP model, or choose a supported 3D subject.')
   const count=Math.max(1,Math.min(12,Math.ceil(seconds/5)))
   if(script.split(/\n/).some(line=>line.trim().length>128))throw Error('Shorten each script line to 128 characters or fewer.')
   const scriptLines=script.split(/\n+/).map(trimLine).filter(Boolean)
