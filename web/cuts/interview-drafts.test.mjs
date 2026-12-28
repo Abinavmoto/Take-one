@@ -95,7 +95,7 @@ test('Batch download fallback offers one file at a time, preserves timestamps an
   assert.equal((await sidecars(jobs[0],{file:'one.mp4'})[1][1].text()).includes('00:00:01,667'),true)
   let count=0
   await assert.rejects(runBatch(jobs,asset,{signal:controller.signal,
-    renderer:async()=>({frames:50,bytes:3,blob:new Blob(['abc']),audio:'ALAC'}),
+    renderer:async()=>({frames:50,bytes:3,blob:new Blob(['abc']),audio:'AAC-LC'}),
     onDownload:async(blob,r,files)=>{
       assert.equal(files.length,2)
       assert.deepEqual(r.ranges,[[107990,108040]])

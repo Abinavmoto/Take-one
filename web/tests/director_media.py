@@ -90,7 +90,7 @@ with sync_playwright() as pw:
               '-of','json',str(path)]))['streams']
         assert (v['width'],v['height'])==dims and int(v['nb_frames'])==int(v['nb_read_frames'])==90
         assert v['codec_name']=='h264' and v['avg_frame_rate']=='30/1'
-        assert a['codec_name']=='alac' and int(a['sample_rate'])==48000
+        assert a['codec_name']=='aac' and a['profile']=='LC' and int(a['sample_rate'])==48000
         assert float(v['duration'])==float(a['duration'])==3
         pcm=subprocess.check_output(['ffmpeg','-nostdin','-v','error','-xerror',
             '-threads','1','-i',str(path),'-map','0:a','-f','s16le','-'])

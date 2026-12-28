@@ -15,7 +15,7 @@ priv fn handler(mut b:Vec<u8>,audio:bool) {
     b.push_str(if audio {"Take One Audio"} else {"Take One Video"}); b.push(0)
     end(mut b,h)
 }
-priv fn entry(mut b:Vec<u8>,w:u32,h:u32,config:[u8],audio:u32) {
+priv fn entry(mut b:Vec<u8>,w:u32,h:u32,config:[u8],audio:u32,rates:[u32;3]) {
     let stsd=begin(mut b,"stsd")
     b.push_u32_be(0); b.push_u32_be(1)
     let row=begin(mut b,if audio==0 {"avc1"} else if audio==1 {"alac"} else {"mp4a"})
@@ -40,8 +40,9 @@ priv fn entry(mut b:Vec<u8>,w:u32,h:u32,config:[u8],audio:u32) {
         } else {
             let es=begin(mut b,"esds"); b.push_u32_be(0)
             // MPEG-4 AudioSpecificConfig for AAC-LC, 48 kHz stereo.
-            for byte in [3u8,25,0,2,0,4,17,64,21,0,32,0] { b.push(byte) }
-            b.push_u32_be(256000); b.push_u32_be(192000)
+            for byte in [3u8,25,0,2,0,4,17,64,21] { b.push(byte) }
+            b.push((rates[0]>>16).to_u8()); b.push_u16_be((rates[0] & 65535).to_u16())
+            b.push_u32_be(rates[1]); b.push_u32_be(rates[2])
             for byte in [5u8,2,17,144,6,1,2] { b.push(byte) }
             end(mut b,es)
         }
@@ -49,8 +50,12 @@ priv fn entry(mut b:Vec<u8>,w:u32,h:u32,config:[u8],audio:u32) {
     end(mut b,row); end(mut b,stsd)
 }
 priv fn word(a:[u8],i:u64)->u32 { std.bytes.load_u32_le(a,i*4) }
-priv fn track(mut b:Vec<u8>,w:u32,h:u32,delta:u32,count:u32,ticks:u32,off:u64,table:[u8],config:[u8],kind:u32) {
+// AAC samples cover the encoder delay plus the movie. The edit list starts
+// playback after the delay and ends with the video, so every stts entry is
+// a whole 1024 sample frame.
+priv fn track(mut b:Vec<u8>,w:u32,h:u32,delta:u32,count:u32,ticks:u32,off:u64,table:[u8],config:[u8],kind:u32,delay:u32) {
     let audio=kind>0
+    let media=if kind==2 {count*delta} else {ticks}
     let tr=begin(mut b,"trak")
     let tk=begin(mut b,"tkhd")
     b.push_u32_be(7); zeros(mut b,8); b.push_u32_be(if audio {2} else {1})
@@ -58,9 +63,14 @@ priv fn track(mut b:Vec<u8>,w:u32,h:u32,delta:u32,count:u32,ticks:u32,off:u64,ta
     b.push_u16_be(if audio {256} else {0}); b.push_u16_be(0); unit(mut b)
     b.push_u32_be(if audio {0} else {w<<16}); b.push_u32_be(if audio {0} else {h<<16})
     end(mut b,tk)
-    let media=begin(mut b,"mdia")
+    if kind==2 {
+        let ed=begin(mut b,"edts"); let el=begin(mut b,"elst")
+        b.push_u32_be(0); b.push_u32_be(1); b.push_u32_be(ticks); b.push_u32_be(delay); b.push_u32_be(65536)
+        end(mut b,el); end(mut b,ed)
+    }
+    let md_box=begin(mut b,"mdia")
     let md=begin(mut b,"mdhd")
-    zeros(mut b,12); b.push_u32_be(48000); b.push_u32_be(ticks); b.push_u16_be(21956); b.push_u16_be(0)
+    zeros(mut b,12); b.push_u32_be(48000); b.push_u32_be(media); b.push_u16_be(21956); b.push_u16_be(0)
     end(mut b,md); handler(mut b,audio)
     let mi=begin(mut b,"minf")
     if audio { let sm=begin(mut b,"smhd"); zeros(mut b,8); end(mut b,sm) }
@@ -69,9 +79,9 @@ priv fn track(mut b:Vec<u8>,w:u32,h:u32,delta:u32,count:u32,ticks:u32,off:u64,ta
     b.push_u32_be(0); b.push_u32_be(1); let url=begin(mut b,"url ")
     b.push_u32_be(1); end(mut b,url); end(mut b,dr); end(mut b,di)
     let st=begin(mut b,"stbl")
-    entry(mut b,w,h,config,kind)
+    entry(mut b,w,h,config,kind,rates(table,count,kind))
     let ts=begin(mut b,"stts")
-    let tail=ticks%delta
+    let tail=media%delta
     b.push_u32_be(0); b.push_u32_be(if tail>0 && count>1 {2} else {1})
     if tail==0 || count>1 {
         b.push_u32_be(if tail==0 {count} else {count-1}); b.push_u32_be(delta)
@@ -90,34 +100,56 @@ priv fn track(mut b:Vec<u8>,w:u32,h:u32,delta:u32,count:u32,ticks:u32,off:u64,ta
     for i in 0..count { b.push_u32_be(word(table,i.to_u64()) & 0x7fffffffu32) }
     end(mut b,sz)
     let co=begin(mut b,"co64"); b.push_u32_be(0); b.push_u32_be(1); b.push_u64_be(off); end(mut b,co)
-    end(mut b,st);end(mut b,mi);end(mut b,media);end(mut b,tr)
+    end(mut b,st);end(mut b,mi);end(mut b,md_box);end(mut b,tr)
 }
-priv fn boxes(mut b:Vec<u8>,s:[u8],head:bool)->bool {
-    if s.len()<24 { return false }
+// esds buffer size, peak bits in any 47 frame second, and average bit rate.
+priv fn rates(table:[u8],count:u32,kind:u32)->[u32;3] {
+    if kind!=2 || count==0 { return [0,0,0] }
+    let largest=0u32; let total=0u64; let window=0u64; let peak=0u64
+    for i in 0..count {
+        let n=word(table,i.to_u64())
+        largest=std.num.max<u32>(largest,n)
+        total+=n.to_u64(); window+=n.to_u64()
+        if i>=47 { window-=word(table,(i-47).to_u64()).to_u64() }
+        peak=std.num.max<u64>(peak,window)
+    }
+    [largest,(peak*8).to_u32(),(total*8*48000/(count.to_u64()*1024)).to_u32()]
+}
+// The head is ftyp, moov, a free box filling the space reserved before the
+// first sample, then the mdat header. With moov ahead of mdat, players and
+// upload services can read the index before the media (faststart).
+// Table words: width, height, fps, frames, audio kind, config bytes,
+// reserved bytes between ftyp and mdat, audio delay in samples.
+priv fn movie(mut b:Vec<u8>,s:[u8])->bool {
+    if s.len()<32 { return false }
     let w=word(s,0); let h=word(s,1); let fps=word(s,2); let n=word(s,3)
-    let codec=word(s,4); let size=word(s,5).to_u64()
+    let codec=word(s,4); let size=word(s,5).to_u64(); let reserve=word(s,6).to_u64(); let delay=word(s,7)
     if n==0 || n>108000 || fps==0 || 48000u32%fps!=0 || fps<15 || fps>60 || w==0 || h==0 || w>4096 || h>4096 || codec>2 { return false }
+    if reserve<64 || reserve>4194304 || delay>(if codec==2 {8192u32} else {0u32}) { return false }
     let delta=48000u32/fps; let ticks=delta*n
     let block=if codec==1 {4096u32} else {1024u32}
-    let a=if codec==0 {0u32} else {(ticks+block-1)/block}
-    let vstart=24u64; let astart=vstart+n.to_u64()*4; let cstart=astart+a.to_u64()*4
-    if size<7 || s.len()!=cstart+size || s[cstart]!=1 || word(s,6)<0x80000000u32 { return false }
+    let a=if codec==0 {0u32} else {(ticks+delay+block-1)/block}
+    let vstart=32u64; let astart=vstart+n.to_u64()*4; let cstart=astart+a.to_u64()*4
+    if size<7 || s.len()!=cstart+size || s[cstart]!=1 || word(s,8)<0x80000000u32 { return false }
     let video=s[vstart..astart];let audio=s[astart..cstart];let cfg=s[cstart..s.len()]
     let vs=0u64;let total=0u64
     for i in 0..n { vs+=(word(video,i.to_u64()) & 0x7fffffffu32).to_u64() }
     total=vs
     for i in 0..a { total+=word(audio,i.to_u64()).to_u64() }
-    if head {
-        let box=begin(mut b,"ftyp"); b.push_str("isom"); b.push_u32_be(512); b.push_str("isomiso2avc1mp41"); end(mut b,box)
-        b.push_u32_be(1); b.push_str("mdat"); b.push_u64_be(total+16)
-        return true
-    }
+    let box=begin(mut b,"ftyp"); b.push_str("isom"); b.push_u32_be(512); b.push_str("isomiso2avc1mp41"); end(mut b,box)
+    let data=32+reserve+16
     let moov=begin(mut b,"moov"); let mv=begin(mut b,"mvhd")
     zeros(mut b,12); b.push_u32_be(48000); b.push_u32_be(ticks)
     b.push_u32_be(65536); b.push_u16_be(256); zeros(mut b,10)
     unit(mut b); zeros(mut b,24); b.push_u32_be(if a==0 {2} else {3}); end(mut b,mv)
-    track(mut b,w,h,delta,n,ticks,48,video,cfg,0)
-    if a>0 { track(mut b,w,h,block,a,ticks,48+vs,audio,cfg,codec) }
+    track(mut b,w,h,delta,n,ticks,data,video,cfg,0,0)
+    if a>0 { track(mut b,w,h,block,a,ticks,data+vs,audio,cfg,codec,delay) }
     end(mut b,moov)
+    let used=b.len()-32
+    if used!=reserve && used+8>reserve { return false }
+    if used<reserve {
+        let free=begin(mut b,"free"); zeros(mut b,reserve-used-8); end(mut b,free)
+    }
+    b.push_u32_be(1); b.push_str("mdat"); b.push_u64_be(total+16)
     true
 }

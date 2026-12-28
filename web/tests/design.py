@@ -103,7 +103,7 @@ with sync_playwright() as pw:
     with page.expect_download() as requested:
         click('#benchReport')
     result=json.loads(requested.value.path().read_text())
-    assert result['frames']==30 and result['height']==1080 and result['audio']=='ALAC' and result['fps']>0
+    assert result['frames']==30 and result['height']==1080 and result['audio']=='AAC-LC' and result['fps']>0
     click('#done')
     assert page.locator('.clip.model').count()==1
     print('PASS isolated benchmark, JSON report and project preserved',flush=True)

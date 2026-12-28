@@ -1,0 +1,456 @@
+// MPEG-4 AAC-LC, 48 kHz stereo. Long sine windows only, independent
+// channels, no TNS or prediction. One raw_data_block per 1024 sample frames,
+// suitable for an MP4 sample with AudioSpecificConfig 0x11 0x90.
+//
+// Each packet transforms the previous and current 1024 samples, so a decoder
+// delays the input by exactly 1024 samples. The MP4 edit list removes them.
+//
+// f32 state ABI. 0 overlap L+R, 2048 window, 4096 pre-twiddle, 5120
+// post-twiddle, 6144 FFT twiddle, 6656 reservoir bits, 6657 average bits
+// per frame, 6658 ready flag, 6660 band spreading matrix.
+namespace aac
+
+priv const N:u64 = 2048
+priv const M:u64 = 1024
+priv const H:u64 = 512
+priv const WIN:u64 = 2048
+priv const PRE:u64 = 4096
+priv const POST:u64 = 5120
+priv const TW:u64 = 6144
+priv const RES:u64 = 6656
+priv const AVG:u64 = 6657
+priv const READY:u64 = 6658
+priv const SPREAD:u64 = 6660
+priv const SLOTS:u64 = 8260
+// AAC allows 6144 bits per channel in the decoder input buffer.
+priv const MAX_BITS:f32 = 12160.0
+pub const MAX_PACKET:u64 = 1536
+// 40 bands end at bin 704, 16.5 kHz.
+priv const BANDS:u64 = 40
+priv const SWB:[u32;50]=[
+    0,4,8,12,16,20,24,28,32,36,40,48,56,64,72,80,88,96,108,120,132,144,160,176,
+    196,216,240,264,292,320,352,384,416,448,480,512,544,576,608,640,672,704,
+    736,768,800,832,864,896,928,1024
+]
+// Critical band rate of each band centre, and a quiet threshold of hearing
+// per band in MDCT energy, 10 dB below ISO 226 with full scale at 96 dB SPL.
+priv const BARK:[f32;40]=[
+    0.4631,1.3854,2.2950,3.1838,4.0446,4.8718,5.6614,6.4107,7.1186,7.7848,8.7080,9.8051,10.7650,11.6063,
+    12.3467,13.0021,13.5863,14.2338,14.9134,15.5097,16.0411,16.5976,17.1691,17.7499,18.3366,18.9259,19.5136,
+    20.0927,20.6541,21.1875,21.6841,22.1128,22.4817,22.7990,23.0725,23.3090,23.5146,23.6941,23.8516,23.9907
+]
+priv const QUIET:[f32;40]=[
+    6.85222e6,6.39536e5,2.63201e5,1.63212e5,1.20465e5,97352.6,82961.7,73098.0,65833.8,60165.5,51547.0,
+    44790.8,38855.3,33308.1,28053.0,23188.1,18888.2,13807.7,10486.0,8746.39,8327.12,8347.10,9758.72,
+    13578.4,21514.6,30419.4,38456.4,44230.5,51996.6,64242.6,88992.3,1.37302e5,2.40643e5,4.89556e5,
+    1.18338e6,3.48558e6,1.2852e7,6.10516e7,3.85219e8,3.33444e9
+]
+priv const SCALE_LIMIT:i32 = 60
+
+priv struct Chan {
+    x: Vec<f32>
+    xp: Vec<f32>
+    q: Vec<i32>
+    energy: Vec<f32>
+    mask: Vec<f32>
+    root: Vec<f32>
+    peak: Vec<f32>
+    sf: Vec<i32>
+    cb: Vec<u32>
+    bands: u64 = 0
+}
+
+priv fn Chan.create()->Chan {
+    Chan {
+        x: Vec.filled(M,0.0f32), xp: Vec.filled(M,0.0f32), q: Vec.filled(M,0i32),
+        energy: Vec.filled(BANDS,0.0f32), mask: Vec.filled(BANDS,0.0f32), root: Vec.filled(BANDS,0.0f32), peak: Vec.filled(BANDS,0.0f32),
+        sf: Vec.filled(BANDS,0i32), cb: Vec.filled(BANDS,0u32)
+    }
+}
+
+priv struct Bits {
+    at: u64 = 0
+    acc: u64 = 0
+    n: u32 = 0
+}
+
+priv fn put(mut b:Bits,mut dst:[u8],v:u32,n:u32) {
+    if n==0 { return }
+    b.acc=(b.acc<<n)|(v.to_u64() & ((1u64<<n)-1))
+    b.n+=n
+    while b.n>=8 {
+        b.n-=8
+        dst[b.at]=((b.acc>>b.n) & 255).to_u8()
+        b.at+=1
+    }
+    b.acc=b.acc & ((1u64<<b.n)-1)
+}
+
+@export("aac_slots")
+pub fn slots()->u32 { SLOTS.to_u32() }
+
+@export("aac_begin")
+pub fn begin(mut s:[f32],bitrate:u32)->u32 {
+    if s.len()<SLOTS || bitrate<96000 || bitrate>256000 { return 1 }
+    for i in 0..SLOTS { s[i]=0.0 }
+    let pi=3.141592653589793f64
+    for n in 0..N { s[WIN+n]=std.f64.sin(pi/2048.0*(n.to_f64()+0.5)).to_f32() }
+    for n in 0..H {
+        let a=0.0-pi*(n.to_f64()+0.25)/1024.0
+        s[PRE+2*n]=std.f64.cos(a).to_f32()
+        s[PRE+2*n+1]=std.f64.sin(a).to_f32()
+        let b=0.0-pi*n.to_f64()/1024.0
+        s[POST+2*n]=std.f64.cos(b).to_f32()
+        s[POST+2*n+1]=std.f64.sin(b).to_f32()
+    }
+    // Masking spreads 12 dB per Bark upward and 27 dB per Bark downward.
+    for i in 0..BANDS {
+        for j in 0..BANDS {
+            let d=BARK[j]-BARK[i]
+            s[SPREAD+i*BANDS+j]=std.f32.exp2(if d>=0.0 { -3.986314*d } else { 8.969207*d })
+        }
+    }
+    for k in 0..H/2 {
+        let a=0.0-2.0*pi*k.to_f64()/512.0
+        s[TW+2*k]=std.f64.cos(a).to_f32()
+        s[TW+2*k+1]=std.f64.sin(a).to_f32()
+    }
+    s[AVG]=(bitrate.to_f64()*1024.0/48000.0).to_f32()
+    s[READY]=1.0
+    0
+}
+
+priv fn fft(mut re:[f32],mut im:[f32],s:[f32]) {
+    for i in 0..H {
+        let j=(i.to_u32().reverse_bits()>>23).to_u64()
+        if j>i {
+            let r=re[i]
+            re[i]=re[j]
+            re[j]=r
+            let t=im[i]
+            im[i]=im[j]
+            im[j]=t
+        }
+    }
+    let len=2u64
+    while len<=H {
+        let half=len/2
+        let step=H/len
+        let i=0u64
+        while i<H {
+            for k in 0..half {
+                let wr=s[TW+2*k*step]
+                let wi=s[TW+2*k*step+1]
+                let a=i+k
+                let b=a+half
+                let tr=re[b]*wr-im[b]*wi
+                let ti=re[b]*wi+im[b]*wr
+                re[b]=re[a]-tr
+                im[b]=im[a]-ti
+                re[a]+=tr
+                im[a]+=ti
+            }
+            i+=len
+        }
+        len*=2
+    }
+}
+
+// MDCT through a 1024 point DCT-IV and a 512 point complex FFT. Forward
+// gain 2 matches the 2/N inverse transform in ISO/IEC 14496-3 4.6.11.
+priv fn mdct(t:[f32],mut u:[f32],mut re:[f32],mut im:[f32],mut out:[f32],s:[f32]) {
+    let q=N/4
+    for n in 0..q {
+        u[n]=0.0-t[3*q+n]-t[3*q-1-n]
+        u[q+n]=t[n]-t[2*q-1-n]
+    }
+    for n in 0..H {
+        let a=u[2*n]
+        let b=u[M-1-2*n]
+        let c=s[PRE+2*n]
+        let d=s[PRE+2*n+1]
+        re[n]=a*c-b*d
+        im[n]=a*d+b*c
+    }
+    fft(mut re,mut im,s)
+    for n in 0..H {
+        let c=s[POST+2*n]
+        let d=s[POST+2*n+1]
+        out[2*n]=2.0*(re[n]*c-im[n]*d)
+        out[M-1-2*n]=-2.0*(re[n]*d+im[n]*c)
+    }
+}
+
+priv fn analyze(mut c:Chan,s:[f32]) {
+    for k in 0..M {
+        let a=c.x[k].abs()
+        c.xp[k]=std.f32.sqrt(a*std.f32.sqrt(a))
+    }
+    for b in 0..BANDS {
+        let e=0.0f32
+        let r=0.0f32
+        let p=0.0f32
+        for k in SWB[b].to_u64()..SWB[b+1].to_u64() {
+            let a=c.x[k].abs()
+            e+=a*a
+            r+=std.f32.sqrt(a)
+            p=std.num.max<f32>(p,a)
+        }
+        c.energy[b]=e
+        c.root[b]=r
+        c.peak[b]=p
+    }
+    for j in 0..BANDS {
+        let m=0.0f32
+        for i in 0..BANDS { m+=c.energy[i]*s[SPREAD+i*BANDS+j] }
+        c.mask[j]=m
+    }
+}
+
+priv fn quantize_band(mut c:Chan,b:u64)->u32 {
+    let inv=std.f32.exp2(-0.1875*(c.sf[b]-100).to_f32())
+    let top=0i32
+    for k in SWB[b].to_u64()..SWB[b+1].to_u64() {
+        let v=std.num.min<i32>(std.f32.floor(c.xp[k]*inv+0.4054).to_i32(),8191)
+        top=std.num.max<i32>(top,v)
+        c.q[k]=if c.x[k]<0.0 { 0-v } else { v }
+    }
+    top.to_u32()
+}
+
+priv fn dims(cb:u32)->u64 { if cb<5 { 4 } else { 2 } }
+priv fn signed(cb:u32)->bool { cb==1 || cb==2 || cb==5 || cb==6 }
+priv fn magnitude(v:i32)->u32 { if v<0 { (0-v).to_u32() } else { v.to_u32() } }
+
+priv fn index(q:[i32],k:u64,cb:u32)->u64 {
+    if cb==1 || cb==2 {
+        return ((q[k]+1)*27+(q[k+1]+1)*9+(q[k+2]+1)*3+(q[k+3]+1)).to_u64()
+    }
+    if cb==3 || cb==4 {
+        return (magnitude(q[k])*27+magnitude(q[k+1])*9+magnitude(q[k+2])*3+magnitude(q[k+3])).to_u64()
+    }
+    if cb==5 || cb==6 { return ((q[k]+4)*9+(q[k+1]+4)).to_u64() }
+    let m=if cb==7 || cb==8 { 8u32 } else if cb==9 || cb==10 { 13u32 } else { 17u32 }
+    let y=std.num.min<u32>(magnitude(q[k]),16)
+    let z=std.num.min<u32>(magnitude(q[k+1]),16)
+    (y*m+z).to_u64()
+}
+
+priv fn escape_bits(v:u32)->u32 {
+    if v<16 { return 0 }
+    let n=0u32
+    while (v>>(n+5))>0 { n+=1 }
+    2*n+5
+}
+
+priv fn band_cost(q:[i32],lo:u64,hi:u64,cb:u32)->u32 {
+    let step=dims(cb)
+    let bits=0u32
+    let k=lo
+    while k<hi {
+        bits+=SPECTRAL_BITS[BOOK[cb].to_u64()+index(q,k,cb)].to_u32()
+        if !signed(cb) {
+            for j in 0..step {
+                let v=magnitude(q[k+j])
+                if v>0 { bits+=1 }
+                if cb==11 { bits+=escape_bits(v) }
+            }
+        }
+        k+=step
+    }
+    bits
+}
+
+priv fn choose(q:[i32],lo:u64,hi:u64,top:u32)->(u32,u32) {
+    let first=if top<=1 { 1u32 } else if top<=2 { 3u32 } else if top<=4 { 5u32 } else if top<=7 { 7u32 } else if top<=12 { 9u32 } else { 11u32 }
+    let a=band_cost(q,lo,hi,first)
+    if first==11 { return (11,a) }
+    let b=band_cost(q,lo,hi,first+1)
+    if b<a { (first+1,b) } else { (first,a) }
+}
+
+priv fn section_bits(c:Chan)->u32 {
+    let bits=0u32
+    let b=0u64
+    while b<c.bands {
+        let end=b+1
+        while end<c.bands && c.cb[end]==c.cb[b] { end+=1 }
+        bits+=4+5*((end-b)/31+1).to_u32()
+        b=end
+    }
+    bits
+}
+
+// Allow noise g dB below the spread masking energy, quantize and return the channel's bits.
+// Consecutive transmitted scalefactors differ by at most 60. Raising the
+// quieter band keeps every coefficient inside the escape range.
+priv fn plan(mut c:Chan,g:f32)->u32 {
+    let limit=std.f32.pow(8191.0,1.3333334)
+    let tops:Vec<u32>=Vec.filled(BANDS,0u32)
+    for b in 0..BANDS {
+        c.cb[b]=0
+        c.sf[b]=0
+        let e=c.energy[b]
+        let allowed=std.num.max<f32>(c.mask[b]*std.f32.exp2(-0.33219281*g),QUIET[b])
+        if e<=0.0 || allowed>=e || c.root[b]<=0.0 { continue }
+        let step=std.f32.pow(27.0*allowed/(4.0*c.root[b]),0.6666667)
+        let sf=std.f32.round(100.0+4.0*std.f32.log2(step)).to_i32()
+        let least=std.f32.floor(100.0+4.0*std.f32.log2(c.peak[b]/limit)).to_i32()+1
+        c.sf[b]=std.num.clamp<i32>(std.num.max<i32>(sf,least),0,255)
+        let top=quantize_band(mut c,b)
+        if top>0 {
+            c.cb[b]=1
+            tops[b]=top
+        }
+    }
+    let prev=-1i32
+    for b in 0..BANDS {
+        if c.cb[b]==0 { continue }
+        if prev>=0 && c.sf[b]<prev-SCALE_LIMIT { c.sf[b]=prev-SCALE_LIMIT }
+        prev=c.sf[b]
+    }
+    let next=-1i32
+    for i in 0..BANDS {
+        let b=BANDS-1-i
+        if c.cb[b]==0 { continue }
+        if next>=0 && c.sf[b]<next-SCALE_LIMIT { c.sf[b]=next-SCALE_LIMIT }
+        next=c.sf[b]
+    }
+    let bits=8+11+3u32
+    let last=0i32
+    let started=false
+    c.bands=0
+    for b in 0..BANDS {
+        if c.cb[b]==0 { continue }
+        tops[b]=quantize_band(mut c,b)
+        let (cb,cost)=choose(c.q,SWB[b].to_u64(),SWB[b+1].to_u64(),tops[b])
+        c.cb[b]=cb
+        bits+=cost
+        if started { bits+=SCALE_BITS[(c.sf[b]-last+60).to_u64()].to_u32() } else { bits+=SCALE_BITS[60].to_u32() }
+        started=true
+        last=c.sf[b]
+        c.bands=b+1
+    }
+    bits+section_bits(c)
+}
+
+priv fn write_band(q:[i32],lo:u64,hi:u64,cb:u32,mut w:Bits,mut dst:[u8]) {
+    let step=dims(cb)
+    let k=lo
+    while k<hi {
+        let i=BOOK[cb].to_u64()+index(q,k,cb)
+        put(mut w,mut dst,SPECTRAL_CODE[i],SPECTRAL_BITS[i].to_u32())
+        if !signed(cb) {
+            for j in 0..step {
+                if q[k+j]!=0 { put(mut w,mut dst,if q[k+j]<0 {1} else {0},1) }
+            }
+            if cb==11 {
+                for j in 0..2u64 {
+                    let v=magnitude(q[k+j])
+                    if v>=16 {
+                        let n=0u32
+                        while (v>>(n+5))>0 { n+=1 }
+                        put(mut w,mut dst,(1u32<<(n+1))-2,n+1)
+                        put(mut w,mut dst,v-(1u32<<(n+4)),n+4)
+                    }
+                }
+            }
+        }
+        k+=step
+    }
+}
+
+priv fn write_channel(c:Chan,mut w:Bits,mut dst:[u8]) {
+    let gain=100i32
+    for b in 0..c.bands {
+        if c.cb[b]!=0 {
+            gain=c.sf[b]
+            break
+        }
+    }
+    put(mut w,mut dst,gain.to_u32(),8)
+    // ics_info: long window, sine shape, no prediction.
+    put(mut w,mut dst,0,4)
+    put(mut w,mut dst,c.bands.to_u32(),6)
+    put(mut w,mut dst,0,1)
+    let b=0u64
+    while b<c.bands {
+        let end=b+1
+        while end<c.bands && c.cb[end]==c.cb[b] { end+=1 }
+        put(mut w,mut dst,c.cb[b],4)
+        let len=end-b
+        while len>=31 {
+            put(mut w,mut dst,31,5)
+            len-=31
+        }
+        put(mut w,mut dst,len.to_u32(),5)
+        b=end
+    }
+    let last=gain
+    for i in 0..c.bands {
+        if c.cb[i]==0 { continue }
+        let d=(c.sf[i]-last+60).to_u64()
+        put(mut w,mut dst,SCALE_CODE[d],SCALE_BITS[d].to_u32())
+        last=c.sf[i]
+    }
+    // No pulse, TNS or gain control data.
+    put(mut w,mut dst,0,3)
+    for i in 0..c.bands {
+        if c.cb[i]!=0 { write_band(c.q,SWB[i].to_u64(),SWB[i+1].to_u64(),c.cb[i],mut w,mut dst) }
+    }
+}
+
+priv fn frame_bits(mut l:Chan,mut r:Chan,g:f32)->f32 {
+    let bits=plan(mut l,g)+plan(mut r,g)+8+3
+    ((bits+7)/8*8).to_f32()
+}
+
+// Encode whole frames of interleaved 16-bit stereo. Packet sizes go to sizes,
+// packets go back to back in dst. Return the bytes written, or 0.
+@export("aac_encode")
+pub fn encode(mut s:[f32],pcm:[i16],mut dst:[u8],mut sizes:[u32])->u32 {
+    let frames=pcm.len()/(2*M)
+    if s.len()<SLOTS || s[READY]!=1.0 || pcm.len()%(2*M)!=0 || sizes.len()<frames || dst.len()<frames*MAX_PACKET { return 0 }
+    let t:Vec<f32>=Vec.filled(N,0.0f32)
+    let u:Vec<f32>=Vec.filled(M,0.0f32)
+    let re:Vec<f32>=Vec.filled(H,0.0f32)
+    let im:Vec<f32>=Vec.filled(H,0.0f32)
+    let l=Chan.create()
+    let r=Chan.create()
+    let w=Bits {}
+    let avg=s[AVG]
+    for f in 0..frames {
+        for ch in 0..2u64 {
+            for n in 0..M {
+                let cur=pcm[(f*M+n)*2+ch].to_f32()
+                t[n]=s[ch*M+n]*s[WIN+n]
+                t[M+n]=cur*s[WIN+M+n]
+                s[ch*M+n]=cur
+            }
+            if ch==0 { mdct(t,mut u,mut re,mut im,mut l.x,s) } else { mdct(t,mut u,mut re,mut im,mut r.x,s) }
+        }
+        analyze(mut l,s)
+        analyze(mut r,s)
+        let reserve=s[RES]
+        let target=std.num.min<f32>(avg+0.5*reserve,MAX_BITS)
+        let lo=-30.0f32
+        let hi=90.0f32
+        for _ in 0..9u32 {
+            let mid=0.5*(lo+hi)
+            if frame_bits(mut l,mut r,mid)<=target { lo=mid } else { hi=mid }
+        }
+        let used=frame_bits(mut l,mut r,lo)
+        s[RES]=std.num.clamp<f32>(reserve+avg-used,0.0,2.0*avg)
+        let start=w.at
+        // CPE, tag 0, separate windows per channel.
+        put(mut w,mut dst,1,3)
+        put(mut w,mut dst,0,4)
+        put(mut w,mut dst,0,1)
+        write_channel(l,mut w,mut dst)
+        write_channel(r,mut w,mut dst)
+        put(mut w,mut dst,7,3)
+        if w.n>0 { put(mut w,mut dst,0,8-w.n) }
+        sizes[f]=(w.at-start).to_u32()
+    }
+    w.at.to_u32()
+}
