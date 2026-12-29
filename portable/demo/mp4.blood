@@ -6,7 +6,7 @@ namespace takefilm
 priv const MP4_LIMIT:u64=536870912
 priv fn gop_key(s:Settings,c:Cues,img:image.Image,w:u32,h:u32,fps:u32,second:u32)->str {
     let keys:Vec<u8>=[]
-    keys.push_str("native-avc-exact-gop-v1")
+    keys.push_str(if s.compressed {"native-avc-compressed-gop-v1"} else {"native-avc-exact-gop-v1"})
     for frame in second*fps..(second+1)*fps { keys.push_str(frame_key(s,c,img,w,h,fps,frame)) }
     std.enc.hex_32(std.crypto.sha256(keys.view_of()))
 }
@@ -14,15 +14,23 @@ priv fn gop_key(s:Settings,c:Cues,img:image.Image,w:u32,h:u32,fps:u32,second:u32
 priv fn make_gop(j:FrameJob,s:Settings,img:image.Image,c:Cues,w:u32,h:u32,fps:u32)->FrameResult {
     if j.old.len()>0 { return FrameResult {key:j.key.clone(),jpeg:j.old.clone(),reused:true,error:""} }
     let blocks=((w.to_u64()+15)/16)*((h.to_u64()+15)/16)
-    let prev=Vec.filled<u8>(w.to_u64()*h.to_u64()*4,0u8)
-    let buf=Vec.filled<u8>(blocks*400+128,0u8)
+    let rgba_size=w.to_u64()*h.to_u64()*4
+    // Exact mode remembers only original RGBA. Compressed mode keeps the same
+    // RGBA prefix plus the independently reconstructed YUV macroblocks used
+    // by the shared codec's closed-loop P prediction. Each GOP starts fresh.
+    let prev=Vec.filled<u8>(rgba_size+(if s.compressed {blocks*384} else {0u64}),0u8)
+    let buf=Vec.filled<u8>(blocks*400+128+(if s.compressed {4096u64} else {0u64}),0u8)
     let result:Vec<u8>=[]
     for i in 0..fps {
         let rgba=draw_pixels(s,img,c,w,h,fps,j.frame*fps+i) catch { Problem {message} => return FrameResult {key:j.key.clone(),jpeg:[],reused:false,error:message} }
         let n=takeavc.avc_encode(rgba.view_of(),mut prev,mut buf,w,h,i,(j.frame&1)+1)
         if n==0 || n.to_u64()>buf.len() { return FrameResult {key:j.key.clone(),jpeg:[],reused:false,error:"Blood AVC rejected a native frame."} }
         result.push_bytes(buf[0..n.to_u64()])
-        prev=move rgba
+        if s.compressed {
+            // Update ONLY the source samples, never overwrite the reconstructed
+            // reference suffix. This matches the browser binding's copyWithin.
+            prev.copy_from_slice(0,rgba.view_of(),0,rgba_size)
+        } else { prev=move rgba }
     }
     FrameResult {key:j.key.clone(),jpeg:move result,reused:false,error:""}
 }

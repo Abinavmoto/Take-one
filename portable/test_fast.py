@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import struct
 import subprocess
 import tempfile
@@ -57,6 +58,47 @@ class NativeFast(unittest.TestCase):
             path.write_bytes(b"corrupt")
         self.assertIn("rendered=60 reused=0",self.render("recovered.mp4",*args,"--cache","cache"))
         self.assertEqual(self.digest("serial.mp4"),self.digest("recovered.mp4"))
+
+    def test_compressed_gops_deterministic_and_cache_modes_separate(self):
+        args=("--seconds","2","--hd","--captions","a.txt","--cache","cache")
+        self.assertIn("rendered=60 reused=0",self.render("exact.mp4",*args))
+        self.assertIn("rendered=60 reused=0",self.render("compressed.mp4",*args,"--compressed"))
+        self.assertIn("rendered=0 reused=60",self.render("warm.mp4",*args,"--compressed"))
+        self.assertEqual(self.digest("compressed.mp4"),self.digest("warm.mp4"))
+        self.assertIn("rendered=0 reused=60",self.render("exact-warm.mp4",*args))
+        self.assertEqual(self.digest("exact.mp4"),self.digest("exact-warm.mp4"))
+        self.render("serial.mp4","--seconds","2","--hd","--captions","a.txt","--compressed","--serial")
+        self.assertEqual(self.digest("serial.mp4"),self.digest("compressed.mp4"))
+        self.assertLess((self.work/"compressed.mp4").stat().st_size,(self.work/"exact.mp4").stat().st_size)
+        self.assertIn("rendered=30 reused=30",self.render("edited.mp4","--seconds","2","--hd","--captions","b.txt","--cache","cache","--compressed"))
+        self.render("fresh.mp4","--seconds","2","--hd","--captions","b.txt","--compressed","--serial")
+        self.assertEqual(self.digest("fresh.mp4"),self.digest("edited.mp4"))
+        self.assertNotEqual(self.digest("warm.mp4"),self.digest("edited.mp4"))
+        self.inspect("compressed.mp4",1920,1080,2)
+        self.inspect("edited.mp4",1920,1080,2)
+        # Compare decoded frames using independent FFmpeg test filters. A
+        # decoder error or frame mismatch is rejected above rather than
+        # hidden by a single quality score.
+        process=subprocess.run(["ffmpeg","-v","info","-xerror","-i",str(self.work/"exact.mp4"),
+                       "-i",str(self.work/"compressed.mp4"),"-filter_complex",
+                       "[0:v]split[a][b];[1:v]split[c][d];[a][c]psnr[p];[b][d]ssim[s]",
+                       "-map","[p]","-map","[s]","-f","null","-"],capture_output=True,text=True,check=True)
+        psnr=float(re.search(r"average:([\d.]+|inf)",process.stderr).group(1))
+        ssim=float(re.search(r"All:([\d.]+)",process.stderr).group(1))
+        self.assertGreater(psnr,35)
+        self.assertGreater(ssim,0.97)
+        self.render("invalid.mov","--compressed",ok=False)
+        self.assertFalse((self.work/"invalid.mov").exists())
+
+    def test_compressed_vertical_and_lossless_wav_audio(self):
+        stereo=struct.pack("<hh",2048,-2048)*48000
+        with wave.open(str(self.work/"a.wav"),"wb") as w:
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(stereo)
+        self.render("compact.mp4","--vertical","--hd","--seconds","1","--voice","a.wav","--compressed")
+        probe=self.inspect("compact.mp4",1080,1920,1)
+        self.assertEqual(probe["streams"][1]["codec_name"],"alac")
+        decoded=subprocess.check_output(["ffmpeg","-v","error","-i",str(self.work/"compact.mp4"),"-map","0:a","-f","s16le","-"])
+        self.assertEqual(decoded,stereo)
 
     def test_vertical_and_exact_wav_audio(self):
         stereo=struct.pack("<hh",2048,-2048)*48000

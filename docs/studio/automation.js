@@ -6,7 +6,7 @@ import {locatePart,modelParts} from './model.js'
 import {render} from './render.js'
 
 export const VERSION='1.1.0'
-const MODES=new Set(['balanced','blood','compact'])
+const MODES=new Set(['balanced','blood','compact','native','native-compressed'])
 const AUDIO=new Set(['aac','alac'])
 const SIZES=new Set([360,720,1080])
 const PROPS=new Set(['name','text','start','len','duration','off','x','y','scale','opacity','fade','volume',
@@ -284,7 +284,7 @@ export function installAutomation(){
         const short=settings.short??settings.resolution??1080
         if(!SIZES.has(short))fail('Resolution must be 360, 720 or 1080.')
         const mode=settings.mode||settings.encoder||'compact'
-        if(!MODES.has(mode))fail('Encoder must be balanced, blood or compact.')
+        if(!MODES.has(mode))fail('Encoder must be balanced, blood, compact, native or native-compressed.')
         const audio=settings.audio||'aac'
         if(!AUDIO.has(audio))fail('Audio must be aac or alac.')
         const progress=[]
@@ -307,7 +307,7 @@ export function installAutomation(){
         if(settings.download)h.download(blob,'.mp4')
         return {
           blob,arrayBuffer,bytes:result.bytes,frames:result.frames,width:result.width,height:result.height,
-          audio:result.audio,elapsed:result.elapsed,duration:result.frames/FPS,progress
+          audio:result.audio,elapsed:result.elapsed,duration:result.frames/FPS,progress,backend:result.backend,nativeGroups:result.nativeGroups,nativeTransport:result.nativeTransport
         }
       })
     },

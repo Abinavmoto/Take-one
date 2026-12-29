@@ -2,7 +2,8 @@
 import {writer,table,reserve} from './mp4.js'
 import {createBloodAVC} from './blood-avc.js'
 import {encodeAAC} from './aac.js'
-let blood,hw,mp4,opts,config,sink,buffer,buffered=0,writes=0,video=[],audio=[],parts=[],size=0,head=0
+import {isNativeMode,nativeGroupEncoder} from './native-avc.js'
+let blood,hw,native,mp4,opts,config,sink,buffer,buffered=0,writes=0,video=[],audio=[],parts=[],size=0,head=0
 let failure,started,encodeMs=0,writeMs=0,pending=[],processed=0,pcmKind=0,delay=0,audioEncoder=''
 function check(){if(failure)throw failure}
 async function load(name){
@@ -49,7 +50,12 @@ async function start(o){
   const {width,height,fps,mode}=o
   started=performance.now()
   mp4=await writer(await load('blood-isom.wasm'))
-  if(mode==='blood'||mode==='balanced'){
+  if(isNativeMode(mode)){
+    native=nativeGroupEncoder({width,height,mode,tryCache:o.nativeCache,onGroup:async samples=>{
+      for(const sample of samples)addVideo(sample.bytes,sample.key)
+      await drain()
+    }})
+  }else if(mode==='blood'||mode==='balanced'){
     blood=await createBloodAVC()
     opts.pointer=blood.avc_init(width,height,fps,mode==='balanced'?'balanced':'exact'); if(!opts.pointer)throw Error('Blood AVC cannot initialize this frame size.')
   }else{
@@ -80,7 +86,9 @@ async function start(o){
 }
 async function frame(m){
   const t=performance.now(),k=m.i%(opts.fps*4)===0
-  if(blood){
+  if(native){
+    processed=await native.frame(m.pixels)
+  }else if(blood){
     const input=new Uint8Array(blood.memory.buffer,opts.pointer,m.pixels.byteLength)
     input.set(new Uint8Array(m.pixels))
     const n=blood.avc_encode(+k)
@@ -91,7 +99,7 @@ async function frame(m){
     while(hw.encodeQueueSize>3){check();await new Promise(r=>setTimeout(r,2))}
   }
   encodeMs+=performance.now()-t
-  check();await drain();processed++
+  check();await drain();if(!native)processed++
   postMessage({type:'ack',processed,size,encodeMs,writeMs})
 }
 // AAC-LC by default, which X and most players require. ALAC is an explicit
@@ -112,7 +120,11 @@ async function soundtrack(pcm){
   }
 }
 async function finish(m){
-  if(blood){
+  if(native){
+    const t=performance.now()
+    config=await native.finish(video)
+    encodeMs+=performance.now()-t
+  }else if(blood){
     blood.avc_level?.()
     const ptr=blood.avc_config()
     config=new Uint8Array(blood.memory.buffer,ptr,blood.avc_config_size()).slice()
@@ -135,14 +147,18 @@ async function finish(m){
   }
   parts=[]
   postMessage({type:'complete',blob,bytes:size,frames:video.length,audio:['none','ALAC','AAC-LC'][pcmKind],audioEncoder,
-    encodeMs,writeMs,writes,workerMs:performance.now()-started})
+    encodeMs,writeMs,writes,workerMs:performance.now()-started,
+    ...native&&{nativeGroups:native.groups,nativeTransport:native.transport,backend:'Native Blood AVC + browser composition'}})
 }
 async function cancel(){
+  native?.cancel()
   if(sink)await sink.abort().catch(()=>{})
   if(hw&&hw.state!=='closed')hw.close()
 }
 let queue=Promise.resolve(),stopped=false
 self.onmessage=({data:m})=>{
+  // Abort a running loopback request before waiting behind its frame ack.
+  if(m.type==='native-abort'){native?.cancel();return}
   queue=queue.then(async()=>{
     if(stopped)return
     if(m.type==='start')await start(m)

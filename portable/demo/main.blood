@@ -2,7 +2,7 @@ namespace takefilm
 
 priv struct Problem { message:str }
 priv fn problem(s:str) -> Problem { Problem { message:s.clone() } }
-priv const HELP:str="Usage: take-one-render output.mov|output.mp4 [--vertical | --both] [--seconds 1..60] [--hd] [--serial] [--benchmark-bars] [--cache DIR] [--title TEXT] [--image still.png] [--voice mic.wav] [--captions cues.txt]"
+priv const HELP:str="Usage: take-one-render output.mov|output.mp4 [--vertical | --both] [--seconds 1..60] [--hd] [--serial] [--compressed] [--benchmark-bars] [--cache DIR] [--title TEXT] [--image still.png] [--voice mic.wav] [--captions cues.txt]"
 
 // Read only a bounded, local regular file.
 priv fn input(path:str) -> Vec<u8> needs { std.sys.Fs } fails { Problem } {
@@ -84,6 +84,7 @@ priv fn run(args:[str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     let hd=false
     let bars=false
     let serial=false
+    let compressed=false
     let cache=""
     let sheet=""
     let secs=6u32
@@ -97,6 +98,7 @@ priv fn run(args:[str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
         if args[i]=="--hd" { hd=true; i+=1; continue }
         if args[i]=="--benchmark-bars" { bars=true; i+=1; continue }
         if args[i]=="--serial" { serial=true; i+=1; continue }
+        if args[i]=="--compressed" { compressed=true; i+=1; continue }
         if i+1>=args.len() { fail problem(HELP) }
         let val=args[i+1]
         if val.len()==0 { fail problem(HELP) }
@@ -122,6 +124,7 @@ priv fn run(args:[str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     if both && tall { fail problem("Choose either --both or --vertical.") }
     let stem=dest[0..dest.len()-4]
     let mp4=dest.ends_with(".mp4")
+    if compressed && !mp4 { fail problem("--compressed requires an MP4 output.") }
     let suffix=if mp4 {".mp4"} else {".mov"}
     let other="${stem}-vertical$suffix"
     if both && (std.sys.Fs.exists(other) catch { _ => true }) {
@@ -138,7 +141,7 @@ priv fn run(args:[str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     } else { image.Image { w:0,h:0,pixels:[] } }
     if cache.len()>0 { std.sys.Fs.make_dir_all(cache) catch { _ => fail problem("Cannot create cache directory.") } }
     let photo_id=if photo { std.enc.hex_32(std.crypto.sha256(img.pixels.view_of())) } else { "none" }
-    let settings=Settings { secs,label:move label,photo,hd,bars,serial,cache:move cache,photo_id }
+    let settings=Settings { secs,label:move label,photo,hd,bars,serial,compressed,cache:move cache,photo_id }
     if mp4 {
         render_mp4(dest,tall,settings,img,pcm.view_of(),cues)?
         if both { render_mp4(other,true,settings,img,pcm.view_of(),cues)? }
