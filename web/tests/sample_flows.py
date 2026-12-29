@@ -97,10 +97,11 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     interview = tmp / 'interview.mp4'
     track = tmp / 'part.webm'
     srt = tmp / 'talk.srt'
+    interview_srt = tmp / 'interview.srt'
     script = tmp / 'script.txt'
     obj = tmp / 'part.obj'
-    ff('-f', 'lavfi', '-i', 'color=c=0x1b2838:s=640x360:r=30:d=6',
-       '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=6',
+    ff('-f', 'lavfi', '-i', 'color=c=0x1b2838:s=640x360:r=30:d=16',
+       '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=16',
        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', str(talk))
     ff('-f', 'lavfi', '-i', 'color=c=0x243044:s=640x360:r=30:d=8',
        '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000:duration=8',
@@ -109,6 +110,12 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
        '-vf', "geq=r='if(between(X,80+20*T,170+20*T)*between(Y,140,200),220,34)':g='if(between(X,80+20*T,170+20*T)*between(Y,140,200),40,68)':b='if(between(X,80+20*T,170+20*T)*between(Y,140,200),40,102)'",
        '-c:v', 'libvpx', '-b:v', '1M', str(track))
     srt.write_text(
+        '1\n00:00:00,000 --> 00:00:04,000\nAnd so my fellow Americans\n\n'
+        '2\n00:00:04,000 --> 00:00:08,000\nAsk what you can do\n\n'
+        '3\n00:00:08,000 --> 00:00:12,000\nKeep the country moving\n\n'
+        '4\n00:00:12,000 --> 00:00:16,000\nAsk what you can do for your country\n'
+    )
+    interview_srt.write_text(
         '1\n00:00:00,000 --> 00:00:02,000\nAnd so my fellow Americans\n\n'
         '2\n00:00:02,000 --> 00:00:04,000\nAsk what you can do\n\n'
         '3\n00:00:04,000 --> 00:00:06,000\nKeep the country moving\n'
@@ -186,12 +193,14 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     page.wait_for_selector('#ivFile')
     page.set_input_files('#ivFile', str(interview))
     page.wait_for_function("document.getElementById('ivStatus').textContent.includes('timed SRT')")
-    page.set_input_files('#ivSrt', str(srt))
+    page.set_input_files('#ivSrt', str(interview_srt))
     page.wait_for_function("document.getElementById('ivStatus').textContent.includes('Timed subtitles ready')")
     page.fill('#ivQuery', 'country')
     page.wait_for_selector('[data-range]')
     page.locator('[data-range]').first.click()
     page.click('#ivListen')
+    if page.locator('#ivAck').is_visible():
+        page.check('#ivAck')
     page.click('#ivEdit')
     page.wait_for_function("!document.getElementById('modal').open")
     export_mp4(page, tmp / 'flow3.mp4')
