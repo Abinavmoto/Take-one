@@ -1,0 +1,5 @@
+Package {
+    name:"takeone_studio_avc",entry:"takeone_studio_avc.main",
+    caps:[.Stdio,.Env],
+    deps:[Dep{name:"takeavc",caps:[],allow_ffi:true}]
+}

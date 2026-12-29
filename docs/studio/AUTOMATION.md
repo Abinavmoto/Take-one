@@ -25,7 +25,7 @@ Open the studio over HTTP, for example `python3 -m http.server 8000 --bind 127.0
 | `await takeone.speakScript(script, {voice, captions}?)` | Speak a script locally, place the WAV on the timeline, and add phrase-timed captions unless `captions` is false |
 | `await takeone.transcribe(clipId, {language, apply}?)` | Transcribe an imported audio or video clip locally. Adds editable caption clips unless `apply` is false |
 
-Export defaults match the panel: 1080p, Compact (`compact`) and AAC-LC, the X-ready choice. `short` is 360, 720 or 1080. `mode` is `compact`, `balanced` or `blood`. `download: true` also saves the file. `onProgress({processed, frames, size, elapsed})` runs in the page.
+Export defaults match the panel: 1080p, Compact (`compact`) and AAC-LC, the X-ready choice. `short` is 360, 720 or 1080. `mode` is `compact`, `balanced` or `blood`. The optional [local native encoder](NATIVE.md) also accepts `native` and `native-compressed` for timelines up to 60 seconds; it rejects if the local helper is unavailable. `download: true` also saves the file. `onProgress({processed, frames, size, elapsed})` runs in the page.
 
 Project JSON stores clip ids and media ids, not the original files. Import media again after `loadProject` unless those assets are already in the page.
 
@@ -129,3 +129,5 @@ The test runs the same sequence in headless Chrome and uses ffprobe to confirm H
 ## Limits
 
 The API covers project load, import, clips, keys, part callouts, local voice-over, local transcription and MP4 export. It does not drive recording, Interviews or the 3D designer. `importUrl` can open Transcribe when `opts.transcribe` is true. Direct media URLs follow the browser CORS rules. YouTube and X posts need a relay URL saved in the studio or passed as `opts.relayUrl`. `loadProject` does not embed media bytes. Export still uses the studio renderer, so a missing encoder or a movie over the in-memory download limit rejects with the same message as the export panel. The first `speakScript` or `transcribe` call downloads the matching speech pack; later calls reuse the cache.
+
+For native modes, nativeTransport also reports cachedGroups and cachedFrames from the local server’s bounded in-memory group cache. A digest lookup hit skips uploading the raw group and native encoding; browser composition and SHA-256 hashing still run. The stats include lookupGroups and lookupHits.

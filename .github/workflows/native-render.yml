@@ -1,10 +1,10 @@
 name: Native Blood rendering
 on:
   pull_request:
-    paths: ['portable/**', 'studio/bl/**', 'web/codec/src/**', 'web/mux/**', 'scripts/packages.sh', '.github/workflows/native-render.yml']
+    paths: ['portable/**', 'studio/bl/**', 'web/codec/src/**', 'web/mux/**', 'scripts/**', 'docs/studio/**', 'tests/web/native*', '.github/workflows/native-render.yml']
   push:
     branches: [main]
-    paths: ['portable/**', 'studio/bl/**', 'web/codec/src/**', 'web/mux/**', 'scripts/packages.sh', '.github/workflows/native-render.yml']
+    paths: ['portable/**', 'studio/bl/**', 'web/codec/src/**', 'web/mux/**', 'scripts/**', 'docs/studio/**', 'tests/web/native*', '.github/workflows/native-render.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
       - name: Install native compiler and independent media verification tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y clang lld ffmpeg
+          sudo apt-get install -y clang lld ffmpeg python3-venv
       - name: Fetch checksum-pinned Blood 0.0.23
         run: |
           set -euo pipefail
@@ -35,4 +35,18 @@ jobs:
           bash portable/build.sh --test
           TAKE_ONE_MINUTE=1 python3 portable/test_export.py
           python3 portable/test_fast.py
+          python3 tests/web/native_cache_test.py
           node web/codec/check.mjs
+          node web/codec/quality.mjs
+      - name: Verify local Studio native export in headless Chromium
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install playwright==1.62.0
+          export CHROMIUM="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$CHROMIUM" ]; then
+            "$RUNNER_TEMP/venv/bin/python" -m playwright install --with-deps chromium
+            export CHROMIUM="$("$RUNNER_TEMP/venv/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          fi
+          "$RUNNER_TEMP/venv/bin/python" tests/web/native_export.py
+          "$RUNNER_TEMP/venv/bin/python" tests/web/export_default.py

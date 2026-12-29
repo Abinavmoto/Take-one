@@ -59,3 +59,48 @@ To reproduce this second fixture independently:
 ~~~sh
 python3 portable/bench/gear.py --takeone studio/target/take-one-render --out gear-results.json
 ~~~
+
+
+## Optional native compression · 29 December 2026
+
+Three alternating cold runs for each mode on the same synthetic bars and slider-crank scenes. The compressed H.264 path uses Blood's reconstructed reference prediction; exact mode is unchanged. All 1,800 frames independently decoded. Repeated files within each mode matched byte-for-byte; slider PCM matched exactly.
+
+| Scene | Exact size / median time | Compressed size / median time | Reduction | PSNR / SSIM |
+|---|---:|---:|---:|---:|
+| Bars | 38.48 MB / 4.019 s | 14.42 MB / 6.552 s | 62.5% | 64.15 dB / 0.999798 |
+| Slider-crank | 469.46 MB / 14.829 s | 138.54 MB / 14.559 s | 70.5% | 54.40 dB / 0.998124 |
+
+Shared CPU load varied across runs, including concurrent development tests. This establishes a size and measured quality tradeoff, not a compression throughput advantage over exact. These files remain relatively large for conventional social delivery. Raw per-run timings and digests: [compression-results.json](compression-results.json).
+
+~~~sh
+python3 portable/bench/compression.py --takeone studio/target/take-one-render --runs 3 --out compression-results.json
+~~~
+
+Browser and native compression share the same Blood AVC source. The shipped browser module also passed its existing independent predictive-quality fixtures; no codec source or WASM binary change was needed.
+
+
+## Actual imported-timeline Studio export · 29 December 2026
+
+Separate end-to-end workload: two original procedural VP9 video tracks (one used as an inset), a one-second caption, and six stereo WAV timing pulses. The browser imports the videos and composes the actual timeline at 1920×1080, 30fps. Every resulting 180-frame MP4 decoded independently, exact PCM matched the WAV, and the exact native and browser video had identical decoded YUV samples (infinite PSNR). One cold observation per mode and one warm/edit observation on a shared CPU host; elapsed wall time includes downloadable file creation, not independent verification.
+
+| Studio export | Wall seconds | MP4 size | Native cached frames |
+|---|---:|---:|---:|
+| Browser Exact | **10.78** | 35.24 MB | — |
+| Browser Compressed | **5.67** | 4.49 MB | — |
+| Native Exact, cold | 20.78 | 36.99 MB | 0 |
+| Native Compressed, cold | 33.34 | 8.32 MB | 0 |
+| Native Compressed, unchanged | 18.36 | 8.32 MB | **180/180** |
+| Native Compressed, changed caption | 23.75 | 8.32 MB | **132/180** |
+| Browser Exact, changed caption | 10.75 | 35.24 MB | — |
+
+Native Compressed decoded PSNR/SSIM versus the same Browser Exact reference were 57.40 dB / 0.998958; its unchanged MP4 was byte-identical. Browser Compressed was 55.67 dB / 0.998340. The unchanged native edit uploaded just 384 bytes of SHA-256 digests instead of 1,492,992,000 raw RGBA bytes (encoded responses are not included). The caption edit uploaded 398,131,584 input bytes and rendered only the affected AVC groups, reusing the other 132 frames. The browser must still compose and hash the timeline.
+
+The native Studio export is **not faster than the browser on this fixture**. Loopback transfer, composition, group hashing, and frequent keyframes remain costly. Smaller native standalone files and the earlier 2.06-second graphics benchmark are separate facts, not full-editor speed claims. Compact remains the default; native is opt-in and experimental. This is a generated input file, not a physical camera or a production footage claim.
+
+Reproduce (test dependencies: Python Pillow, Playwright, Chromium, FFmpeg and FFprobe; no external media):
+
+~~~sh
+CHROMIUM=/path/to/chromium python3 portable/bench/workspace.py   --native-encoder studio/target/take-one-studio-avc --seconds 6 --size 1080   --out workspace-results.json
+~~~
+
+[Raw per-mode timings, quality and transfer/cache evidence](workspace-results.json) · [Native Studio documentation](../../docs/studio/NATIVE.md)

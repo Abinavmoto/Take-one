@@ -6,6 +6,7 @@ import {FPS,duration,hasSavedView} from './edit.js'
 import {prepare,draw,mix,stopSound,media} from './media.js'
 import {adaptAspect} from './framing.js'
 import {meshFor} from './solid.js'
+import {isNativeMode,nativeCapability} from './native-avc.js'
 
 // Render at delivery resolution, independent of the CSS size, preview scale or
 // monitor refresh rate. Keep at most two unacknowledged frames in flight.
@@ -16,11 +17,20 @@ export async function render(p,{short=1080,mode='blood',audio='aac',file=null,au
   }
   const start=performance.now(),frames=duration(p),long=short*16/9
   const [width,height]=p.tall?[short,long]:[long,short]
+  let nativeCache=false
+  if(isNativeMode(mode)){
+    const capability=await nativeCapability()
+    if(!capability)throw Error('Native Blood export needs the local Studio launcher and compiled encoder. Choose a browser encoder to retry.')
+    nativeCache=capability.cacheModes?.includes(mode==='native-compressed'?'balanced':'exact')===true
+    if(frames>capability.maxFrames)throw Error('Native Blood export currently supports timelines up to 60 seconds. Choose a browser encoder for longer edits.')
+  }
   const canvas=document.createElement('canvas')
   canvas.width=width; canvas.height=height
   const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:mode!=='compact'})
   const worker=new Worker(new URL('./export-worker.js',import.meta.url),{type:'module'})
   let error,drawMs=0,seekMs=0,done=false
+  const abortNative=()=>{if(isNativeMode(mode))worker.postMessage({type:'native-abort'})}
+  signal?.addEventListener('abort',abortNative,{once:true})
   const queue=[],pool=videoPool()
   function failed(e){
     error=e
@@ -43,7 +53,8 @@ export async function render(p,{short=1080,mode='blood',audio='aac',file=null,au
   const ack=m=>progress({...m,frames,elapsed:performance.now()-start})
   try{
     stopSound(); signal?.throwIfAborted()
-    await post({type:'start',width,height,fps:FPS,mode,audio,frames,file,accelerated:/webgl|webgpu/i.test(gpuStatus())})
+    await post({type:'start',width,height,fps:FPS,mode,audio,frames,file,nativeCache,accelerated:/webgl|webgpu/i.test(gpuStatus())})
+    signal?.throwIfAborted()
     const pcm=await mix(p,audioSources)
     let prev
     for(let i=0;i<frames;i++){
@@ -64,9 +75,14 @@ export async function render(p,{short=1080,mode='blood',audio='aac',file=null,au
     }
     ack(await prev); signal?.throwIfAborted()
     const result=await post({type:'finish',pcm},pcm?[pcm]:[])
+    if(isNativeMode(mode))ack({...result,processed:frames,size:result.bytes})
     done=true
     return {...result,sequentialFrames:pool.decoded,drawMs,seekMs,width,height,elapsed:performance.now()-start}
+  }catch(e){
+    signal?.throwIfAborted()
+    throw e
   }finally{
+    signal?.removeEventListener('abort',abortNative)
     if(!done&&!error)try{await post({type:'cancel'})}catch{}
     pool.close()
     worker.terminate()
@@ -200,7 +216,9 @@ export function exportPanel({p,modal,title,close,refresh,esc},benchmark=false){
   const estimate=()=>{
     const time=benchmark?+get('benchLength').value:duration(p)/FPS
     const s=+get('size').value
-    get('note').textContent=get('encoder').value==='balanced'?
+    get('note').textContent=isNativeMode(get('encoder').value)?
+      'Experimental native Blood encodes the existing browser-composited frames through the local launcher; nothing leaves this computer. '+(get('encoder').value==='native'?'Exact YUV master; large files. ':'Compressed H.264; more CPU work, smaller files. ')+'Up to 60 seconds. Total export time also depends on footage and scene composition.':
+      get('encoder').value==='balanced'?
       'Blood compresses changes between frames on your device. More CPU time, smaller files than Exact YUV. Allow space for up to '+mb(time*96e6*(s/1080)**2)+'. For X and social video, choose Compact.':
       get('encoder').value==='blood'?
       'A master copy. Blood WebAssembly encodes exact 4:2:0 video locally. Full motion can use up to about '+mb(time*96e6*(s/1080)**2)+' here. Not for upload. For sharing, choose Compact.':
@@ -209,6 +227,17 @@ export function exportPanel({p,modal,title,close,refresh,esc},benchmark=false){
       ' Audio is AAC-LC, 192 kbps stereo, from your browser’s encoder where it has one, otherwise from Blood.':
       ' ALAC audio is lossless but X and many players reject it.'
   }
+  // The static GitHub Pages Studio has no native service. Discover only the
+  // fixed local launcher, and preserve the selected Compact default.
+  const encoder=get('encoder')
+  nativeCapability().then(cap=>{
+    if(!cap||!modal.open||get('encoder')!==encoder)return
+    if(!benchmark&&duration(p)>cap.maxFrames)return
+    for(const [value,label] of [['native','Native Blood (experimental) · Exact YUV'],['native-compressed','Native Blood (experimental) · Compressed H.264']]){
+      const option=document.createElement('option')
+      option.value=value;option.textContent=label;encoder.append(option)
+    }
+  })
   estimate();get('size').onchange=get('encoder').onchange=get('audio').onchange=estimate
   get('cancel').onclick=close
   get('run').onclick=async()=>{
@@ -243,11 +272,11 @@ export function exportPanel({p,modal,title,close,refresh,esc},benchmark=false){
       }
       const rate=r.frames*1000/r.elapsed
       const stats=document.createElement('p')
-      stats.textContent=gpuStatus()+' scene · '+rate.toFixed(2)+' fps rendered · '+(r.frames/FPS*1000/r.elapsed).toFixed(2)+'× real time'
+      stats.textContent=(r.backend||gpuStatus()+' scene')+' · '+rate.toFixed(2)+' fps rendered · '+(r.frames/FPS*1000/r.elapsed).toFixed(2)+'× real time'
       get('done').parentElement.before(stats)
       if(benchmark){
         const {blob,...report}=r
-        Object.assign(report,{mode,backend:gpuStatus(),fps:rate,timelineFPS:FPS,directToDisk:!!file})
+        Object.assign(report,{mode,backend:r.backend||gpuStatus(),fps:rate,timelineFPS:FPS,directToDisk:!!file})
         const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
         const link=document.createElement('a')
         link.id='benchReport';link.href=url;link.download=name.replace('.mp4','.json')

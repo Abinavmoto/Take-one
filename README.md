@@ -29,6 +29,19 @@ A separate 60-second native slider-crank export with captions and audio took **6
 
 [Method, limits, reproduction and raw data](portable/bench/README.md) · [Native renderer usage](portable/README.md)
 
+### Native compression · 60-second 1080p30 exports
+
+Blood's optional native predictive H.264 mode reduces file size while preserving the exact-YUV master option. Three alternating cold runs per mode on a shared CPU host.
+
+| Scene | Exact native file | Compressed native file | Reduction | Decoded quality vs Exact |
+| --- | ---: | ---: | ---: | ---: |
+| Matched animated bars | 38.48 MB | **14.42 MB** | **62.5%** | 64.15 dB PSNR · 0.999798 SSIM |
+| Slider-crank + captions + audio | 469.46 MB | **138.54 MB** | **70.5%** | 54.40 dB PSNR · 0.998124 SSIM |
+
+All 1,800 frames were independently decoded in each scene; the audio timing samples were identical. Compression is lossy video, not a byte-identical master, and these files are still larger than optimized delivery encoders. The shared-host timings varied: medians were 4.02/6.55 s exact/compressed for bars and 14.83/14.56 s for slider-crank. See [raw results and reproduction](portable/bench/compression-results.json).
+
+The [local Studio](docs/studio/NATIVE.md) also offers experimental native Exact and Compressed AVC export for its existing rendered timeline (footage, overlays, captions and audio), up to 60 seconds. It retains browser composition and audio/mux logic. In a real six-second, two-video synthetic timeline, native compressed re-export reused all 180 frames and uploaded only 384 bytes of digests, but it was still slower end to end than browser compression. Compact remains the default. [Matched Studio workload and measured times](portable/bench/workspace-results.json).
+
 ### Blood AVC encoder · 1080p30 · CPU only
 
 | 30-frame workload | Median encoding time | Median processing fps | FPS range (10 runs) | H.264 bytes |

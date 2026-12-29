@@ -1,0 +1,106 @@
+// Browser-composited timeline frame bridge. Encoding and AVC profile
+// selection use Blood, not a subprocess media codec or approximated timeline.
+namespace takeone_studio_avc
+
+priv struct Problem { message:str }
+priv fn fail_message(s:str)->Problem { Problem {message:s.clone()} }
+
+priv fn number(s:str)->u32 fails { Problem } {
+    if s.len()==0 || s.len()>5 { fail fail_message("Invalid integer.") }
+    let n=0u32
+    for i in 0..s.len() {
+        if s.byte(i)<48 || s.byte(i)>57 { fail fail_message("Invalid integer.") }
+        n=n*10+s.byte(i).to_u32()-48
+    }
+    n
+}
+
+priv fn dimensions(w:u32,h:u32)->bool {
+    (w==640 && h==360)||(w==360 && h==640)||
+    (w==1280 && h==720)||(w==720 && h==1280)||
+    (w==1920 && h==1080)||(w==1080 && h==1920)
+}
+
+priv fn input(limit:u64)->Vec<u8> needs { std.sys.Stdio } fails { Problem } {
+    let raw=std.sys.Stdio.read_all_bytes(limit+1) catch { _ => fail fail_message("Cannot read native input.") }
+    if raw.len()==0 || raw.len()>limit { fail fail_message("Invalid input length.") }
+    raw.into_vec()
+}
+
+priv fn output(data:[u8]) needs { std.sys.Stdio } fails { Problem } {
+    std.sys.Stdio.write_out(data) catch { _ => fail fail_message("Cannot write native output.") }
+}
+
+priv fn encode(w:u32,h:u32,count:u32,alternate:u32,compressed:bool)
+  needs { std.sys.Stdio } fails { Problem } {
+    if count==0 || count>30 || alternate>1 { fail fail_message("Invalid frame group.") }
+    let rgba=w.to_u64()*h.to_u64()*4
+    let bytes=rgba*count.to_u64()
+    if bytes>134217728 { fail fail_message("Frame group exceeds 128 MiB.") }
+    let frames=input(bytes)?
+    if frames.len()!=bytes { fail fail_message("Incomplete RGBA frames.") }
+    let blocks=((w.to_u64()+15)/16)*((h.to_u64()+15)/16)
+    let extra=if compressed {blocks*384} else {0u64}
+    let prev=Vec.filled<u8>(rgba+extra,0u8)
+    let buf=Vec.filled<u8>(blocks*400+(if compressed {4224u64} else {128u64}),0u8)
+    let body:Vec<u8>=[]
+    for i in 0..count {
+        let at=i.to_u64()*rgba
+        let frame=frames[at..at+rgba]
+        let n=takeavc.avc_encode(frame,mut prev,mut buf,w,h,i,alternate+1)
+        if n<5 || n.to_u64()>buf.len() ||
+           std.bytes.load_u32_be(buf.view_of(),0).to_u64()+4!=n.to_u64() ||
+           (buf[4]&31)!=(if i==0 {5u8} else {1u8}) {
+            fail fail_message("Blood rejected a native frame.")
+        }
+        body.push_bytes(buf[0..n.to_u64()])
+        // The compressed mode stores a reconstructed reference after RGBA.
+        // Preserve that suffix, as the browser's native-compatible binding does.
+        prev.copy_from_slice(0,frame,0,rgba)
+    }
+    output(body.view_of())?
+}
+
+priv fn config(w:u32,h:u32) needs { std.sys.Stdio } fails { Problem } {
+    let sizes=input(7200)?
+    if sizes.len()%4!=0 { fail fail_message("Incomplete sample sizes.") }
+    let rolling=0u64
+    let peak=0u64
+    for i in 0..sizes.len()/4 {
+        let n=std.bytes.load_u32_le(sizes.view_of(),i*4)&0x7fffffffu32
+        if n<5 || n>4_000_000 { fail fail_message("Invalid sample size.") }
+        rolling+=n.to_u64()
+        if i>=30 { rolling-=(std.bytes.load_u32_le(sizes.view_of(),(i-30)*4)&0x7fffffffu32).to_u64() }
+        peak=std.num.max<u64>(peak,rolling)
+    }
+    let bits=peak*8
+    let level=if bits<=50_000_000 {41u32} else if bits<=135_000_000 {50u32} else if bits<=240_000_000 {51u32} else if bits<=480_000_000 {61u32} else {62u32}
+    let cfg=Vec.filled<u8>(128,0u8)
+    let n=takeavc.avc_config(mut cfg,w,h,30,level)
+    if n==0 || n.to_u64()>cfg.len() { fail fail_message("Cannot create the AVC record.") }
+    output(cfg[0..n.to_u64()])?
+}
+
+priv fn run(args:[str]) needs { std.sys.Stdio } fails { Problem } {
+    if args.len()!=6 && args.len()!=3 { fail fail_message("Invalid native Studio encoder request.") }
+    let w=number(args[1])?
+    let h=number(args[2])?
+    if !dimensions(w,h) { fail fail_message("Invalid Studio resolution.") }
+    if args[0]=="encode" && args.len()==6 {
+        if args[5]!="exact" && args[5]!="balanced" { fail fail_message("Invalid native AVC mode.") }
+        encode(w,h,number(args[3])?,number(args[4])?,args[5]=="balanced")?
+    } else if args[0]=="config" && args.len()==3 {
+        config(w,h)?
+    } else { fail fail_message("Invalid native Studio encoder request.") }
+}
+
+pub fn main()->u8 {
+    provide { std.sys.Host } {
+        let args=std.os.args()
+        if args.len()==1 && args[0]=="--version" {
+            std.sys.Stdio.eprintln("take-one-studio-avc/2")
+            return 0u8
+        }
+        try { run(args.view_of())?; 0u8 } catch { Problem {message}=>{ std.sys.Stdio.eprintln(message); 1u8 } }
+    }
+}

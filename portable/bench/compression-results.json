@@ -1,0 +1,233 @@
+{
+  "machine": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "logical_cpus": 9,
+  "scenes": "Same bars and slider-crank fixtures as portable/bench; 1920x1080 30 fps 1800 frames, no cache.",
+  "results": {
+    "bars": {
+      "runs": {
+        "exact": [
+          {
+            "seconds": 4.019,
+            "bytes": 38481563,
+            "sampled_sum_rss_bytes": 117198848,
+            "stream": {
+              "codec_name": "h264",
+              "width": 1920,
+              "height": 1080,
+              "pix_fmt": "yuv420p",
+              "r_frame_rate": "30/1",
+              "duration": "60.000000",
+              "nb_frames": "1800"
+            },
+            "sha256": "365278332fc2b5583c7a4be5b5e06da1f3954220b21fb8f805e7d3a2a71787cc"
+          },
+          {
+            "seconds": 3.878,
+            "bytes": 38481563,
+            "sampled_sum_rss_bytes": 132890624,
+            "stream": {
+              "codec_name": "h264",
+              "width": 1920,
+              "height": 1080,
+              "pix_fmt": "yuv420p",
+              "r_frame_rate": "30/1",
+              "duration": "60.000000",
+              "nb_frames": "1800"
+            },
+            "sha256": "365278332fc2b5583c7a4be5b5e06da1f3954220b21fb8f805e7d3a2a71787cc"
+          },
+          {
+            "seconds": 6.673,
+            "bytes": 38481563,
+            "sampled_sum_rss_bytes": 127754240,
+            "stream": {
+              "codec_name": "h264",
+              "width": 1920,
+              "height": 1080,
+              "pix_fmt": "yuv420p",
+              "r_frame_rate": "30/1",
+              "duration": "60.000000",
+              "nb_frames": "1800"
+            },
+            "sha256": "365278332fc2b5583c7a4be5b5e06da1f3954220b21fb8f805e7d3a2a71787cc"
+          }
+        ],
+        "compressed": [
+          {
+            "seconds": 6.552,
+            "bytes": 14417417,
+            "sampled_sum_rss_bytes": 133595136,
+            "stream": {
+              "codec_name": "h264",
+              "width": 1920,
+              "height": 1080,
+              "pix_fmt": "yuv420p",
+              "r_frame_rate": "30/1",
+              "duration": "60.000000",
+              "nb_frames": "1800"
+            },
+            "sha256": "4d01dc6eee7af60cf1b105b945e53206ddb9f80775c90b0e89dbb9261206310e"
+          },
+          {
+            "seconds": 6.396,
+            "bytes": 14417417,
+            "sampled_sum_rss_bytes": 133840896,
+            "stream": {
+              "codec_name": "h264",
+              "width": 1920,
+              "height": 1080,
+              "pix_fmt": "yuv420p",
+              "r_frame_rate": "30/1",
+              "duration": "60.000000",
+              "nb_frames": "1800"
+            },
+            "sha256": "4d01dc6eee7af60cf1b105b945e53206ddb9f80775c90b0e89dbb9261206310e"
+          },
+          {
+            "seconds": 6.622,
+            "bytes": 14417417,
+            "sampled_sum_rss_bytes": 133492736,
+            "stream": {
+              "codec_name": "h264",
+              "width": 1920,
+              "height": 1080,
+              "pix_fmt": "yuv420p",
+              "r_frame_rate": "30/1",
+              "duration": "60.000000",
+              "nb_frames": "1800"
+            },
+            "sha256": "4d01dc6eee7af60cf1b105b945e53206ddb9f80775c90b0e89dbb9261206310e"
+          }
+        ]
+      },
+      "medians_seconds": {
+        "exact": 4.019,
+        "compressed": 6.552
+      },
+      "bytes": {
+        "exact": 38481563,
+        "compressed": 14417417
+      },
+      "size_ratio": 2.669102447407882,
+      "quality_vs_exact_decoded_yuv420": {
+        "decoded_frames": 1800,
+        "psnr_db": 64.145533,
+        "ssim": 0.999798
+      },
+      "exact_pcm_verified": false
+    },
+    "slider_crank": {
+      "runs": {
+        "exact": [
+          {
+            "seconds": 14.829,
+            "bytes": 469461550,
+            "sampled_sum_rss_bytes": 1122713600,
+            "stream": {
+              "codec_name": "h264",
+              "width": 1920,
+              "height": 1080,
+              "pix_fmt": "yuv420p",
+              "r_frame_rate": "30/1",
+              "duration": "60.000000",
+              "nb_frames": "1800"
+            },
+            "sha256": "bd59110e707698f81b662b2b23c864261d37d76bbb0fe51a283c55708cf71bf5"
+          },
+          {
+            "seconds": 13.268,
+            "bytes": 469461550,
+            "sampled_sum_rss_bytes": 1106493440,
+            "stream": {
+              "codec_name": "h264",
+              "width": 1920,
+              "height": 1080,
+              "pix_fmt": "yuv420p",
+              "r_frame_rate": "30/1",
+              "duration": "60.000000",
+              "nb_frames": "1800"
+            },
+            "sha256": "bd59110e707698f81b662b2b23c864261d37d76bbb0fe51a283c55708cf71bf5"
+          },
+          {
+            "seconds": 16.133,
+            "bytes": 469461550,
+            "sampled_sum_rss_bytes": 1123504128,
+            "stream": {
+              "codec_name": "h264",
+              "width": 1920,
+              "height": 1080,
+              "pix_fmt": "yuv420p",
+              "r_frame_rate": "30/1",
+              "duration": "60.000000",
+              "nb_frames": "1800"
+            },
+            "sha256": "bd59110e707698f81b662b2b23c864261d37d76bbb0fe51a283c55708cf71bf5"
+          }
+        ],
+        "compressed": [
+          {
+            "seconds": 19.095,
+            "bytes": 138542571,
+            "sampled_sum_rss_bytes": 425644032,
+            "stream": {
+              "codec_name": "h264",
+              "width": 1920,
+              "height": 1080,
+              "pix_fmt": "yuv420p",
+              "r_frame_rate": "30/1",
+              "duration": "60.000000",
+              "nb_frames": "1800"
+            },
+            "sha256": "fa460d590b754627d63cd13b06427703c5a5bf3b884774e34bae072f4575994a"
+          },
+          {
+            "seconds": 14.559,
+            "bytes": 138542571,
+            "sampled_sum_rss_bytes": 427114496,
+            "stream": {
+              "codec_name": "h264",
+              "width": 1920,
+              "height": 1080,
+              "pix_fmt": "yuv420p",
+              "r_frame_rate": "30/1",
+              "duration": "60.000000",
+              "nb_frames": "1800"
+            },
+            "sha256": "fa460d590b754627d63cd13b06427703c5a5bf3b884774e34bae072f4575994a"
+          },
+          {
+            "seconds": 13.627,
+            "bytes": 138542571,
+            "sampled_sum_rss_bytes": 429981696,
+            "stream": {
+              "codec_name": "h264",
+              "width": 1920,
+              "height": 1080,
+              "pix_fmt": "yuv420p",
+              "r_frame_rate": "30/1",
+              "duration": "60.000000",
+              "nb_frames": "1800"
+            },
+            "sha256": "fa460d590b754627d63cd13b06427703c5a5bf3b884774e34bae072f4575994a"
+          }
+        ]
+      },
+      "medians_seconds": {
+        "exact": 14.829,
+        "compressed": 14.559
+      },
+      "bytes": {
+        "exact": 469461550,
+        "compressed": 138542571
+      },
+      "size_ratio": 3.388572527645672,
+      "quality_vs_exact_decoded_yuv420": {
+        "decoded_frames": 1800,
+        "psnr_db": 54.39925,
+        "ssim": 0.998124
+      },
+      "exact_pcm_verified": true
+    }
+  }
+}
