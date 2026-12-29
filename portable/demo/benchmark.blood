@@ -1,0 +1,15 @@
+namespace takefilm
+
+// Independent shared synthetic workload. Geometry is in 640x360 logical
+// pixels, multiplied by three by the portable renderer. No external media.
+priv fn bars_scene(mut p:bl.Pen,n:u32) {
+    p.fill(bl.rgb(0x101416))
+    p.box(x:32.0,y:32.0,w:576.0,h:48.0,color:bl.rgb(0x304050))
+    p.box(x:32.0,y:96.0,w:576.0,h:216.0,color:bl.rgb(0x202830))
+    for i in 0..24u32 {
+        let x=(48+i*23).to_f32()
+        let h=(20+((n+i*17)%160)).to_f32()
+        p.box(x:x,y:288.0-h,w:16.0,h:h,color:bl.rgb(0x7ce2da))
+    }
+    p.box(x:32.0+(n%120).to_f32()*4.0,y:56.0,w:48.0,h:12.0,color:bl.rgb(0xff593d))
+}

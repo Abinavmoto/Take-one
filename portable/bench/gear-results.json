@@ -1,0 +1,77 @@
+{
+  "runs": {
+    "cold": {
+      "seconds": 6.651,
+      "bytes": 469461550,
+      "sampled_sum_rss_bytes": 1094770688,
+      "stream": {
+        "codec_name": "h264",
+        "width": 1920,
+        "height": 1080,
+        "pix_fmt": "yuv420p",
+        "r_frame_rate": "30/1",
+        "duration": "60.000000",
+        "nb_frames": "1800"
+      }
+    },
+    "warm": {
+      "seconds": 1.433,
+      "bytes": 469461550,
+      "sampled_sum_rss_bytes": 1051865088,
+      "stream": {
+        "codec_name": "h264",
+        "width": 1920,
+        "height": 1080,
+        "pix_fmt": "yuv420p",
+        "r_frame_rate": "30/1",
+        "duration": "60.000000",
+        "nb_frames": "1800"
+      }
+    },
+    "caption_edit": {
+      "seconds": 1.468,
+      "bytes": 469469642,
+      "sampled_sum_rss_bytes": 1061138432,
+      "stream": {
+        "codec_name": "h264",
+        "width": 1920,
+        "height": 1080,
+        "pix_fmt": "yuv420p",
+        "r_frame_rate": "30/1",
+        "duration": "60.000000",
+        "nb_frames": "1800"
+      }
+    },
+    "fresh_edit": {
+      "seconds": 5.78,
+      "bytes": 469469642,
+      "sampled_sum_rss_bytes": 1097867264,
+      "stream": {
+        "codec_name": "h264",
+        "width": 1920,
+        "height": 1080,
+        "pix_fmt": "yuv420p",
+        "r_frame_rate": "30/1",
+        "duration": "60.000000",
+        "nb_frames": "1800"
+      }
+    }
+  },
+  "sha256": {
+    "cold": "bd59110e707698f81b662b2b23c864261d37d76bbb0fe51a283c55708cf71bf5",
+    "warm": "bd59110e707698f81b662b2b23c864261d37d76bbb0fe51a283c55708cf71bf5",
+    "caption_edit": "b1b3891c442ad950649312548b3e018a575f758faf332d6a87be37b1e5c233c7",
+    "fresh_edit": "b1b3891c442ad950649312548b3e018a575f758faf332d6a87be37b1e5c233c7"
+  },
+  "date": "2026-12-29 IST",
+  "scene": "Portable slider-crank demo, 60 seconds, 1920x1080, 30 fps, three caption intervals and 12 stereo timing pulses, exact H264 with ALAC",
+  "verified": {
+    "pcm_all_samples_exact": true,
+    "full_decode_cold_and_caption_edit": true,
+    "identical_warm_sha256": true,
+    "identical_fresh_edit_sha256": true,
+    "changed_caption_frames_rendered": 30,
+    "changed_caption_frames_reused": 1770
+  },
+  "limits": "One run per condition, different scene from browser drive gear benchmark and Scar bars."
+}

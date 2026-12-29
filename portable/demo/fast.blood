@@ -1,0 +1,97 @@
+namespace takefilm
+
+priv struct Settings {
+    secs:u32
+    label:str
+    photo:bool
+    hd:bool
+    bars:bool
+    serial:bool
+    cache:str
+    photo_id:str
+}
+priv struct FrameJob {
+    frame:u32
+    key:str
+    old:Vec<u8>
+}
+priv struct FrameResult {
+    key:str
+    jpeg:Vec<u8>
+    reused:bool
+    error:str
+}
+
+priv fn active_cue(cues:Cues,t:f32) -> str {
+    for row in cues.rows {
+        if t<row.start { break }
+        if t<row.end { return "${row.first.len()}:${row.first}${row.focus.len()}:${row.focus}${row.last.len()}:${row.last}" }
+    }
+    ""
+}
+
+priv fn frame_key(s:Settings,cues:Cues,img:image.Image,w:u32,h:u32,fps:u32,frame:u32) -> str {
+    let cue=active_cue(cues,frame.to_f32()/fps.to_f32())
+    let key="$CACHE_VERSION|$w|$h|$fps|${s.bars}|${s.secs}|$frame|${s.label.len()}:${s.label}|${img.w}|${img.h}|${s.photo_id}|$cue"
+    std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(key).view_of()))
+}
+
+// The cache stores the content digest ahead of the JPEG. A truncated or
+// changed file is a miss. The cache directory is local, explicit and trusted.
+priv fn cache_read(dir:str,key:str) -> Vec<u8> needs { std.sys.Fs } {
+    let path=std.path.join(dir,"$key.frame")
+    let st=std.sys.Fs.lstat(path) catch { _ => return [] }
+    if !(st.kind is .File) || st.len<36 || st.len>134_217_728 { return [] }
+    let data=std.sys.Fs.read(path) catch { _ => return [] }
+    if data.len()<36 || data.len()>134_217_728 { return [] }
+    let sum=std.crypto.sha256(data[32..data.len()])
+    for i in 0..32u64 { if data[i]!=sum[i] { return [] } }
+    let body:Vec<u8>=[]
+    body.push_bytes(data[32..data.len()])
+    move body
+}
+
+priv fn cache_write(dir:str,key:str,jpg:[u8]) needs { std.sys.Fs } fails { Problem } {
+    if jpg.len()>134_217_696 { return }
+    let data:Vec<u8>=[]
+    let sum=std.crypto.sha256(jpg)
+    for v in sum { data.push(v) }
+    data.push_bytes(jpg)
+    std.sys.Fs.write_atomic(std.path.join(dir,"$key.frame"),data.view_of()) catch { _ => fail problem("Cannot write frame cache.") }
+}
+
+// Geometry is authored at 640x360; the native rasterizer draws the same
+// commands at 3x without upscaling pixels. Cover only the demo's primitives.
+priv fn scale_pen(mut p:bl.Pen,scale:f32) {
+    p.w*=scale; p.h*=scale
+    for i in 0..p.shapes.len() {
+        let s=p.shapes[i]
+        s.x*=scale; s.y*=scale; s.w*=scale; s.h*=scale
+        if s.kind==bl.LINE || s.kind==bl.CIRCLE || s.kind==bl.BOX { s.round*=scale; s.e*=scale }
+        if s.kind==bl.TEXT { s.round*=scale; s.e*=scale }
+        p.shapes[i]=s
+    }
+}
+
+priv fn draw_pixels(settings:Settings,img:image.Image,cues:Cues,w:u32,h:u32,fps:u32,frame:u32) -> Vec<u8> fails { Problem } {
+    let t=frame.to_f32()/fps.to_f32()
+    let scale=if settings.hd {3.0f32} else {1.0f32}
+    let pen=bl.pen([t,settings.secs.to_f32(),w.to_f32()/scale,h.to_f32()/scale],[])
+    if settings.bars { bars_scene(mut pen,frame) }
+    else { draw(mut pen,settings.label,settings.photo); draw_cues(mut pen,cues,t) }
+    if settings.hd { scale_pen(mut pen,scale) }
+    let rgba=raster.render(pen) catch { raster.Error {detail} => fail problem(detail) }
+    if settings.photo { composite(mut rgba,img,w,h,t/settings.secs.to_f32()) }
+    move rgba
+}
+
+priv fn draw_frame(settings:Settings,img:image.Image,cues:Cues,w:u32,h:u32,fps:u32,frame:u32) -> Vec<u8> fails { Problem } {
+    let rgba=draw_pixels(settings,img,cues,w,h,fps,frame)?
+    image.jpeg_encode(image.Image {w,h,pixels:move rgba},90) catch { _ => fail problem("JPEG encoding failed.") }
+}
+
+priv fn make_frame(j:FrameJob,s:Settings,img:image.Image,cues:Cues,w:u32,h:u32,fps:u32)->FrameResult {
+    if j.old.len()>0 { return FrameResult {key:j.key.clone(),jpeg:j.old.clone(),reused:true,error:""} }
+    let jpeg=draw_frame(s,img,cues,w,h,fps,j.frame) catch { Problem {message} => return FrameResult {key:j.key.clone(),jpeg:[],reused:false,error:message} }
+    FrameResult {key:j.key.clone(),jpeg:move jpeg,reused:false,error:""}
+}

@@ -1,0 +1,38 @@
+name: Native Blood rendering
+on:
+  pull_request:
+    paths: ['portable/**', 'studio/bl/**', 'web/codec/src/**', 'web/mux/**', 'scripts/packages.sh', '.github/workflows/native-render.yml']
+  push:
+    branches: [main]
+    paths: ['portable/**', 'studio/bl/**', 'web/codec/src/**', 'web/mux/**', 'scripts/packages.sh', '.github/workflows/native-render.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Install native compiler and independent media verification tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clang lld ffmpeg
+      - name: Fetch checksum-pinned Blood 0.0.23
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/blood"
+          cd "$RUNNER_TEMP/blood"
+          curl -fLsS --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o blood.tar.gz
+          echo '22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  blood.tar.gz' | sha256sum -c -
+          tar xzf blood.tar.gz
+          echo "BLOOD=$RUNNER_TEMP/blood/blood" >> "$GITHUB_ENV"
+      - name: Native unit and end-to-end tests
+        run: |
+          set -euo pipefail
+          bash portable/build.sh --test
+          TAKE_ONE_MINUTE=1 python3 portable/test_export.py
+          python3 portable/test_fast.py
+          node web/codec/check.mjs

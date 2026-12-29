@@ -1,0 +1,208 @@
+{
+  "scene": "24 animated bars, two solid panels, moving marker; 1920x1080, 1800 frames, no audio; CPU-only",
+  "machine": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "logical_cpus": 9,
+  "rss": "sum of process-tree RSS sampled every 20ms; shared pages may be counted more than once",
+  "runs": {
+    "takeone_serial": [
+      {
+        "seconds": 3.219,
+        "bytes": 38481563,
+        "sampled_sum_rss_bytes": 124219392,
+        "stream": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "30/1",
+          "duration": "60.000000",
+          "nb_frames": "1800"
+        }
+      },
+      {
+        "seconds": 3.318,
+        "bytes": 38481563,
+        "sampled_sum_rss_bytes": 121761792,
+        "stream": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "30/1",
+          "duration": "60.000000",
+          "nb_frames": "1800"
+        }
+      },
+      {
+        "seconds": 3.35,
+        "bytes": 38481563,
+        "sampled_sum_rss_bytes": 122245120,
+        "stream": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "30/1",
+          "duration": "60.000000",
+          "nb_frames": "1800"
+        }
+      }
+    ],
+    "takeone_parallel": [
+      {
+        "seconds": 2.117,
+        "bytes": 38481563,
+        "sampled_sum_rss_bytes": 136171520,
+        "stream": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "30/1",
+          "duration": "60.000000",
+          "nb_frames": "1800"
+        }
+      },
+      {
+        "seconds": 2.057,
+        "bytes": 38481563,
+        "sampled_sum_rss_bytes": 117653504,
+        "stream": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "30/1",
+          "duration": "60.000000",
+          "nb_frames": "1800"
+        }
+      },
+      {
+        "seconds": 1.906,
+        "bytes": 38481563,
+        "sampled_sum_rss_bytes": 117469184,
+        "stream": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "30/1",
+          "duration": "60.000000",
+          "nb_frames": "1800"
+        }
+      }
+    ],
+    "scar_crf0": [
+      {
+        "seconds": 6.54,
+        "bytes": 3263604,
+        "sampled_sum_rss_bytes": 449388544,
+        "stream": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "30/1",
+          "duration": "60.000000",
+          "nb_frames": "1800"
+        }
+      },
+      {
+        "seconds": 6.022,
+        "bytes": 3263604,
+        "sampled_sum_rss_bytes": 394629120,
+        "stream": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "30/1",
+          "duration": "60.000000",
+          "nb_frames": "1800"
+        }
+      },
+      {
+        "seconds": 5.895,
+        "bytes": 3263604,
+        "sampled_sum_rss_bytes": 391278592,
+        "stream": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "30/1",
+          "duration": "60.000000",
+          "nb_frames": "1800"
+        }
+      }
+    ],
+    "scar_crf14": [
+      {
+        "seconds": 6.738,
+        "bytes": 712264,
+        "sampled_sum_rss_bytes": 551014400,
+        "stream": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "30/1",
+          "duration": "60.000000",
+          "nb_frames": "1800"
+        }
+      },
+      {
+        "seconds": 6.348,
+        "bytes": 712264,
+        "sampled_sum_rss_bytes": 550862848,
+        "stream": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "30/1",
+          "duration": "60.000000",
+          "nb_frames": "1800"
+        }
+      },
+      {
+        "seconds": 6.166,
+        "bytes": 712264,
+        "sampled_sum_rss_bytes": 548806656,
+        "stream": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "r_frame_rate": "30/1",
+          "duration": "60.000000",
+          "nb_frames": "1800"
+        }
+      }
+    ]
+  },
+  "decoded_ssim_vs_takeone": {
+    "scar_crf0": 1.0,
+    "scar_crf14": 0.999953
+  },
+  "medians_seconds": {
+    "takeone_serial": 3.318,
+    "takeone_parallel": 2.057,
+    "scar_crf0": 6.022,
+    "scar_crf14": 6.348
+  },
+  "date": "2026-12-29 IST",
+  "cpu_model": "AMD EPYC 9V74, shared host with 9 visible CPUs",
+  "takeone_source_base": "dbbd063745aeffcfa0833314fd5989cd352afb30",
+  "scar_source": "0ceb18a1d53da0a4cc0bb6bebe21515fe48d23ac",
+  "blood_versions": {
+    "takeone": "0.0.23",
+    "scar": "0.0.19"
+  },
+  "native_binary_sha256": {
+    "takeone": "d1180bd7d0abbc75333782c27662e31e11db61551ed2f62d860ba78053428caa",
+    "scar_scene": "f0e07154882965d97df0cafe2a9f442694bec864d9b17e4160e03b86f2690ef3"
+  },
+  "toolchain": "Clang 19.1.7; FFmpeg native libraries for Scar; FFmpeg/FFprobe/psutil only for Take One measurement",
+  "quality_limit": "Decoded frames compared by SSIM; rounded 1.000000 is not a claim of byte-exact pixels. Encoders and sizes differ."
+}

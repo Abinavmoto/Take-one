@@ -10,7 +10,24 @@ Built with [Blood](https://blood-lang.org/) compiled to WebAssembly for core ren
 
 ## Performance · Blood at the core
 
-**815 fps median CPU-only H.264 encoding at 1080p** on a static synthetic test, and **803 fps** for a moving title. Real footage, complex scenes and end-to-end exports are different workloads; the measurements below separate them.
+**60 seconds of native 1080p graphics in 2.06 seconds** on the matched synthetic scene below. The browser Blood encoder also reaches 815 fps on static synthetic input. Real footage, complex scenes and end-to-end editor exports are different workloads; the measurements below separate them.
+
+### Native Blood vs Scar · matched 60-second 1080p30 graphics render
+
+**2.06 seconds to render a full minute of native graphics.** Same 1,800-frame synthetic bar animation, same CPU-only Linux host, median of three randomized alternating runs. This includes frame generation, H.264 encoding and MP4 writing.
+
+| Renderer | Time | Processing fps | Output |
+| --- | ---: | ---: | ---: |
+| **Take One native Blood, parallel (exact YUV)** | **2.06 s** | **875 fps** | 38.48 MB |
+| Take One native Blood, serial | 3.32 s | 543 fps | 38.48 MB |
+| Scar native x264 lossless (CRF 0) | 6.02 s | 299 fps | 3.26 MB |
+| Scar native x264 CRF 14 | 6.35 s | 284 fps | 0.71 MB |
+
+**2.93× faster than Scar lossless on this scene.** All 1,800 frames were independently decoded and compared (SSIM 1.000000 rounded for Scar lossless). Scar's lossless file is about 11.8× smaller, so speed is not the whole story. Both renderers ran natively, not through the browser. Results are for a simple 2D graphics scene, not footage or the full editor.
+
+A separate 60-second native slider-crank export with captions and audio took **6.65 s** cold, **1.43 s** unchanged, and **1.47 s** after changing one second of captions (1,770 of 1,800 frames reused). It is a large exact-mode file (~469 MB).
+
+[Method, limits, reproduction and raw data](portable/bench/README.md) · [Native renderer usage](portable/README.md)
 
 ### Blood AVC encoder · 1080p30 · CPU only
 
@@ -53,7 +70,7 @@ The 1,800-frame drive-gear animation includes 3D motion, labels, captions, 12 au
 | Blood compressed H.264 | 714.43 s | **391.46 s** | 4.60 | 94.50 MB |
 | Compact browser H.264 | 533.50 s | **278.01 s** | 6.47 | 55.77 MB |
 
-On the earlier shared Linux CPU/Chromium run (27 December 2026), batching file writes reduced measured total export time. Both resulting files had 1,800 frames, 60 seconds of video, and all 12 audio markers at their expected samples; the corresponding repeat files were byte-identical. Host contention varied, so these are observed runs, not controlled speedup guarantees. No GPU or direct Scar/Remotion comparison was measured.
+On the earlier shared Linux CPU/Chromium run (27 December 2026), batching file writes reduced measured total export time. Both resulting files had 1,800 frames, 60 seconds of video, and all 12 audio markers at their expected samples; the corresponding repeat files were byte-identical. Host contention varied, so these are observed runs, not controlled speedup guarantees. No GPU or direct Scar/Remotion comparison was measured for this browser workload.
 
 [Run the benchmark on your own device](https://abinavmoto.github.io/Take-one/docs/studio/?benchmark=1) · [Raw full-render measurements](web/benchmarks/drive-gear.json) · [Full benchmark report](web/RESULTS.md) · [Encoder implementation and checks](web/codec/README.md)
 
@@ -183,7 +200,7 @@ The browser Studio, native source editor and standalone Blood renderer are separ
 
 - [Take One Blood for Apple Silicon](mac/README.md): [v0.1.0-alpha.1 unsigned Mac installer](https://github.com/Abinavmoto/Take-one/releases/download/v0.1.0-alpha.1/Take-One-0.1.0-alpha.1-macOS-arm64-unsigned.pkg) exports narrated animation or still-photo MOVs at 640×360 or 360×640. macOS 15+. It is unsigned/not notarized; keep system protections enabled.
 - Native full editor: Apple Silicon, macOS 15+, Xcode Command Line Tools 16.3+ with C23. Source build uses Apple media/graphics frameworks; actual device capture, signing, playback and MP4 output still need macOS verification.
-- [Portable renderer](portable/README.md): separate limited Blood software rasterizer and QuickTime writer for JPEG MOV with optional PCM.
+- [Portable renderer](portable/README.md): separate Blood software rasterizer for JPEG MOV/PCM and exact H.264 MP4/ALAC; optional HD, parallel rendering and local incremental cache.
 
 ### Start on a Mac
 
@@ -223,7 +240,7 @@ The three demos use source-generated graphics. Those examples need no recorded f
 | Use | Runs locally with | Output |
 | --- | --- | --- |
 | Screen or camera edits, voice, captions and programmable films | Bloodline and Bloodshot with Apple graphics and media frameworks | H.264 MP4 with AAC |
-| Short engineering animations and still-photo moves with optional WAV | Standalone software rasterizer and QuickTime writer in Blood | JPEG MOV with optional PCM |
+| Short engineering animations and still-photo moves with optional WAV | Standalone software rasterizer, H.264 and movie writers in Blood | JPEG MOV + PCM or exact H.264 MP4 + ALAC |
 
 The Mac editor explicitly selects AVFoundation. A failed native encode reports an error instead of launching FFmpeg. Apple media services, Metal, C and Objective-C bridges remain part of the desktop application. Neither path requires Cairo or an FFmpeg install. The portable tool is a separate, limited renderer.
 

@@ -1,5 +1,5 @@
 Package {
     name: "takefilm", entry: "takefilm.main",
-    caps: [.Fs,.Stdio,.Env],
-    deps: [Dep{name:"bl",caps:[]}, Dep{name:"raster",caps:[]}, Dep{name:"movie",caps:[]}, Dep{name:"image",caps:[]}]
+    caps: [.Fs,.Stdio,.Env,.Scheduler],
+    deps: [Dep{name:"bl",caps:[]}, Dep{name:"raster",caps:[]}, Dep{name:"movie",caps:[]}, Dep{name:"image",caps:[]}, Dep{name:"takeavc",caps:[],allow_ffi:true}, Dep{name:"isom",caps:[],allow_ffi:true}]
 }
